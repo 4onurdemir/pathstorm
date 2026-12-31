@@ -1,0 +1,27 @@
+{
+  "mustNotHappen": "One order is charged twice.",
+  "whyNotOneConstraint": "The money is taken outside our database.",
+  "old": "old",
+  "new": "good",
+  "command": "node test/pay.mjs",
+  "carry": ["test"],
+  "data": ["charge"],
+  "writes": [
+    {"id": "charged", "at": "src/pay.mjs:3", "what": "money taken"},
+    {"id": "marked", "at": "src/pay.mjs:4", "what": "marked paid"}
+  ],
+  "writers": [
+    {"id": "checkout", "at": "src/pay.mjs:1", "what": "button"},
+    {"id": "retry-job", "at": "src/pay.mjs:1", "what": "job"}
+  ],
+  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout"},
+  "neighbours": [
+    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
+    {"id": "dies-charged", "steps": ["x"], "kind": "dies", "at": "charged"},
+    {"id": "dies-marked", "steps": ["x"], "kind": "dies", "at": "marked"},
+    {"id": "twice", "steps": ["x"], "kind": "twice"}
+  ],
+  "repeats": 2,
+  "timeoutSeconds": 20,
+  "notPossible": {"expires": "the code has no lock or lease", "exhausted": "nothing counts the tries", "late": "the answer is waited for", "leftover": "no new column or state"}
+}

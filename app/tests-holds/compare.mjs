@@ -1,7 +1,7 @@
 /**
  * Runs the TypeScript and the Blood version of `holds` on the same folders and compares everything they give: exit code, JSON, text in
  * both languages, progress, the kept record and the doors of the page. Only times, folders and ids may differ.
- *   blood build pathstorm.holds.door.main -o /tmp/door && node app/tests-holds/compare.mjs /tmp/door [scenarios|random|patterns|mysql] [part of a name]
+ *   blood build pathstorm.holds.door.main -o /tmp/door && node app/tests-holds/compare.mjs /tmp/door [scenarios|random|patterns|help|mysql] [part of a name]
  */
 import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -90,5 +90,10 @@ await Promise.all(Array.from({ length: Number(process.env.COMPARE_JOBS ?? 2) }, 
     }
   }
 }))
+// The part of the help that an agent copies from.
+if (part === '' || part === 'help') {
+  const { COMMANDS } = await import('../../src/cli/registry.ts'), text = (s) => s.trim().replace(/(How to write the test: ).*$/, '$1<GUIDE>')
+  if (text(COMMANDS.holds.more) === text((await run([door, '--help'], tmpdir(), process.env)).stdout)) same++; else { different.push('help'); console.log('DIFFERENT help') }
+}
 console.log(`${same} of ${same + different.length} scenarios the same (${values} texts compared)${different.length ? `; different: ${different.join(' | ')}` : ''}`)
 process.exitCode = different.length ? 1 : 0

@@ -9,11 +9,12 @@ priv struct Asked { settings: Option<str>, init: Option<str>, only: Option<Vec<s
 /// The caller asked for something that does not exist.
 priv struct Misused { message: str }
 
-/// `args`: the words after `holds`, for example `["tests/holds/pay.json", "--only", "two-clicks"]`; `--json` and `--lang` are the caller's and are passed over.
+/// `args`: the words after `holds`, for example `["tests/holds/pay.json", "--only", "two-clicks"]`; `--json` and `--lang` are the caller's and are passed over, `--help` gives `holds_help`.
 /// `folder`: where the command was started. `lang`: "tr" or "en". Progress goes to standard error while it runs.
 /// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
 pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
     let l: Lang = if lang == "tr" { .Tr } else { .En }
+    if args.contains("--help") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
     try {
         let asked = asked_for(args)?
         let project = project_of(folder)

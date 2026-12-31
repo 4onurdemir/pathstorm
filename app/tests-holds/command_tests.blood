@@ -1,0 +1,90 @@
+/// Nothing that a test started, and no folder, stays behind: not at the end, not when the time is up, not on Ctrl-C.
+namespace pathstorm.holds
+
+priv fn ran(script: str, limit_ms: u64) -> Finished needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() ]
+    let r = Running.start(script, "", env, limit_ms * MILLI)?
+    while !r.step(5 * MILLI) {}
+    r.finish()
+}
+/// Is there a process with these words in its command line? Asked again for a moment, because the system needs a little time to bury one.
+priv fn runs_somewhere(words: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    for _ in 0..40 {
+        if !std.sys.Process.run(std.sys.shell_command("ps -axww -o command"))?.stdout.contains(words) { return false }
+        std.sys.Clock.sleep(std.time.Duration { ns: 25_000_000 })
+    }
+    true
+}
+
+test "the exit code, the signal and the lines in the order in which they were written" {
+    provide { std.sys.Host } {
+        let r = ran("echo one; echo two >&2; echo three; exit 3", 5000)?
+        assert r.code == .Some(3) && r.text == "one\ntwo\nthree\n" && r.exit_text() == "exit 3" && !r.is_green()
+        assert ran("kill -TERM $$$$", 5000)?.exit_text() == "SIGTERM"
+        assert ran("exit 0", 5000)?.is_green()
+    }
+}
+test "when the time is up, the whole family ends" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        let r = ran("(sleep 61.17; echo no) & sh -c 'sleep 61.17; echo no'", 300)?
+        assert r.late && std.sys.Clock.now() - from < 5000 * MILLI
+        assert !runs_somewhere("sleep 61.17")?
+    }
+}
+test "what the command leaves running ends with it, also when it holds the output open" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        let r = ran("sleep 62.17 & echo done", 20000)?
+        assert r.is_green() && !r.late && r.text == "done\n" && std.sys.Clock.now() - from < 5000 * MILLI
+        assert !runs_somewhere("sleep 62.17")?
+    }
+}
+test "a closed output is no end" {
+    provide { std.sys.Host } {
+        let r = ran("exec >/dev/null 2>&1; sleep 0.3; exit 4", 5000)?
+        assert r.code == .Some(4)
+    }
+}
+test "only the end of a long output is kept, and the cause is found in it" {
+    provide { std.sys.Host } {
+        let r = ran("yes 'ı23456789' | head -n 60000; echo; echo last", 20000)?
+        assert length(r.text) == KEPT && r.text.ends_with("9\n\nlast\n")
+        assert cause("a\nb\nFatal: c\nd") == "Fatal: c\nd"
+        assert cause("  1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n") == "2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13"
+    }
+}
+
+/// Settings whose only test is this shell script.
+priv fn with_script(folder: str, script: str, more: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    shop(folder, "{\"command\": \"sh test/play.sh\", \"neighbours\": []$more}")?
+    std.sys.write_text("$folder/test/play.sh", script)?
+}
+priv fn folders_in(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.list(path)?.count({ e => e.name.starts_with("holds-") }) }
+
+test "Ctrl-C ends the test and removes the folders" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("stop-")?
+        defer t.close()?
+        with_script(t.path(), "sleep 63.17 & kill -INT $$PPID; sleep 63.17", "")?
+        let from = std.sys.Clock.now()
+        let before = folders_in(std.sys.temp_dir())?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 130 && r.error && r.json == "{\"code\":130,\"error\":\"stopped\"}"
+        assert std.sys.Clock.now() - from < 10000 * MILLI
+        assert folders_in(std.sys.temp_dir())? == before && !is_there("${t.path()}/.pathstorm")
+        assert !runs_somewhere("sleep 63.17")?
+    }
+}
+test "folders are gone after an exam, after a mistake and when the time was up" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("clean-")?
+        defer t.close()?
+        let before = folders_in(std.sys.temp_dir())?
+        with_script(t.path(), "echo x > \"$$PATHSTORM_TMP/x\"; sleep 64.17", ", \"timeoutSeconds\": 1")?
+        assert holds_command(["holds.json"], t.path(), "en").code == 4
+        with_script(t.path(), "exit 0", ", \"old\": \"nowhere\"")?
+        assert holds_command(["holds.json"], t.path(), "en").code == 2
+        assert folders_in(std.sys.temp_dir())? == before && !runs_somewhere("sleep 64.17")?
+    }
+}

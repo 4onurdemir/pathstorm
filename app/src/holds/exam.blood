@@ -8,6 +8,7 @@ const OURS: [str; 6] = ["PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE"
 
 /// Plays all orders, or those in `only`, and removes everything it made, however it ends.
 pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { BadSettings, Stopped, std.sys.IoError } {
+    if s.mysql is .Some(_) { fail BadSettings { message: "mysql: this version cannot hold a request inside MySQL yet; hold it in the test (orders.md) or use version 0.4.0" } }
     let root = std.sys.Fs.resolve(folder)?
     let work = new_work_folder()?
     defer remove_folder(work)

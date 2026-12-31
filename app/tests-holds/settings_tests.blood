@@ -1,0 +1,107 @@
+/// The settings file, the lines of code it names, the code that is copied, and the patterns of --init.
+namespace pathstorm.holds
+
+priv fn shop_settings(change: str) -> (Settings, Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } { settings_of(shop_with(change)?) }
+priv fn mistakes(change: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } { std.text.join(shop_settings(change)?.1, "; ") }
+
+test "the settings of the shop and those of the help are valid" {
+    provide { std.sys.Host } {
+        let (s, bad) = shop_settings("{}")?
+        assert bad.is_empty() && s.writes.len() == 2 && s.neighbours.len() == 4 && s.breaking.kind == .SecondWriter && s.repeats == 2 && s.parallel == 1
+        assert s.wanted() == ["dies:charged", "dies:marked", "twice", "second-writer:checkout", "second-writer:retry-job", "expires", "exhausted", "late", "leftover"]
+        let (help, wrong) = settings_of(std.json.Value.parse(SETTINGS_EXAMPLE)?)
+        assert wrong.is_empty() && help.old == "HEAD~1"
+    }
+}
+test "each mistake is named with its place" {
+    provide { std.sys.Host } {
+        assert mistakes("{\"mustNotHappen\": \" \"}")? == "mustNotHappen: a text is needed"
+        assert mistakes("{\"writes\": [{\"id\": \"-a\", \"at\": \"x\"}]}")?.starts_with("writes[0].what: a text is needed; writes[0].id: letters, digits, _ . and - only; writes[0].at: write file:line; breaking.at: the id of one of \"writes\" is needed")
+        assert mistakes("{\"notPossible\": {\"late\": \"short\", \"other\": \"long enough\"}}")?.starts_with("notPossible.late: a reason is needed; notPossible.other: unknown; possible: dies:charged, ")
+        assert mistakes("{\"neighbours\": [{\"id\": \"overlap\", \"kind\": \"exhausted\", \"steps\": []}]}")? == "neighbours[0].steps: the events in words are needed; neighbours[0].attempts: how many tries does the code allow?; the order \"overlap\" is there twice"
+        assert mistakes("{\"repeats\": 1, \"timeoutSeconds\": 2.5}")? == "repeats: a whole number of at least 2 is needed; timeoutSeconds: a whole number of at least 1 is needed"
+        assert mistakes("{\"repeats\": 3.0}")? == ""
+        assert mistakes("{\"parallel\": 2, \"sharesNothing\": \"too short\"}")?.starts_with("parallel: say in \"sharesNothing\"")
+        assert mistakes("{\"parallel\": 5, \"sharesNothing\": \"ığüşöç ığüşöç ığ\"}")? == "parallel: at most 4"
+        assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"hold\": {\"near\": \"x\"}}}")? == "breaking.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}; breaking.hold: needs \"mysql\"; breaking.hold: needs \"at\""
+    }
+}
+
+test "a copy keeps links as links and leaves the repository behind" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("copy-")?
+        defer t.close()?
+        let at = t.path()
+        let from = "$at/from"
+        std.sys.Fs.make_dir_all("$from/a/.git")?
+        std.sys.write_text("$from/a/run.sh", "echo x")?
+        std.sys.write_text("$from/a/.git/x", "x")?
+        std.sys.Fs.symlink("run.sh", "$from/a/link")?
+        std.sys.Fs.symlink("/nowhere/at/all", "$from/gone")?
+        let to = "$at/to"
+        copy_folder(from, to)?
+        assert std.sys.Fs.read_text("$to/a/run.sh")? == "echo x" && std.sys.Fs.read_link("$to/a/link")? == "run.sh" && std.sys.Fs.read_link("$to/gone")? == "/nowhere/at/all"
+        assert !is_there("$to/a/.git")
+        assert (try copy_folder(from, "$from/a/in")).err() is .Some(NoCopy { .. })
+    }
+}
+test "nothing is carried through a link that leads out of the copy" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("carry-")?
+        defer t.close()?
+        let at = t.path()
+        for d in ["root/test/in", "own", "copy"] { std.sys.Fs.make_dir_all("$at/$d")? }
+        std.sys.write_text("$at/root/test/in/x", "new")?
+        std.sys.write_text("$at/own/x", "mine")?
+        std.sys.Fs.symlink("$at/own", "$at/copy/test")?
+        let bad = (try carry_into("$at/root", ["test/in"], "$at/copy")).err()
+        assert bad == .Some(BadSettings { message: "carry: test/in goes through a link out of the copy" })
+        carry_into("$at/root", ["test"], "$at/copy")?
+        assert std.sys.Fs.read_text("$at/copy/test/in/x")? == "new" && std.sys.Fs.read_text("$at/own/x")? == "mine"
+    }
+}
+
+test "the patterns of --init are those of templates/holds, and nothing is written over" {
+    provide { std.sys.Host } {
+        for language in ["php", "python", "typescript"] {
+            let p = pattern_of(language) ?? { fail std.NotFound {} }
+            for f in [("play", p.play.clone()), ("old/pay", p.old.clone()), ("new/pay", p.new.clone())] { assert std.sys.Fs.read_text("../templates/holds/$language/${f.0}.${p.ext}")? == f.1 }
+            let t = std.r#test.TempDir.with_prefix("init-")?
+            defer t.close()?
+            let at = t.path()
+            std.sys.write_text("$at/${p.signs[0]}", "")?
+            assert guess_language(at) == .Some(language.clone())
+            let r = holds_command(["--init", language.clone()], at, "tr")
+            assert r.code == 0 && r.text.contains("Yazıldı:\n  tests/holds/play.${p.ext}\n")
+            let (s, bad) = settings_of(std.json.Value.parse(std.sys.Fs.read_text("$at/tests/holds/holds.json")?)?)
+            assert bad.is_empty() && s.sample && bad_places(Settings { carry: [], ..s }, "$at/tests/holds/sample/new").is_empty()
+            assert holds_command(["--init=$language"], at, "en").text.starts_with("--init writes over nothing; already there: tests/holds/play.")
+        }
+        assert std.sys.Fs.read_text("../templates/holds/settings.json")? == SETTINGS_PATTERN
+    }
+}
+test "a result is kept in a file of its own, outside the repository of the project" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("store-")?
+        defer t.close()?
+        let at = t.path()
+        save_result(at, "held-1", std.json.Value.parse("{\"schema\":1}")?)?
+        assert std.sys.Fs.read_text("$at/.pathstorm/holds/held-1.json")? == "{\"schema\":1}" && std.sys.Fs.read_text("$at/.pathstorm/holds/.gitignore")? == "*\n"
+        assert std.sys.Fs.list("$at/.pathstorm/holds")?.len() == 2
+        assert moment(std.time.parse_rfc3339("2027-01-02T03:04:05.006Z")?) == "2027-01-02T03:04:05.006Z"
+        assert new_run_id(std.time.parse_rfc3339("2027-01-02T03:04:05Z")?).starts_with("held-20270102-030405-")
+    }
+}
+test "the project is the nearest folder with results, else the repository, else the folder itself" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("root-")?
+        defer t.close()?
+        let at = t.path()
+        std.sys.Fs.make_dir_all("$at/repo/a/b")?
+        assert project_of("$at/repo/a/b") == "$at/repo/a/b"
+        std.sys.Fs.make_dir_all("$at/repo/.git")?
+        assert project_of("$at/repo/a/b") == "$at/repo"
+        std.sys.Fs.make_dir_all("$at/repo/a/.pathstorm")?
+        assert project_of("$at/repo/a/b") == "$at/repo/a"
+    }
+}
