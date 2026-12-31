@@ -80,27 +80,46 @@ export type SteppedResult = {
 }
 
 type Edge = { accepted: boolean; to: number[]; bound: boolean }
-type Role =
+export type Role =
   | { kind: 'part'; request: string; index: number }
   | { kind: 'dies'; request: string }
   | { kind: 'hand' } | { kind: 'nothing' } | { kind: 'skip' }
-type Standing = { lane: Lane; done: number; run: Running | null; release: (() => void) | null; spoiled: boolean }
-type Moved = { how: 'held' | 'ended' | 'waits'; answer?: StepAnswer; what?: string }
+type News = { event: 'held' | 'ended' | null; at?: string; any: Promise<void>; next: { release: () => void } | null }
+type Standing = { lane: Lane; done: number; run: Running | null; release: (() => void) | null; spoiled: boolean; news?: News }
+/** `at`: the statement or marker where the process stands now. */
+export type Moved = { how: 'held' | 'ended' | 'waits'; answer?: StepAnswer; what?: string; at?: string }
 
 const NOT_THERE = 'no request stands at this part (seen, nothing to drive)'
 const PENDING = '', CHECKED = 'checked', AT_BOUND = 'bound'
 
-/** Trouble with one transition only. The walk starts over and the transition stays unchecked. */
-class NotDrivable extends Error {}
+export type StageOptions = Pick<SteppedOptions, 'driver' | 'patienceMs'>
+type Settings = Pick<SteppedOptions, 'requests' | 'byHand' | 'nothingToDo' | 'skip'>
 
-class Stage {
+/** What a step of the map is in the real code. A step in no list is a request of its own. */
+export function roleOf(step: string, o: Settings): Role {
+  if (o.skip?.includes(step)) return { kind: 'skip' }
+  if (o.byHand?.includes(step)) return { kind: 'hand' }
+  if (o.nothingToDo?.includes(step)) return { kind: 'nothing' }
+  for (const [request, spec] of Object.entries(o.requests)) {
+    const index = spec.parts.findIndex((p) => p.step === step)
+    if (index >= 0) return { kind: 'part', request, index }
+    if (spec.dies === step) return { kind: 'dies', request }
+  }
+  return { kind: 'part', request: step, index: 0 }
+}
+export const specOf = (request: string, o: Settings): RequestSpec => o.requests[request] ?? { parts: [{ step: request }] }
+
+/** Trouble with one transition only. The walk starts over and the transition stays unchecked. */
+export class NotDrivable extends Error {}
+
+export class Stage {
   private bench: Bench
-  private options: SteppedOptions
+  private options: StageOptions
   private standing = new Map<string, Standing>()
   private spare: Promise<Lane>[] = []
   private observer: Lane | null = null
   private hand: Lane | null = null
-  constructor(bench: Bench, options: SteppedOptions) { this.bench = bench; this.options = options }
+  constructor(bench: Bench, options: StageOptions) { this.bench = bench; this.options = options }
 
   private spawn(): Promise<Lane> { const lane = this.bench.lane(this.options.driver); lane.catch(() => {}); return lane }
   private take(): Promise<Lane> { this.spare.push(this.spawn()); return this.spare.shift()! }
@@ -129,7 +148,7 @@ class Stage {
     const rest = await Promise.race([Promise.all(open.map(([, s]) => s.run!.done)).then(() => true), sleep(1500).then(() => false)])
     for (const [name, s] of open) {
       if (!rest || s.run!.error || s.spoiled) await this.drop(name)
-      else { s.done = 0; s.run = null; s.release = null }
+      else { s.done = 0; s.run = null; s.release = null; s.news = undefined }
     }
     await this.hand!.reset()
   }
@@ -147,20 +166,27 @@ class Stage {
   async advance(request: string, spec: RequestSpec): Promise<Moved> {
     let s = this.standing.get(request)
     if (!s) { s = { lane: await this.take(), done: 0, run: null, release: null, spoiled: false }; this.standing.set(request, s) }
-    const part = spec.parts[s.done]!, patience = this.options.patienceMs ?? 10_000
+    const part = spec.parts[s.done]!
     const next = part.until ? s.lane.hold(part.until) : null
     if (s.done === 0) s.run = start(s.lane, spec.call ?? request)
     else s.release!()
     const run = s.run!
     s.release = next?.release ?? null
-    let event: 'held' | 'ended' | null = null
-    const news = Promise.race([run.done.then(() => { event ??= 'ended' }), ...(next ? [next.reached.then(() => { event ??= 'held' })] : [])])
+    const news: News = { event: null, any: Promise.resolve(), next }
+    news.any = Promise.race([run.done.then(() => { news.event ??= 'ended' }), ...(next ? [next.reached.then((at) => { if (!news.event) { news.event = 'held'; news.at = at } })] : [])])
+    s.news = news
+    return this.settle(request)
+  }
+
+  /** Follows a request that was sent on until it is held, has ended or waits for another one. After "waits" it can be asked again. */
+  async settle(request: string): Promise<Moved> {
+    const s = this.standing.get(request)!, news = s.news!, run = s.run!, patience = this.options.patienceMs ?? 10_000
     const from = Date.now()
     for (let confirmed = 0; ;) {
-      await Promise.race([news, sleep(15)])
-      if (event) break
+      await Promise.race([news.any, sleep(15)])
+      if (news.event) break
       const doing = await whatDoes(this.bench.admin!, s.lane.proxy!.connections)
-      if (event) break
+      if (news.event) break
       if (doing.kind === 'lock-cycle') { s.spoiled = true; throw new NotDrivable('the requests wait for each other in a circle') }
       // Everybody else stands still, so a wait for one of them cannot end by itself.
       const others = [...this.standing.values()].filter((o) => o !== s).flatMap((o) => o.lane.proxy!.connections)
@@ -170,8 +196,8 @@ class Stage {
       if (doing.kind === 'idle' && waited > OUTSIDE_WAIT_MS) { s.spoiled = true; throw new NotDrivable('the request stands still and the database knows no reason') }
       if (waited > patience) { s.spoiled = true; throw new NotDrivable(`no end after ${patience} ms: ${doing.kind}`) }
     }
-    if (event === 'held') { s.done++; return { how: 'held' } }
-    next?.release()
+    if (news.event === 'held') { s.done++; return { how: 'held', at: news.at } }
+    news.next?.release()
     s.done = 0; s.run = null; s.release = null
     if (run.error) throw run.error
     const answer = run.answer!
@@ -219,24 +245,12 @@ class Walker {
     }))
     const hidden = new Set(map.head.hidden)
     this.shown = this.keys.map((k) => canonical(Object.fromEntries(Object.entries(map.states.get(k)!).filter(([n]) => !hidden.has(n)))))
-    this.roles = this.steps.map((step) => this.roleOf(step))
+    this.roles = this.steps.map((step) => roleOf(step, options))
     this.status = this.edges.map((row, s) => row.map((e, i) => this.known(s, i, e)))
     this.plan()
   }
 
-  private roleOf(step: string): Role {
-    const roles: Role[] = []
-    if (this.o.skip?.includes(step)) roles.push({ kind: 'skip' })
-    if (this.o.byHand?.includes(step)) roles.push({ kind: 'hand' })
-    if (this.o.nothingToDo?.includes(step)) roles.push({ kind: 'nothing' })
-    for (const [request, spec] of Object.entries(this.o.requests)) {
-      spec.parts.forEach((p, index) => { if (p.step === step) roles.push({ kind: 'part', request, index }) })
-      if (spec.dies === step) roles.push({ kind: 'dies', request })
-    }
-    return roles[0] ?? { kind: 'part', request: step, index: 0 }
-  }
-
-  private spec(request: string): RequestSpec { return this.o.requests[request] ?? { parts: [{ step: request }] } }
+  private spec(request: string): RequestSpec { return specOf(request, this.o) }
 
   /** Reasons that need no run. */
   private known(state: number, step: number, e: Edge): string {
@@ -516,7 +530,6 @@ class Walker {
   }
 }
 
-type Settings = Pick<SteppedOptions, 'requests' | 'byHand' | 'nothingToDo' | 'skip'>
 const namedSteps = (o: Settings): string[] => [...o.skip ?? [], ...o.byHand ?? [], ...o.nothingToDo ?? [], ...Object.values(o.requests).flatMap((r) => [...r.parts.map((p) => p.step), ...(r.dies ? [r.dies] : [])])]
 
 /** Everything that is wrong with the settings and can be seen without running code, all at once. */

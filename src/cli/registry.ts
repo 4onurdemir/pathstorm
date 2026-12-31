@@ -86,6 +86,28 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['map'], en: 'Decisions nobody has made yet, as questions for the user, most harm first. Needs the user\'s ok.', tr: 'Henüz verilmemiş kararlar, kullanıcıya soru olarak, önce en çok zarar getiren. Kullanıcının "tamam"ı gerekir.',
     flags: { count: text('<n>', 'at most so many questions; default 7', 'en çok bu kadar soru; verilmezse 7') }, mcp: { slow: true, readOnly: true }, run: c.openQuestions,
   },
+  tests: {
+    takes: ['map'], en: 'Test recipes for scenarios: steps, where requests meet, how to hold them there. You write the test, then testcheck.', tr: 'Her senaryo için test tarifi: dosya ve satırıyla adımlar, isteklerin nerede çakıştığı ve orada nasıl tutulacağı, kırmızının ne zaman sayılacağı. Testi sen yazarsın, sonra testcheck çalıştırırsın.',
+    flags: {
+      scenario: text('a,b', 'ids from "scenarios"', '"scenarios" komutunun verdiği numaralarla bu senaryolar'),
+      top: text('<n>', 'default: 5', 'ilk n tanesi; verilmezse 5'),
+      level: text('step|pair|triple', 'level of the ids; default: step', 'numaraların ait olduğu düzey; verilmezse step'),
+      run: yes('run them on the real code now, with bind.json', 'tarif yerine senaryoları bind.json içindeki sürücü ve "stepped" ile hemen gerçek kodda koş'),
+      config: text('<file>', 'another settings file', 'bind.json yerine başka bir ayar dosyası'),
+    }, mcp: { slow: true }, run: c.tests,
+  },
+  testcheck: {
+    takes: ['map'], en: 'Run a test written from a recipe, repeated, and say whether it is red for the right reason.', tr: 'Tarife göre yazdığın testi koşar ve sonucun ne ifade ettiğini söyler: doğru nedenle kırmızı, başka nedenle kırmızı, kurulamadı, kararsız, yeşil ya da kesin değil.',
+    flags: {
+      scenario: text('<id>', 'its scenario', 'testin senaryosu'),
+      command: text('"<command>"', 'runs only this test', 'yalnız bu testi koşan, projenin kendi komutu'),
+      old: text('<folder|commit>', 'code with the bug; default: this project', 'hatalı kod; verilmezse projenin şu anki hali'),
+      fixed: text('<folder|commit>', 'the repaired code', 'onarılmış kod'),
+      carry: text('a,b', 'files to put over a commit: the test, vendor', 'commit\'in üstüne konacak dosya ve klasörler: test, vendor, node_modules'),
+      repeats: text('<n>', 'default: 3', 'her taraftaki koşu sayısı; verilmezse 3, en az 2'),
+      timeout: text('<seconds>', 'per run; default: 120', 'bir koşu için saniye; verilmezse 120'),
+    }, mcp: { slow: true }, run: c.testcheck,
+  },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
     flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },

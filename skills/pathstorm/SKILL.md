@@ -80,6 +80,7 @@ If two fit, B decides what you deliver, A or C where the map comes from. A reque
 | Record the user's answer | `pathstorm approve <map> --reply "<words>"` | |
 | Explore every order | `pathstorm explore <map>` | [results.md](results.md) |
 | Scenarios, if asked for | `pathstorm scenarios <map>` | way B |
+| A test that stays, for a scenario | `pathstorm tests <map> --scenario S1` gives the recipe; you write the test; `pathstorm testcheck <map> --scenario S1 --command "<test command>" --fixed <folder or commit>` judges it | [real-code.md](real-code.md) |
 | Decisions nobody has made | `pathstorm questions <map>` | section 7 |
 | Compare with the real code | `pathstorm bind <map> --run <run>` | [real-code.md](real-code.md) |
 | Confirm, fix, check again | `pathstorm prove <finding> --run <run>` | [prove-and-fix.md](prove-and-fix.md) |

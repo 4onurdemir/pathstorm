@@ -31,9 +31,9 @@ test('the package holds what the installed tool reads', () => {
 })
 
 test('no tests, results of examples, sources, inner contract or stale files are in the package', () => {
-  const allowed = [/^dist\/(bind|cli|engine|mcp|questions|report|scenarios|server|setup|ui|values)\//, /^dist\/(contract|names|product|words)\.(js|d\.ts)$/, /^examples\/[\w-]+\/(map\.blood|(map|words)(\.tr)?\.json)$/, /^examples\/[\w-]+\/code(-fixed)?\/[\w-]+\.(ts|sh)$/, /^examples\/file-upload\/story\/(bound\/)?[\w-]+\.(ts|json|diff)$/, /^engine\/(engine\.json|main\.blood|package\.(blood|lock))$/, /^engine\/(kit|template|locks)\//, /^skills\/pathstorm\/[\w-]+\.md$/, /^docs\/(authoring|binding)\.md$/, /^(LICENSE|README\.md|package\.json)$/]
+  const allowed = [/^dist\/(bind|cli|engine|mcp|questions|report|scenarios|server|setup|tests-out|ui|values)\//, /^dist\/(contract|names|product|words)\.(js|d\.ts)$/, /^examples\/[\w-]+\/(map\.blood|(map|words)(\.tr)?\.json)$/, /^examples\/[\w-]+\/code(-fixed)?\/[\w-]+\.(ts|sh)$/, /^examples\/file-upload\/story\/(bound\/)?[\w-]+\.(ts|json|diff)$/, /^engine\/(engine\.json|main\.blood|package\.(blood|lock))$/, /^engine\/(kit|template|locks)\//, /^skills\/pathstorm\/[\w-]+\.md$/, /^docs\/(authoring|binding)\.md$/, /^(LICENSE|README\.md|package\.json)$/]
   assert.deepEqual(files.filter((f) => !allowed.some((a) => a.test(f))), [])
-  assert.deepEqual(files.filter((f) => !/^dist\/engine\/selftest\.|^examples\/|^dist\/cli\/example\./.test(f) && /test|example|contract\.md|fixture|leftover/i.test(f)), [])
+  assert.deepEqual(files.filter((f) => !/^dist\/engine\/selftest\.|^dist\/tests-out\/|^examples\/|^dist\/cli\/example\./.test(f) && /test|example|contract\.md|fixture|leftover/i.test(f)), [])
 })
 
 test('npm\'s answer is found behind the words of the build', () => {

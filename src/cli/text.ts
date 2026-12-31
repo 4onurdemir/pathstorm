@@ -99,6 +99,16 @@ const en = {
   wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
   noIdeas: (file: string) => `There is no file with ideas at ${file}`,
 
+  // tests
+  testsNeedStepped: (file: string) => `${file} needs "stepped" and "database": they say where a request can be held. docs/binding.md explains both.`,
+  testsReading: 'Reading the map in every form it can have. This can take a minute.',
+  testsNoSettings: 'There is no usable "stepped" in the settings, so which steps are one request is taken from the actors of the map.',
+  testsNext: (id: string) => `Write the test the way this project tests, then: ${bin} testcheck ${id} --scenario <id> --command "<its command>" --fixed <folder|commit>`,
+  noRecipe: (id: string) => `There is no recipe of map "${id}" as it is now. First: ${bin} tests ${id}`,
+  needOne: (flag: string) => `${flag} is missing`,
+  noScenario: (ids: string, all: string) => `There is no scenario ${ids}. There are: ${all}`,
+  testsCount: (ok: number, bad: number, open: number, no: number, rest: number) => `${ok} passed, ${bad} failed, ${open} not certain, ${no} could not be set up. ${rest} other scenario(s) were not run.`,
+
   // bind, prove
   noRunForMap: (id: string) => `There is no finished run of map "${id}" as it is now. Explore it first.`,
   needConfig: (file: string, doc: string) => `${file} is missing. ${doc} says what goes into it.`,
@@ -224,6 +234,15 @@ const tr: Text = {
   oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
   noIdeas: (file) => `Fikir dosyası bulunamadı: ${file}`,
+
+  testsNeedStepped: (file) => `${file} içinde "stepped" ve "database" gerekli: bir isteğin nerede tutulacağını onlar söyler. İkisini de docs/binding.md anlatır.`,
+  testsReading: 'Harita, alabileceği her biçimde okunuyor. Bir dakika sürebilir.',
+  testsNoSettings: 'Ayarlarda kullanılabilir bir "stepped" yok; hangi adımların tek istek olduğu haritadaki taraflardan çıkarıldı.',
+  testsNext: (id) => `Testi bu projenin kendi test düzeniyle yaz, sonra: ${bin} testcheck ${id} --scenario <no> --command "<test komutu>" --fixed <klasör|commit>`,
+  noRecipe: (id) => `"${id}" haritasının bu hali için tarif yok. Önce: ${bin} tests ${id}`,
+  needOne: (flag) => `${flag} eksik`,
+  noScenario: (ids, all) => `Böyle bir senaryo yok: ${ids}. Olanlar: ${all}`,
+  testsCount: (ok, bad, open, no, rest) => `${ok} geçti, ${bad} kaldı, ${open} kesin değil, ${no} kurulamadı. ${rest} senaryo daha var, koşulmadı.`,
 
   noRunForMap: (id) => `"${id}" haritasının şu anki haliyle bitmiş bir denemesi yok. Önce explore çalıştır.`,
   needConfig: (file, doc) => `${file} yok. İçine ne yazılacağı ${doc} dosyasında.`,

@@ -1,14 +1,18 @@
 /** `bind` and `prove`: reads the agent's settings file, runs the binding part, stores the outcome beside the run. */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { Finding } from '../contract.ts'
 import type { BindingInput, RaceFit, CallSpec, DbTarget, KnownWrites, ProofOptions, RaceResult, RaceSpec, Source } from '../bind/index.ts'
 import type { FullRun, RaceRow, SavedBinding, SavedProof } from '../report/run.ts'
 import { withFrozen } from './frozen.ts'
 import { EXIT, readJson, Stop, writeJson, type Project } from './project.ts'
-import type { SteppedOptions, SteppedResult } from '../bind/stepped.ts'
+import { settingsProblems, type SteppedOptions, type SteppedResult } from '../bind/stepped.ts'
+import type { TransitionMap } from '../bind/transitions.ts'
+import { withDatabase as onDatabase } from '../bind/withDatabase.ts'
+import type { Scenario } from '../scenarios/index.ts'
+import { caseOf, runCases, testWords, type CaseResult, type Texts } from '../tests-out/index.ts'
 import type { BindPart, EnginePart, LoadedMap } from './tools.ts'
-import type { Text } from './text.ts'
+import type { Lang, Text } from './text.ts'
 
 type Driver = { command: string[]; cwd?: string; env?: Record<string, string>; timeoutMs?: number }
 type Database = {
@@ -55,24 +59,30 @@ const requireCommand = (d: Driver | undefined) => {
   if (!Array.isArray(d?.command) || d.command.length === 0) throw new Stop('driver.command is missing, for example ["php", "driver.php"]')
 }
 
-/** Statements end with ";" at the end of a line; quotes and comments with ";" inside a line stay whole. */
-export const statementsOf = (sql: string) => sql.split(/;[ \t]*(?:\r?\n|$)/).map((s) => s.trim()).filter((s) => s.replace(/^\s*--.*$/gm, '').trim() !== '')
+export { statementsOf } from '../bind/withDatabase.ts'
 
 /** Runs `work` with the database the settings name, and always stops a server started here. */
-async function withDatabase<T>(p: Project, bind: BindPart, c: Database, work: (db: DbTarget | undefined) => Promise<T>): Promise<T> {
-  if (c.database !== 'temporary') {
-    if (c.schema) throw new Stop('"schema" is only run on a temporary server; set "database": "temporary"')
-    return work(c.database)
-  }
-  const server = await bind.startTempMysql()
-  try {
-    if (c.schema) {
-      const { MysqlClient } = await import('../bind/mysqlClient.ts')
-      const client = await MysqlClient.open(server.db)
-      try { for (const one of statementsOf(readFileSync(at(p, c.schema), 'utf8'))) await client.query(one) } finally { client.close() }
-    }
-    return await work(server.db)
-  } finally { await server.stop() }
+function withDatabase<T>(p: Project, bind: BindPart, c: Database, work: (db: DbTarget | undefined) => Promise<T>): Promise<T> {
+  if (c.database !== 'temporary' && c.schema) throw new Stop('"schema" is only run on a temporary server; set "database": "temporary"')
+  return c.database === undefined ? work(undefined) : onDatabase(c.database, c.schema && at(p, c.schema), work, bind.startTempMysql)
+}
+
+/** The scenarios on the real code, with the settings of `bind`. The outcome is not stored with a run: it is about the code of this moment. */
+export async function testRun(p: Project, map: LoadedMap, scenarios: Scenario[], forms: TransitionMap[], path: string, lang: Lang, t: Text, onResult: (r: CaseResult) => void): Promise<{ texts: Texts; results: CaseResult[] }> {
+  const c = readTestConfig(p, map, path, t), { requests, byHand, nothingToDo, skip, notObserved, patienceMs } = c.stepped!
+  const stepped = { requests, byHand, nothingToDo, skip, notObserved, patienceMs }, driver = { ...c.driver, cwd: at(p, c.driver.cwd ?? '.') }
+  const cases = scenarios.map((s) => caseOf(s, map.doc, forms, stepped)), texts = { rules: Object.fromEntries(map.doc.rules.map((r) => [r.id, r.text])), steps: Object.fromEntries(map.doc.steps.map((s) => [s.id, s.label])) }
+  return { texts, results: await runCases(cases, { driver, stepped, allowDatabase: c.allowDatabase, texts, words: testWords[lang] }, c.database!, c.schema && at(p, c.schema), onResult) }
+}
+/** Everything that can be wrong with the settings is said before the maps are read, which takes a while. */
+export function readTestConfig(p: Project, map: LoadedMap, path: string, t: Text): BindConfig {
+  const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
+  requireCommand(c.driver)
+  if (!c.stepped || !c.database) throw new Stop(t.testsNeedStepped(path))
+  if (c.database !== 'temporary' && c.schema) throw new Stop('"schema" is only run on a temporary server; set "database": "temporary"')
+  const wrong = settingsProblems(map.doc.steps.map((s) => s.id), c.stepped)
+  if (wrong.length) throw new Stop(`"stepped" in ${path}:\n${wrong.map((w) => `- ${w}`).join('\n')}`)
+  return c
 }
 
 /** The engine's shortest way to every broken rule of the code as it is. */
