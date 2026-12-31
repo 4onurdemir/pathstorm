@@ -7,8 +7,8 @@ import { loadRun, type Context, type FullRun, type Words } from '../report/run.t
 import { reportText, shortText } from '../report/text.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
-import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Variant } from '../scenarios/index.ts'
-import { parseTransitions } from '../bind/transitions.ts'
+import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Level, type Variant } from '../scenarios/index.ts'
+import { parseTransitions, type TransitionMap } from '../bind/transitions.ts'
 import { makeQuestions, questionsNote, questionsText as openQuestionsText, questionWords } from '../questions/index.ts'
 import { briefText, makeBrief } from '../scenarios/brief.ts'
 import { askAsAgreed } from './agreed.ts'
@@ -19,7 +19,8 @@ import { changeText } from './loosen.ts'
 import { judgeNeeded, neededText, questions, questionsText } from './needed.ts'
 import { EXIT, Project, readJson, safeId, Stop, writeJson } from './project.ts'
 import { proposal, ruleNews } from './propose.ts'
-import { bindRun, proveFinding } from './realCode.ts'
+import { checkedText, checkTest, recipeOf, recipesText, recipeWords, resultLines, testWords, type Recipe, type Stepped } from '../tests-out/index.ts'
+import { bindRun, proveFinding, readTestConfig, testRun } from './realCode.ts'
 import { frameLang, languageName, requireLanguage, sameLanguage, type Chosen } from './language.ts'
 import { texts, type Lang, type Text } from './text.ts'
 import { packageRoot, type EnginePart, type LoadedMap, type Tools } from './tools.ts'
@@ -210,14 +211,9 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
     if (!existsSync(path)) throw new Stop(s.t.noIdeas(path))
     try { ideas = parseIdeas(readFileSync(path, 'utf8'), map.doc) } catch (e) { if (e instanceof BadIdeas) throw new Stop(`${path}\n${e.message}`); throw e }
   }
-  // An example that ships with the tool was explored without an ok; its unchanged map needs none here either.
-  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
+  okForScenarios(s, id, map)
   const w = scenarioWords[s.lang], { set, merged, brief } = await withFrozen(map, async (dir) => {
-    const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
-    for (const guard of [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions]) {
-      // A looser map can be too large, or show too little. That is said in the result and does not end the command.
-      try { without.push({ id: guard.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [guard.id] })) }) } catch (e) { without.push({ id: guard.id, reason: (e as Error).message }) }
-    }
+    const { full, without } = await formsOf(s, map, dir)
     if (format === 'brief') return { brief: makeBrief(full, map.doc, w, without, { level, rule, count }) }
     // With ideas the limit is for the merged list.
     const set = makeScenarios(full, map.doc, w, { level, without, ...(ideas ? {} : { count }) })
@@ -231,13 +227,79 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   return { code: EXIT.ok, text: format === 'table' ? [topText(top, w), '', list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, top, ...(merged ?? set) } }
 }
 
+/** An example that ships with the tool was explored without an ok; its unchanged map needs none here either. */
+function okForScenarios(s: Setup, id: string, map: LoadedMap): void {
+  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
+}
+/** The map as it is, and with each protection switched off. */
+async function formsOf(s: Setup, map: LoadedMap, dir: string): Promise<{ full: TransitionMap; without: Variant[] }> {
+  const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
+  for (const guard of [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions]) {
+    // A looser map can be too large, or show too little. That is said in the result and does not end the command.
+    try { without.push({ id: guard.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [guard.id] })) }) } catch (e) { without.push({ id: guard.id, reason: (e as Error).message }) }
+  }
+  return { full, without }
+}
+
+type SavedRecipes = { mapHash: string; recipes: Recipe[] }
+/** In the folder that may be deleted at any time. */
+const recipesFile = (s: Setup, id: string) => join(s.project.dir, 'runs', `recipes.${id}.json`)
+
+/** What an agent needs to write the test of a scenario; with --run the scenario itself on the real code, for projects with a driver. */
+export async function tests(ctx: Ctx, args: Args): Promise<Outcome> {
+  const s = await open(ctx, args), wanted = words(args.scenario), top = args.top === undefined ? 5 : Number(args.top), level = (str(args.level) ?? 'step') as Level
+  if (!LEVELS.includes(level)) throw new Stop(s.t.oneOf('--level', LEVELS.join(', ')))
+  if (!(Number.isInteger(top) && top > 0)) throw new Stop(s.t.wholeNumber('--top'))
+  const { id, map } = await load(s, args), config = str(args.config) ?? join(map.dir, 'bind.json')
+  okForScenarios(s, id, map)
+  let stepped: Stepped | null = null
+  try { stepped = readTestConfig(s.project, map, config, s.t).stepped ?? null } catch (e) { if (args.run || args.config !== undefined || !(e instanceof Stop)) throw e; ctx.log(s.t.testsNoSettings) }
+  ctx.log(s.t.testsReading)
+  const { all, full, repaired, forms } = await withFrozen(map, async (dir) => {
+    const { full, without } = await formsOf(s, map, dir), planned = map.doc.safeguards.filter((g) => g.planned).map((g) => g.id), repaired: TransitionMap[] = []
+    // All planned repairs together, and for a run also each alone: the code may have only one of them.
+    for (const fixes of [...(planned.length ? [planned] : []), ...(args.run && planned.length > 1 ? planned.map((f) => [f]) : [])]) repaired.push(parseTransitions(await s.engine.exportTransitions(dir, { fixes })))
+    return { all: makeScenarios(full, map.doc, scenarioWords[s.lang], { level, without }).scenarios, full, repaired: repaired[0] ?? null, forms: [full, ...without.flatMap((v) => ('map' in v ? [v.map] : [])), ...repaired] }
+  })
+  const unknown = wanted?.filter((x) => !all.some((y) => y.id === x)) ?? []
+  if (unknown.length) throw new Stop(s.t.noScenario(unknown.join(', '), all.map((x) => x.id).join(', ')))
+  const chosen = wanted ? all.filter((x) => wanted.includes(x.id)) : all.slice(0, top)
+  if (!args.run) {
+    const recipes = all.map((x) => recipeOf(x, map.doc, map.hash, full, repaired, stepped, s.lang)), mine = recipes.filter((x) => chosen.some((y) => y.id === x.id))
+    writeJson(recipesFile(s, id), { mapHash: map.hash, recipes } satisfies SavedRecipes)
+    return { code: EXIT.ok, text: [recipesText(mine), s.t.testsNext(id)].join('\n\n'), data: { map: id, mapHash: map.hash, recipes: mine, others: all.length - mine.length } }
+  }
+  const w = testWords[s.lang], { texts: names, results } = await testRun(s.project, map, chosen, forms, config, s.lang, s.t, (r) => ctx.log(`${r.id}  ${w.outcome[r.outcome]}`)), count = (o: string) => results.filter((r) => r.outcome === o).length
+  return {
+    code: count('failed') ? EXIT.found : count('uncertain') + count('not-built') ? EXIT.undecided : EXIT.ok, data: { map: id, mapHash: map.hash, results },
+    text: [...results.map((r) => resultLines(r, names, w).join('\n')), s.t.testsCount(count('passed'), count('failed'), count('uncertain'), count('not-built'), all.length - results.length)].join('\n\n'),
+  }
+}
+
+export async function testcheck(ctx: Ctx, args: Args): Promise<Outcome> {
+  const s = await open(ctx, args), { id, map } = await load(s, args), wanted = str(args.scenario), command = str(args.command)
+  okForScenarios(s, id, map)
+  if (!wanted) throw new Stop(s.t.needOne('--scenario'))
+  if (!command?.trim()) throw new Stop(s.t.needOne('--command'))
+  const number = (name: string, or: number) => { const n = args[name] === undefined ? or : Number(args[name]); if (!(Number.isInteger(n) && n > 0)) throw new Stop(s.t.wholeNumber(`--${name}`)); return n }
+  const repeats = number('repeats', 3), seconds = number('timeout', 120), saved = readJson<SavedRecipes>(recipesFile(s, id))
+  if (saved?.mapHash !== map.hash) throw new Stop(s.t.noRecipe(id), EXIT.missing)
+  const recipe = saved.recipes.find((r) => r.id === wanted)
+  if (!recipe) throw new Stop(s.t.noScenario(wanted, saved.recipes.map((r) => r.id).join(', ')))
+  const { root } = s.project, place = (x: string) => (existsSync(resolve(ctx.cwd, x)) ? resolve(ctx.cwd, x) : x), said = recipeWords[recipe.lang]
+  const c = await checkTest({
+    recipe, command, repo: root, old: args.old === undefined ? root : place(String(args.old)), fixed: args.fixed === undefined ? undefined : place(String(args.fixed)),
+    carry: Object.fromEntries((words(args.carry) ?? []).map((f) => [f, join(root, f)])), repeats, timeoutMs: seconds * 1000, env: ctx.env, onRun: (side, r) => ctx.log(`${said[side]}: ${said.verdict[r.kind]}`),
+  })
+  return { code: c.good ? EXIT.ok : ['green', 'other-reason', 'right-reason'].includes(c.kind) ? EXIT.found : EXIT.undecided, text: checkedText(c, recipe), data: { map: id, mapHash: map.hash, ...c } }
+}
+
 /** Decisions nobody has made yet. They show what can break, so they wait for the ok like the scenarios. */
 export async function openQuestions(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), count = args.count === undefined ? undefined : Number(args.count)
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
   const { id, map } = await load(s, args)
-  // The same exception as for scenarios: an untouched example needs no ok.
-  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
+  okForScenarios(s, id, map)
   const w = questionWords[s.lang], set = await withFrozen(map, async (dir) => {
     const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
     for (const a of map.doc.assumptions) {
