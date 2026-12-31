@@ -9,6 +9,15 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
+## 0.2.0
+
+- The interface is three-dimensional: turn, zoom and move through the storm, click a situation to see how one gets there.
+- One switch between bugs, one plain sentence for each, and the same order shown after the fix.
+- The language is chosen once with `setup --language`; everything the agent writes is in that language.
+- `pathstorm example` runs a ready example in the current folder, in English or Turkish.
+- The interface opens once, when the work is finished.
+- Windows and Linux are tested in CI; Windows stays experimental.
+
 ## 0.1.0
 
 First complete version, for trial use. Developed and tested on a Mac with Apple silicon only.

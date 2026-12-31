@@ -26,7 +26,7 @@ before(() => {
 after(() => rmSync(copy, { recursive: true, force: true }))
 
 test('the package holds what the installed tool reads', () => {
-  for (const f of ['dist/cli/main.js', 'dist/bind/drivers/pathstorm.php', 'dist/bind/drivers/pathstorm_driver.py', 'dist/bind/drivers/pathstorm.ts', 'engine/engine.json', 'engine/main.blood', 'engine/package.blood', 'engine/package.lock', 'engine/kit/engine.blood', 'engine/kit/types.blood', 'engine/template/map.blood', 'engine/template/map.json', 'skills/pathstorm/SKILL.md', 'docs/authoring.md', 'docs/binding.md', 'LICENSE', 'package.json']) assert.ok(files.includes(f), `${f} is missing`)
+  for (const f of ['examples/file-upload/code/upload.ts', 'examples/file-upload/code-fixed/upload.ts', 'examples/double-charge/code/convert.ts', 'examples/file-upload/story/prove.json', 'dist/cli/main.js', 'dist/bind/drivers/pathstorm.php', 'dist/bind/drivers/pathstorm_driver.py', 'dist/bind/drivers/pathstorm.ts', 'engine/engine.json', 'engine/main.blood', 'engine/package.blood', 'engine/package.lock', 'engine/kit/engine.blood', 'engine/kit/types.blood', 'engine/template/map.blood', 'engine/template/map.json', 'skills/pathstorm/SKILL.md', 'docs/authoring.md', 'docs/binding.md', 'LICENSE', 'package.json']) assert.ok(files.includes(f), `${f} is missing`)
   if (existsSync(join(root, 'dist/ui'))) for (const f of ['dist/ui/index.html', 'dist/ui/app.js', 'dist/ui/app.css', 'dist/ui/report.html']) assert.ok(files.includes(f), `${f} is missing`)
 })
 

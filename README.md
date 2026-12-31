@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="ui/brand/logo-a-path-leaves-the-eye-on-dark.svg">
+  <img src="ui/brand/logo-a-path-leaves-the-eye-on-light.svg" alt="" width="96">
+</picture>
+
 # Pathstorm
 
 **Finds bugs that appear only when things happen in an unlucky order, before your users do.**

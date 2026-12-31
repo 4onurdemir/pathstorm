@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../ui/brand/logo-a-path-leaves-the-eye-on-dark.svg">
+  <img src="../ui/brand/logo-a-path-leaves-the-eye-on-light.svg" alt="" width="96">
+</picture>
+
 # Pathstorm
 
 **Yalnız işler ters bir sırayla denk gelince çıkan hataları, kullanıcılarınızdan önce bulur.**
@@ -8,9 +13,9 @@ Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code
 
 Bu yöntemin adı model denetimi (model checking). Onlarca yıldır kullanılıyor ama haritayı elle yazmak zaman ve deneyim ister. Burada haritayı ajanınız yazar. Kararı, içinde yapay zekâ olmayan bir program verir.
 
-![Olayların bütün sıraları hava radarındaki bir fırtına gibi yayılıyor, kural bozanlar pembe](assets/storm.jpg)
+![Olayların bütün sıraları hava radarındaki bir fırtına gibi yayılıyor, kural bozanlar pembe](assets/storm-tr.jpg)
 
-![Bir hatanın adım adım hali: kim ne yaptı, kural nerede bozuldu](assets/bug.jpg)
+![Bir hatanın adım adım hali: kim ne yaptı, kural nerede bozuldu](assets/bug-tr.jpg)
 
 ## Sıradan kodda ne ters gider?
 
