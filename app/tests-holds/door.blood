@@ -1,7 +1,7 @@
 /// `holds` alone, for the tests and for the comparison with the TypeScript version. Words as for `pathstorm holds`.
 namespace pathstorm.holds.door
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+pub fn main() -> u8 needs { pathstorm.holds.World } {
     let args = std.os.args()
     let lang = std.sys.Env.var("PATHSTORM_LANG") ?? "en"
     let folder = std.sys.Fs.resolve(".") ?? "."

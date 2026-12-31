@@ -1,6 +1,7 @@
 /**
  * Runs the TypeScript and the Blood version of `holds` on the same folders and compares everything they give: exit code, JSON, text in
  * both languages, progress, the kept record and the doors of the page. Only times, folders and ids may differ.
+ * MySQL is compared only when asked for, because each run starts a server.
  *   blood build pathstorm.holds.door.main -o /tmp/door && node app/tests-holds/compare.mjs /tmp/door [scenarios|random|patterns|help|mysql] [part of a name]
  */
 import { execFile } from 'node:child_process'
@@ -63,7 +64,7 @@ if (wanted('patterns')) for (const language of languages) {
   work.push([`the pattern for ${language} runs`, { words: ['tests/holds/holds.json'], make: async () => {}, pattern: language }, [['json', 'en', ['--json']], ['text tr', 'tr', []]]])
 }
 if (wanted('random')) for (const [title, s] of randomScenarios()) work.push([title, s, [['json', 'en', ['--json']], ['text tr', 'tr', []]]])
-if (part === 'mysql') work.push(['mysql', mysql, full])
+if (part === 'mysql') for (const [title, s] of Object.entries(mysql)) work.push([title, s, full])
 
 /** The pattern is written by the program itself. */
 async function withPattern(program, s) {

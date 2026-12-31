@@ -12,7 +12,7 @@ priv struct Misused { message: str }
 /// `args`: the words after `holds`, for example `["tests/holds/pay.json", "--only", "two-clicks"]`; `--json` and `--lang` are the caller's and are passed over, `--help` gives `holds_help`.
 /// `folder`: where the command was started. `lang`: "tr" or "en". Progress goes to standard error while it runs.
 /// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
-pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { World } {
     let l: Lang = if lang == "tr" { .Tr } else { .En }
     if args.contains("--help") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
     try {
@@ -24,6 +24,7 @@ pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { 
     } catch {
         Misused { message } | BadSettings { message } => failed(2, message),
         Stopped { signal } => failed((128 + signal.number()).to_u8(), "stopped"),
+        Trouble { message } => failed(5, message),
         std.sys.IoError { path, kind } => failed(5, "$path: $kind"),
     }
 }
@@ -70,7 +71,7 @@ priv fn begin(project: str, language: str, l: Lang) -> Outcome needs { std.sys.F
 }
 
 /// `given`: the settings file as the user wrote it.
-priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lang) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { BadSettings, Stopped, std.sys.IoError } {
+priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lang) -> Outcome needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
     let settings = read_settings(std.path.normalize(file))?
     let again = "pathstorm holds $given"
     let started = std.sys.Clock.wall()

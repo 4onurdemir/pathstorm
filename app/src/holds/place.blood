@@ -1,8 +1,16 @@
 /// Puts the old and the new code where the test can run in them.
 namespace pathstorm.holds
 
+/// Everything outside that an exam touches.
+pub layer World = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.SystemStdio, std.sys.Unix.Live }
+
+/// Something this program needs is broken or missing: a file, a folder, the database. Never evidence about a rule.
+@derive(Eq)
+pub struct Trouble { pub message: str }
+pub fn trouble_of(e: std.sys.IoError) -> Trouble { Trouble { message: io_text(e) } }
+
 /// Why a folder or a commit could not be copied, in the words of the program that failed.
-priv struct NoCopy { why: str }
+pub struct NoCopy { why: str }
 
 /// The project folder is used as it is; every other code gets a copy, so that the same test runs in both.
 pub fn place(root: str, source: str, carry: Vec<str>, work: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { BadSettings } {
@@ -26,7 +34,7 @@ priv fn copy_folder(folder: str, to: str) needs { std.sys.Fs } fails { NoCopy } 
 }
 /// Copies files, folders and links, each as what it is. A running project leaves sockets and pipes in its folder; they are no code.
 /// `leave_out`: the name of what stays behind, wherever it is.
-priv fn copy_tree(from: str, to: str, leave_out: Option<str>) needs { std.sys.Fs } fails { NoCopy } {
+pub fn copy_tree(from: str, to: str, leave_out: Option<str>) needs { std.sys.Fs } fails { NoCopy } {
     let s = try { std.sys.Fs.lstat(from)? } catch { e => { fail NoCopy { why: io_text(e) } } }
     try {
         match s.kind {

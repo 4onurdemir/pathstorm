@@ -141,6 +141,7 @@ priv fn Reader.hold(mut r: Reader, given: std.json.Value, place: str) -> Option<
         match (how[0], at_key(h, how[0]).as_str()) { ("before", .Some(x)) => .Some(.Before(x)), ("after", .Some(x)) => .Some(.After(x)), _ => .None }
     }
     if hold is .None { r.bad.push("$place.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}") }
+    if hold is .Some(.Before(x)) | .Some(.After(x)) && (try pathstorm.holds.mysql.matcher(x)).is_err() { r.bad.push("$place.hold: not a regular expression") }
     if r.all.get_view("mysql") is .None { r.bad.push("$place.hold: needs \"mysql\"") }
     if (at_key(given, "at").as_str() ?? "").is_empty() { r.bad.push("$place.hold: needs \"at\"") }
     hold

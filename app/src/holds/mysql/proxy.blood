@@ -1,0 +1,166 @@
+/// Sits between one process of the test and the database. It gives two things without touching the project's code: which connections
+/// belong to the process, and the power to hold it exactly before or after a chosen statement. Nothing here waits: `pump` moves what is there.
+namespace pathstorm.holds.mysql
+
+/// Where the process is held: `before` the statement is sent, or after the server has answered and before the process knows it.
+struct Point { before: bool, what: regex.Matcher }
+/// How far a hold has come on one connection. `Question`: the statement is kept back. `Coming`: it is on its way. `Answer`: the answer is kept back.
+@derive(Copy, Eq)
+enum Halt { None, Question, Coming, Answer }
+
+struct Link {
+    client: std.os.Fd
+    server: std.os.Fd
+    /// What the server said so far, until its hello is complete.
+    hello: Packets
+    greeted: bool
+    asked: Packets
+    halt: Halt
+    /// The statement behind each prepared one, the text being prepared now, and the answer to that so far.
+    prepared: std.Map<u64, str>
+    preparing: Option<str>
+    reply: Vec<u8>
+    to_server: std.bytes.Bytes
+    to_client: std.bytes.Bytes
+    client_gone: bool
+    server_gone: bool
+}
+
+pub struct Proxy { listener: std.os.Fd, pub port: u16, server_port: u16, links: Vec<Link>, hold: Option<Point>, pub reached: bool, pub connections: Vec<u64> }
+
+pub fn Proxy.open(server_port: u16) -> Proxy needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = listen_here()?
+    errdefer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let port = std.sys.Net.local_port(listener)?
+    Proxy { listener, port, server_port, links: Vec.new_linear<Link>(), hold: .None, reached: false, connections: [] }
+}
+pub fn Proxy.close(move p: Proxy) needs { std.sys.Net } {
+    let Proxy { listener, links, .. } = move p
+    links.drain_with { move l => l.close() }
+    std.sys.Net.close_quiet(move listener)
+}
+fn Link.close(move l: Link) needs { std.sys.Net } {
+    let Link { client, server, .. } = move l
+    std.sys.Net.close_quiet(move client)
+    std.sys.Net.close_quiet(move server)
+}
+
+/// The next statement that fits is where the process is held. Upper and lower case are the same.
+pub fn Proxy.arm(mut p: Proxy, at: pathstorm.holds.Hold) fails { regex.Refused } {
+    let (before, text) = match at { .Before(x) => (true, x.clone()), .After(x) => (false, x.clone()) }
+    p.hold = .Some(Point { before, what: matcher(text)? })
+    p.reached = false
+}
+pub fn matcher(text: str) -> regex.Matcher fails { regex.Refused } { regex.Matcher.compile("(?i)$text", regex.CompileOptions {})? }
+pub fn Proxy.release(mut p: Proxy) {
+    p.hold = .None
+    for l in mut p.links { l.halt = .None }
+}
+
+/// Moves everything that can move now.
+pub fn Proxy.pump(mut p: Proxy) needs { std.sys.Net } {
+    p.take_new()
+    let i = 0u64
+    while i < p.links.len() {
+        p.links[i].hear_server(mut p.connections, mut p.reached)
+        p.links[i].hear_client(mut p.hold, mut p.reached)
+        p.links[i].pass_on()
+        if !p.links[i].is_over() { i += 1; continue }
+        match p.links.try_remove(i) { .Some(l) => l.close(), .None => {} }
+    }
+}
+fn Proxy.take_new(mut p: Proxy) needs { std.sys.Net } {
+    loop {
+        let client = std.sys.Net.accept_nonblocking(p.listener) catch { std.sys.IoError { .. } => { return } }
+        let server = std.sys.Net.connect(std.sys.SocketAddr.localhost(p.server_port), .None) catch { std.sys.IoError { .. } => { std.sys.Net.close_quiet(move client); return } }
+        std.sys.Net.set_nonblocking(server, true) ?? ()
+        p.links.push(Link {
+            client, server, hello: Packets.new(), greeted: false, asked: Packets.new(), halt: .None, prepared: std.Map.new(), preparing: .None, reply: [],
+            to_server: std.bytes.Bytes.new(), to_client: std.bytes.Bytes.new(), client_gone: false, server_gone: false,
+        })
+        continue
+    }
+}
+/// A process that is gone takes its connection with it, and the database undoes what was not committed.
+fn Link.is_over(l: Link) -> bool { l.client_gone || (l.server_gone && l.to_client.is_empty()) }
+
+/// What has arrived. The second: nothing more will come.
+priv fn heard(fd: std.os.Fd) -> (std.bytes.Bytes, bool) needs { std.sys.Net } {
+    let into = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Net.recv_upto(fd, mut into, 65536) catch { std.sys.IoError { kind, .. } => { return (into, !(kind is .WouldBlock)) } }
+        if n == 0 { return (into, true) }
+        continue
+    }
+}
+fn Link.hear_server(mut l: Link, mut connections: Vec<u64>, mut reached: bool) needs { std.sys.Net } {
+    let (bytes, over) = heard(l.server)
+    l.server_gone = l.server_gone || over
+    if bytes.is_empty() { return }
+    if !l.greeted {
+        l.hello.push(bytes.view_of())
+        let .Some(hello) = l.hello.next() else { return }
+        l.greeted = true
+        // Anything but version 10 is a refusal.
+        if number_at(hello.body, 0, 1) == 10 { connections.push(number_at(hello.body, zero_from(hello.body, 1) + 1, 4)) }
+        l.to_client.push_bytes(plain_greeting(hello).bytes().view_of())
+        return
+    }
+    if l.preparing is .Some(sql) {
+        l.reply.push_bytes(bytes.view_of())
+        if l.reply.len() >= 9 {
+            if l.reply[4] == 0 { l.prepared.insert(number_at(l.reply, 5, 4), sql.clone()) }
+            l.preparing = .None
+        }
+    }
+    if l.halt == .Coming { l.halt = .Answer; reached = true }
+    l.to_client.push_bytes(bytes.view_of())
+}
+/// Turns off encryption, compression and query attributes, so that the statements can be read.
+priv fn plain_greeting(hello: Packet) -> Packet {
+    let body = hello.body.clone()
+    let at = zero_from(body, 1) + 1
+    if body[0] == 10 && body.len() > at + 19 {
+        // Bits 5 and 11 of the lower half of what the server can do, 10 and 11 of the upper half.
+        body[at + 13] = body[at + 13] & 0xdf
+        body[at + 14] = body[at + 14] & 0xf7
+        body[at + 19] = body[at + 19] & 0xf3
+    }
+    Packet { seq: hello.seq, body }
+}
+fn Link.hear_client(mut l: Link, mut hold: Option<Point>, mut reached: bool) needs { std.sys.Net } {
+    let (bytes, over) = heard(l.client)
+    l.client_gone = l.client_gone || over
+    l.asked.push(bytes.view_of())
+    while l.halt != .Question {
+        let .Some(p) = l.asked.next() else { return }
+        if p.seq == 0 && l.statement(p) is .Some(sql) && hold is .Some(at) && regex.is_match(at.what, sql) {
+            l.halt = if at.before { .Question } else { .Coming }
+            reached = at.before
+            hold = .None
+        }
+        l.to_server.push_bytes(p.bytes().view_of())
+    }
+}
+/// The statement that this packet runs, if it runs one.
+fn Link.statement(mut l: Link, p: Packet) -> Option<str> {
+    match number_at(p.body, 0, 1) {
+        0x03 => .Some(words_at(p.body, 1, p.body.len())),
+        0x16 => { l.preparing = .Some(words_at(p.body, 1, p.body.len())); l.reply = []; .None },
+        0x17 => l.prepared.get_cloned(number_at(p.body, 1, 4)),
+        _ => .None,
+    }
+}
+fn Link.pass_on(mut l: Link) needs { std.sys.Net } {
+    if l.halt != .Question && !send_some(l.server, mut l.to_server) { l.server_gone = true }
+    if l.halt != .Answer && !send_some(l.client, mut l.to_client) { l.client_gone = true }
+}
+/// Sends as much as the other side takes now. False: it is gone.
+priv fn send_some(fd: std.os.Fd, mut bytes: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    while !bytes.is_empty() {
+        let n = std.sys.Net.send_from(fd, bytes, 0) catch { std.sys.IoError { kind, .. } => { return kind is .WouldBlock } }
+        bytes.consume(n)
+    }
+    true
+}

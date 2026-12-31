@@ -7,8 +7,7 @@ const OURS: [str; 6] = ["PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE"
     "NODE_TEST_CONTEXT"]
 
 /// Plays all orders, or those in `only`, and removes everything it made, however it ends.
-pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { BadSettings, Stopped, std.sys.IoError } {
-    if s.mysql is .Some(_) { fail BadSettings { message: "mysql: this version cannot hold a request inside MySQL yet; hold it in the test (orders.md) or use version 0.4.0" } }
+pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
     let root = std.sys.Fs.resolve(folder)?
     let work = new_work_folder()?
     defer remove_folder(work)
@@ -22,7 +21,9 @@ pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, wat
     if only is .Some(some) { ids = known(s, some)? }
 
     let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() if !OURS.any({ o => o == v.0 }) ]
-    let x = Exam { settings: s.clone(), lang, old, new, work: work.clone(), env }
+    let x = Exam { settings: s.clone(), lang, old, new, work: work.clone(), env, count: 0, db: Vec.new_linear<pathstorm.holds.mysql.Database>() }
+    defer x.close()
+    if s.mysql is .Some(schema) { x.db.push(pathstorm.holds.mysql.Database.start(if schema.is_empty() { "" } else { anchor(root, schema) }, "$work/my", watch)?) }
     let first = ids.contains(s.breaking.id)
     let breaking = Tried { order: s.breaking.clone(), old: .Some(if first { x.side(s.breaking, .Old, watch)? } else { nothing() }), new: if first { x.side(s.breaking, .New, watch)? } else { nothing() } }
     let tried = x.neighbours([ o.clone() for o in s.neighbours if ids.contains(o.id) ], watch)?
@@ -56,12 +57,12 @@ pub fn bad_places(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// One order on one code, repeated, and nothing beside it.
-fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.SignalWatcher) -> Side needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
     let all = x.play_all([Job { order: order.clone(), code, calm, tell: false }], 1, watch)?
     all[0].clone()
 }
 /// What an order is worth on one code. What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time.
-fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
     let side = x.alone(order, code, false, watch)?
     if side.state is .Broken | .Stuck {
         let c = x.alone(order, code, true, watch)?
@@ -74,7 +75,7 @@ fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher
 }
 
 /// The neighbouring orders on the new code; what breaks there is played on the old code as well.
-fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) -> Vec<Tried> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) -> Vec<Tried> needs { World } fails { Stopped, Trouble } {
     // Side by side only what goes well counts. Everything else is played again, alone, before anything is said about it.
     let width = x.settings.parallel
     let early = if width > 1 { x.play_all([ Job { order: o.clone(), code: .New, calm: false, tell: true } for o in list ], width, watch)? } else { [ nothing() for _ in list ] }

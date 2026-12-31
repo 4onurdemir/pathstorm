@@ -1,0 +1,140 @@
+/// The throwaway MySQL server and the proxy that holds a process at a statement. Without a mysqld program the server tests have nothing to do.
+namespace pathstorm.holds.mysql
+
+/// A stand-in for the server: accepts what the proxy opens and speaks only when it is told to.
+priv struct Stage { proxy: Proxy, listener: std.os.Fd, client: std.os.Fd, server: std.os.Fd }
+priv fn hello_of(id: u64) -> Vec<u8> {
+    let body: Vec<u8> = [10]
+    body.push_str("8.4\0")
+    body.push_u32_le(id.to_u32())
+    for _ in 0..8 { body.push(1) }
+    body.push(0)
+    // All that a server can do.
+    for _ in 0..7 { body.push(0xff) }
+    for _ in 0..20 { body.push(0) }
+    Packet { seq: 0, body }.bytes()
+}
+priv fn staged(hold: pathstorm.holds.Hold) -> Stage needs { std.sys.Clock, std.sys.Net } fails { std.sys.IoError, regex.Refused } {
+    let listener = listen_here()?
+    errdefer std.sys.Net.close_quiet(move listener)
+    let proxy = Proxy.open(std.sys.Net.local_port(listener)?)?
+    errdefer proxy.close()
+    let client = std.sys.Net.connect(std.sys.SocketAddr.localhost(proxy.port), .None)?
+    errdefer std.sys.Net.close_quiet(move client)
+    // The system hands a new connection over a moment later.
+    while proxy.links.len() == 0 { proxy.pump(); std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 }) }
+    let server = std.sys.Net.accept(listener)?
+    errdefer std.sys.Net.close_quiet(move server)
+    std.sys.Net.set_nonblocking(client, true)?
+    std.sys.Net.set_nonblocking(server, true)?
+    proxy.arm(hold)?
+    Stage { proxy, listener, client, server }
+}
+fn Stage.close(move s: Stage) needs { std.sys.Net } {
+    let Stage { proxy, listener, client, server } = move s
+    proxy.close()
+    std.sys.Net.close_quiet(move listener)
+    std.sys.Net.close_quiet(move client)
+    std.sys.Net.close_quiet(move server)
+}
+/// What arrives at one end within a moment, while the proxy works.
+fn Stage.at(mut s: Stage, server: bool) -> Vec<u8> needs { std.sys.Clock, std.sys.Net } {
+    let into = std.bytes.Bytes.new()
+    for _ in 0..20 {
+        s.proxy.pump()
+        if server { let _ = std.sys.Net.recv_upto(s.server, mut into, 65536) ?? 0 } else { let _ = std.sys.Net.recv_upto(s.client, mut into, 65536) ?? 0 }
+        std.sys.Clock.sleep(std.time.Duration { ns: 1_000_000 })
+    }
+    into.view_of().to_vec()
+}
+priv fn command(kind: u8, text: str) -> Vec<u8> { let body: Vec<u8> = [kind]; body.push_str(text); Packet { seq: 0, body }.bytes() }
+
+test "the proxy knows the connection, and turns encryption off" {
+    provide { std.sys.Host } {
+        let s = staged(.After("x"))?
+        defer s.close()
+        std.sys.Net.send(s.server, hello_of(70000).view_of())?
+        let got = s.at(false)
+        // Behind the version, the id, eight bytes of the nonce and a zero.
+        let at = 22u64
+        assert got.len() == hello_of(70000).len() && s.proxy.connections == [70000]
+        assert got[at] == 0xdf && got[at + 1] == 0xf7 && got[at + 6] == 0xf3
+    }
+}
+test "before: the statement stays back until it is let go" {
+    provide { std.sys.Host } {
+        let s = staged(.Before("^update\\s+orders"))?
+        defer s.close()
+        std.sys.Net.send(s.server, hello_of(1).view_of())?
+        std.sys.Net.send(s.client, command(3, "SELECT 1").view_of())?
+        assert s.at(true) == command(3, "SELECT 1") && !s.proxy.reached
+        std.sys.Net.send(s.client, command(3, "UPDATE orders SET x").view_of())?
+        assert s.at(true).is_empty() && s.proxy.reached
+        s.proxy.release()
+        assert s.at(true) == command(3, "UPDATE orders SET x")
+    }
+}
+test "after: the server has done it, and only the process does not know yet; prepared statements count as well" {
+    provide { std.sys.Host } {
+        let s = staged(.After("insert into charges"))?
+        defer s.close()
+        std.sys.Net.send(s.server, hello_of(1).view_of())?
+        let _ = s.at(false)
+        std.sys.Net.send(s.client, command(0x16, "INSERT INTO charges VALUES (?)").view_of())?
+        assert s.at(true).len() > 0 && !s.proxy.reached
+        let prepared = Packet { seq: 1, body: [0, 9, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] }.bytes()
+        std.sys.Net.send(s.server, prepared.view_of())?
+        assert s.at(false) == prepared
+        std.sys.Net.send(s.client, Packet { seq: 0, body: [0x17, 9, 0, 0, 0, 0] }.bytes().view_of())?
+        assert s.at(true).len() == 10 && !s.proxy.reached
+        std.sys.Net.send(s.server, b"\x01\x00\x00\x01\x00")?
+        assert s.at(false).is_empty() && s.proxy.reached
+        s.proxy.release()
+        assert s.at(false).len() == 5
+    }
+}
+test "when the process is gone, the database loses the connection at once" {
+    provide { std.sys.Host } {
+        let s = staged(.After("x"))?
+        defer s.close()
+        std.sys.Net.shutdown_write(s.client)?
+        while s.proxy.links.len() > 0 { s.proxy.pump() }
+        std.sys.Net.set_nonblocking(s.server, false)?
+        let into = std.bytes.Bytes.new()
+        assert std.sys.Net.recv_upto(s.server, mut into, 10)? == 0
+    }
+}
+test "statements end at the end of a line" {
+    assert statements_of("CREATE TABLE a (x INT);\n-- only words;\nINSERT INTO a VALUES (';');  \r\n\nSELECT 1; SELECT 2;\nSELECT 3") == ["CREATE TABLE a (x INT)", "INSERT INTO a VALUES (';')", "SELECT 1; SELECT 2", "SELECT 3"]
+}
+
+/// The two processes of tests/holds/sql with the settings in sql.json. `command`: how the test is started.
+priv fn on_server(command: str) -> (pathstorm.holds.Outcome, str) needs { pathstorm.holds.World } fails { std.sys.IoError, std.Malformed } {
+    let t = std.r#test.TempDir.with_prefix("sql-")?
+    defer t.close()?
+    let at = t.path()
+    for part in ["old", "fixed", "test", "tables.sql"] { pathstorm.holds.copy_tree("../tests/holds/sql/$part", "$at/$part", .None) ?? () }
+    std.sys.write_text("$at/holds.json", std.sys.Fs.read_text("tests-holds/sql.json")?.replace("COMMAND", command))?
+    let done = pathstorm.holds.holds_command(["holds.json"], at, "en")
+    // Other tests may have a server of their own at this moment, in another folder.
+    let ours = std.sys.Fs.resolve(std.sys.temp_dir())?
+    let servers = std.sys.Process.run_status(std.sys.shell_command("ps -axww -o command"))?.stdout.split("\n").filter { l => l.contains(ours) && l.contains("/my/data") }
+    (done, std.text.join(servers, "\n"))
+}
+@timeout(ms: 60000)
+test "two requests on a real server: both charge on the old code, the second one waits on the new code" {
+    provide { std.sys.Host } {
+        if find_mysqld() is .None { return }
+        let client = std.sys.Fs.resolve("../src/bind/mysqlClient.ts")?
+        let (done, left) = on_server("TEST_MYSQL_CLIENT=file://$client node --disable-warning=ExperimentalWarning test/pay.mjs")?
+        assert done.code == 0 && done.json.contains("\"waited b\"") && done.json.contains("\"killed a SIGKILL\"") && left.is_empty()
+    }
+}
+@timeout(ms: 60000)
+test "Ctrl-C takes the server with it" {
+    provide { std.sys.Host } {
+        if find_mysqld() is .None { return }
+        let (done, left) = on_server("kill -INT $$PPID; sleep 30")?
+        assert done.code == 130 && left.is_empty()
+    }
+}

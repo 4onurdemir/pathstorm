@@ -1,0 +1,132 @@
+/// An empty database for each run. Process "a" and process "b" of the test get a port each, so the tool can hold "a" at a statement,
+/// see in the lock tables that "b" waits, and write both into the evidence.
+namespace pathstorm.holds.mysql
+
+const ROW_WAITS: str = """
+SELECT w.PROCESSLIST_ID, h.PROCESSLIST_ID
+FROM performance_schema.data_lock_waits d
+JOIN performance_schema.threads w ON w.THREAD_ID = d.REQUESTING_THREAD_ID
+JOIN performance_schema.threads h ON h.THREAD_ID = d.BLOCKING_THREAD_ID
+"""
+/// Table locks and GET_LOCK names. Any other owner of the same object counts as a holder.
+const NAMED_WAITS: str = """
+SELECT w.PROCESSLIST_ID, h.PROCESSLIST_ID
+FROM performance_schema.metadata_locks p
+JOIN performance_schema.metadata_locks g ON g.OBJECT_TYPE = p.OBJECT_TYPE AND g.OBJECT_SCHEMA <=> p.OBJECT_SCHEMA
+ AND g.OBJECT_NAME <=> p.OBJECT_NAME AND g.LOCK_STATUS = 'GRANTED' AND g.OWNER_THREAD_ID <> p.OWNER_THREAD_ID
+JOIN performance_schema.threads w ON w.THREAD_ID = p.OWNER_THREAD_ID
+JOIN performance_schema.threads h ON h.THREAD_ID = g.OWNER_THREAD_ID
+WHERE p.LOCK_STATUS = 'PENDING'
+"""
+/// So often the lock tables are read while "a" stands still.
+const LOOK_EVERY: u64 = 20_000_000
+
+/// `Coming`: "a" has not reached its statement yet. `Standing`: it is held. `Over`: nobody is held any more.
+@derive(Copy, Eq)
+enum Phase { Coming, Standing, Over }
+struct Play { a: Proxy, b: Proxy, phase: Phase, at: str, evidence: str, looked: u64 }
+/// `play`: the run that is going on; none or one.
+pub struct Database { server: Server, schema: Vec<str>, play: Vec<Play> }
+
+/// `schema`: the file with the tables, or empty. `folder`: for the server.
+pub fn Database.start(schema: str, folder: str, watch: std.sys.SignalWatcher) -> Database needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+    let statements = if schema.is_empty() { [] } else { statements_of(pathstorm.holds.read_lossy(schema)?) }
+    std.sys.Fs.make_dir_all(folder)?
+    Database { server: Server.start(folder, watch)?, schema: statements, play: Vec.new_linear<Play>() }
+}
+pub fn Database.stop(move d: Database) needs { std.sys.Net, std.sys.Process } {
+    d.end_play()
+    let Database { server, play, .. } = move d
+    play.drain_with { move x => x.close() }
+    server.stop()
+}
+fn Play.close(move x: Play) needs { std.sys.Net } { let Play { a, b, .. } = move x; a.close(); b.close() }
+
+/// Statements end with ";" at the end of a line; quotes and comments with ";" inside a line stay whole.
+pub fn statements_of(sql: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines: Vec<str> = []
+    for line in "$sql\n;".split("\n") {
+        let end = std.text.trim_end(line)
+        if !end.ends_with(";") { lines.push(line.clone()); continue }
+        lines.push(end[..end.len() - 1].clone())
+        if lines.any({ l => let x = std.text.trim(l); !x.is_empty() && !x.starts_with("--") }) { out.push(std.text.trim(std.text.join(lines, "\n"))) }
+        lines = []
+    }
+    out
+}
+
+/// An empty database with the tables, and the hold of this order. Gives the test's variables, "NAME=value".
+pub fn Database.begin_play(mut d: Database, order: pathstorm.holds.Order, evidence: str, calm: bool) -> Vec<str> needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    d.end_play()
+    let others = d.server.admin.query("SELECT PROCESSLIST_ID FROM performance_schema.threads WHERE PROCESSLIST_DB = '$DATABASE' AND PROCESSLIST_ID <> CONNECTION_ID()")?
+    for row in others {
+        // One that has just gone by itself is no trouble.
+        d.server.admin.query("KILL ${id_in(row, 0)}") catch { pathstorm.holds.Trouble { .. } => [] }
+    }
+    for sql in ["DROP DATABASE IF EXISTS `$DATABASE`", "CREATE DATABASE `$DATABASE`", "USE `$DATABASE`"] { let _ = d.server.admin.query(sql)? }
+    for sql in d.schema { let _ = d.server.admin.query(sql)? }
+    let a = Proxy.open(d.server.port) catch { e => { fail pathstorm.holds.trouble_of(e) } }
+    let b = Proxy.open(d.server.port) catch { e => { a.close(); fail pathstorm.holds.trouble_of(e) } }
+    let play = Play { a, b, phase: .Over, at: order.at.clone() ?? "", evidence: evidence.clone(), looked: 0 }
+    if !calm && order.hold is .Some(at) {
+        // The settings were read, so the pattern is good.
+        play.phase = if (try play.a.arm(at)).is_ok() { .Coming } else { .Over }
+    }
+    let env: Vec<str> = [
+        "PATHSTORM_DB_HOST=127.0.0.1", "PATHSTORM_DB_PORT=${d.server.port}", "PATHSTORM_DB_PORT_A=${play.a.port}", "PATHSTORM_DB_PORT_B=${play.b.port}",
+        "PATHSTORM_DB_USER=root", "PATHSTORM_DB_PASSWORD=${d.server.password}", "PATHSTORM_DB_NAME=$DATABASE",
+    ]
+    d.play.push(play)
+    env
+}
+pub fn Database.end_play(mut d: Database) needs { std.sys.Net } { while d.play.try_pop() is .Some(x) { x.close() } }
+
+/// To be called again and again while the test runs: passes on what the processes and the database say, and watches the one that is held.
+pub fn Database.tend(mut d: Database) needs { std.sys.Clock, std.sys.Fs, std.sys.Net } fails { pathstorm.holds.Trouble } {
+    if d.play.len() == 0 { return }
+    d.play[0].a.pump()
+    d.play[0].b.pump()
+    if d.play[0].phase == .Coming && d.play[0].a.reached {
+        d.play[0].say("at a ${d.play[0].at}")?
+        d.play[0].phase = .Standing
+    }
+    let now = std.sys.Clock.now()
+    if d.play[0].phase != .Standing || now < d.play[0].looked + LOOK_EVERY { return }
+    d.play[0].looked = now
+    // Until b is through, waits for a lock of a, or a is killed. Without any of these the test runs into its time limit and does not count.
+    let let_go = d.play[0].is_through()
+    if !let_go && waits_for(mut d.server.admin, d.play[0].b.connections, d.play[0].a.connections)? {
+        d.play[0].say("waited b")?
+        let_go = true
+    }
+    if let_go { d.play[0].a.release(); d.play[0].phase = .Over }
+}
+fn Play.say(x: Play, line: str) needs { std.sys.Fs } fails { pathstorm.holds.Trouble } {
+    try {
+        let fd = std.sys.Fs.open(x.evidence, .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "$line\n")?
+    } catch { e => { fail pathstorm.holds.trouble_of(e) } }
+}
+fn Play.is_through(x: Play) -> bool needs { std.sys.Fs } {
+    (pathstorm.holds.read_lossy(x.evidence) ?? "").split("\n").any { l => l.starts_with("end b ") || l.starts_with("killed a ") }
+}
+
+priv fn id_in(row: Vec<Option<str>>, column: u64) -> u64 { std.num.parse_u64(row[column].clone() ?? "") ?? 0 }
+/// Does the first of these connections that waits for a lock wait for one of `holders`? Two that wait for each other do not count.
+priv fn waits_for(mut admin: Admin, waiters: Vec<u64>, holders: Vec<u64>) -> bool needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    let edges: Vec<(u64, u64)> = []
+    for sql in [ROW_WAITS, NAMED_WAITS] {
+        for row in admin.query(sql)? { edges.push((id_in(row, 0), id_in(row, 1))) }
+    }
+    for me in waiters {
+        let mine = [ e.1 for e in edges if e.0 == me ]
+        if mine.is_empty() { continue }
+        let reach = mine.clone()
+        let i = 0u64
+        while i < reach.len() { for e in edges { if e.0 == reach[i] && !reach.contains(e.1) { reach.push(e.1) } }; i += 1 }
+        return !reach.contains(me) && mine.any { h => holders.contains(h) }
+    }
+    false
+}

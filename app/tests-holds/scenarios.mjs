@@ -73,17 +73,22 @@ export const scenarios = {
 
 /** The patterns: written, not written twice, and run. */
 export const languages = ['typescript', 'python', 'php']
-/** Two runs on MySQL. The example names the old connection of the tests by its path. */
-export const mysql = {
+/** Two processes on MySQL. The example names the old connection of the tests by its path. `change`: gets the settings. */
+const sql = (change = (s) => s) => ({
   words: ['holds.json'], env: { TEST_MYSQL_CLIENT: new URL('../../src/bind/mysqlClient.ts', import.meta.url).href },
   make: (dir) => {
     cpSync(join(tests, 'sql'), dir, { recursive: true })
     const hold = { after: '^insert into charges' }, why = 'for the test'
-    writeFileSync(join(dir, 'holds.json'), JSON.stringify({
+    writeFileSync(join(dir, 'holds.json'), JSON.stringify(change({
       mustNotHappen: 'charged twice', whyNotOneConstraint: why, old: 'old', new: 'fixed', command: 'node --disable-warning=ExperimentalWarning test/pay.mjs', carry: ['test'], data: ['charges'],
       writes: [{ id: 'charged', at: 'src/pay.mjs:5', what: 'charge' }], writers: [{ id: 'pay', at: 'src/pay.mjs:1', what: 'button' }],
       breaking: { id: 'clicks', kind: 'second-writer', at: 'charged', writer: 'pay', steps: ['a charges', 'b pays'], hold }, neighbours: [{ id: 'dies', kind: 'dies', at: 'charged', steps: ['a dies', 'b pays'], hold }],
       notPossible: { twice: why, expires: why, exhausted: why, late: why, leftover: why }, repeats: 2, timeoutSeconds: 30, mysql: { schema: 'tables.sql' },
-    }))
+    })))
   },
+})
+const held = (hold) => (s) => ({ ...s, breaking: { ...s.breaking, hold }, neighbours: s.neighbours.map((o) => ({ ...o, hold })) })
+export const mysql = {
+  'two on MySQL': sql(), 'held before a statement': sql(held({ before: 'UPDATE\\s+orders' })), 'never at that statement': sql((s) => ({ ...held({ after: '^nothing like it$' })(s), timeoutSeconds: 2 })),
+  'no hold': sql((s) => ({ ...s, breaking: { ...s.breaking, hold: undefined }, neighbours: [], timeoutSeconds: 2 })), 'no tables': sql((s) => ({ ...s, mysql: {}, timeoutSeconds: 5 })), 'no pattern': sql(held({ after: '(' })),
 }

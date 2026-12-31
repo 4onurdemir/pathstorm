@@ -27,28 +27,34 @@ pub struct Stopped { pub signal: std.sys.Signal }
 @derive(Copy, Eq)
 pub enum Code { Old, New }
 
-/// What all runs have in common. `env`: "NAME=value" of this program. `count`: runs so far.
-pub struct Exam { pub settings: Settings, pub lang: Lang, pub old: str, pub new: str, pub work: str, pub env: Vec<str>, pub count: u64 = 0 }
+/// What all runs have in common. `env`: "NAME=value" of this program. `count`: runs so far. `db`: the throwaway server, if the settings want one.
+pub struct Exam { pub settings: Settings, pub lang: Lang, pub old: str, pub new: str, pub work: str, pub env: Vec<str>, pub count: u64, pub db: Vec<pathstorm.holds.mysql.Database> }
+pub fn Exam.close(move x: Exam) needs { World } { let Exam { db, .. } = move x; db.drain_with { move d => d.stop() } }
 
 /// One order on one code, repeated. `tell`: say so at once when it holds.
 priv struct Job { order: Order, code: Code, calm: bool, tell: bool }
 /// A job that is being played: the runs that are over, and the one that is not.
 priv struct Busy { job: u64, runs: Vec<Run>, folder: str, running: Running }
 
-fn Exam.start(mut x: Exam, job: Job) -> (str, Running) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+fn Exam.start(mut x: Exam, job: Job) -> (str, Running) needs { World } fails { Trouble } {
     x.count += 1
     let folder = std.path.join(x.work, "run-${x.count}")
-    std.sys.Fs.make_dir_all(std.path.join(folder, "tmp"))?
-    std.sys.write_text(std.path.join(folder, "evidence"), "")?
+    let evidence = "$folder/evidence"
     let env = x.env.clone()
+    try {
+        std.sys.Fs.make_dir_all("$folder/tmp")?
+        std.sys.write_text(evidence, "")?
+    } catch { e => { fail trouble_of(e) } }
+    if x.db.len() > 0 { env.append_move(x.db[0].begin_play(job.order, evidence, job.calm)?) }
     env.push("PATHSTORM_CASE=${job.order.id}")
-    env.push("PATHSTORM_EVIDENCE=$folder/evidence")
+    env.push("PATHSTORM_EVIDENCE=$evidence")
     env.push("PATHSTORM_TMP=$folder/tmp")
     env.push("PATHSTORM_CALM=${if job.calm { "1" } else { "" }}")
     // Only here the old code may be used on the new side: to leave a record as the old version leaves it.
     env.push("PATHSTORM_OLD=${if job.order.kind == .Leftover { x.old.clone() } else { "" }}")
     let code = if job.code == .Old { x.old.clone() } else { x.new.clone() }
-    (folder, Running.start(x.settings.command, code, env, x.settings.timeout_seconds * 1000 * MILLI)?)
+    let running = Running.start(x.settings.command, code, env, x.settings.timeout_seconds * 1000 * MILLI) catch { e => { fail trouble_of(e) } }
+    (folder, running)
 }
 
 /// Waits for the end of this run and reads its evidence.
@@ -59,11 +65,11 @@ fn Exam.judged(x: Exam, job: Job, ran: Finished, folder: str) -> Run needs { std
 }
 
 /// Plays the jobs, at most `width` at the same time. Whatever happens, nothing it started still runs when it comes back.
-fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalWatcher) -> Vec<Side> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalWatcher) -> Vec<Side> needs { World } fails { Stopped, Trouble } {
     let sides: Vec<Option<Side>> = [ Option<Side>.None for _ in jobs ]
     let busy = Vec.new_linear<Busy>()
     let next = 0u64
-    let trouble: Option<std.sys.IoError> = .None
+    let trouble: Option<Trouble> = .None
     let signal: Option<std.sys.Signal> = .None
     while trouble is .None && signal is .None && (next < jobs.len() || busy.len() > 0) {
         if busy.len() < width && next < jobs.len() {
@@ -72,10 +78,14 @@ fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalW
             continue
         }
         signal = std.sys.Signals.try_recv(watch) ?? .None
-        let .Some(i) = first_over(mut busy) else { continue }
+        if x.db.len() > 0 { match try x.db[0].tend() { .Ok(_) => {}, .Err(e) => { trouble = .Some(e) } } }
+        // With a database the tool itself passes on every word between the test and the server.
+        let .Some(i) = first_over(mut busy, if x.db.len() > 0 { MILLI } else { 20 * MILLI }) else { continue }
         let .Some(b) = busy.try_remove(i) else { continue }
         let Busy { job, runs, folder, running } = move b
-        runs.push(x.judged(jobs[job], running.finish(), folder))
+        let ran = running.finish()
+        if x.db.len() > 0 { x.db[0].end_play() }
+        runs.push(x.judged(jobs[job], ran, folder))
         remove_folder(folder)
         // A run that cannot count stays without worth however often it is repeated. Only an answer has to be the same each time.
         if runs.len() < x.settings.repeats && runs[0].state.is_answer() {
@@ -94,9 +104,9 @@ fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalW
     out
 }
 /// Waits a moment for each of them; the place of the first that is over.
-priv fn first_over(mut all: Vec<Busy>) -> Option<u64> needs { std.sys.Clock } {
+priv fn first_over(mut all: Vec<Busy>, wait_ns: u64) -> Option<u64> needs { std.sys.Clock } {
     let n = all.len()
-    for i in 0..n { if all[i].running.step(20 * MILLI / n) { return .Some(i) } }
+    for i in 0..n { if all[i].running.step(wait_ns / n) { return .Some(i) } }
     .None
 }
 priv fn nothing() -> Side { Side { state: .NotRun, runs: 0, why: .None, counts: [], seen: .None, work: .None, broken_seen: false, lines: [], output: "", calm: .None } }

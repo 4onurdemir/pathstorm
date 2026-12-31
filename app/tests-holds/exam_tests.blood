@@ -14,7 +14,7 @@ priv fn shop(folder: str, change: str) needs { std.sys.Fs } fails { std.sys.IoEr
     std.sys.write_text("$folder/holds.json", std.json.encode(shop_with(change)?))?
 }
 /// The result of a whole command as JSON.
-priv fn exam(change: str, more: Vec<str>) -> std.json.Value needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+priv fn exam(change: str, more: Vec<str>) -> std.json.Value needs { World } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let t = std.r#test.TempDir.with_prefix("exam-")?
     defer t.close()?
     shop(t.path(), change)?
