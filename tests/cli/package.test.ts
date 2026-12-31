@@ -28,18 +28,20 @@ test('the package holds what the installed tool reads', () => {
   if (existsSync(join(root, 'dist/ui'))) for (const f of ['dist/ui/index.html', 'dist/ui/app.js', 'dist/ui/app.css', 'dist/ui/report.html']) assert.ok(files.includes(f), `${f} is missing`)
 })
 
-test('no tests, examples, sources, inner contract or stale files are in the package', () => {
-  const allowed = [/^dist\/(bind|cli|engine|mcp|report|server|setup|ui)\//, /^dist\/(contract|names|product)\.(js|d\.ts)$/, /^engine\/(engine\.json|main\.blood|package\.(blood|lock))$/, /^engine\/(kit|template|locks)\//, /^skills\/pathstorm\/[\w-]+\.md$/, /^docs\/(authoring|binding)\.md$/, /^(LICENSE|README\.md|package\.json)$/]
+test('no tests, results of examples, sources, inner contract or stale files are in the package', () => {
+  const allowed = [/^dist\/(bind|cli|engine|mcp|report|server|setup|ui)\//, /^dist\/(contract|names|product|words)\.(js|d\.ts)$/, /^examples\/[\w-]+\/(map\.blood|(map|words)(\.tr)?\.json)$/, /^examples\/[\w-]+\/code(-fixed)?\/[\w-]+\.ts$/, /^examples\/file-upload\/story\/(bound\/)?[\w-]+\.(ts|json|diff)$/, /^engine\/(engine\.json|main\.blood|package\.(blood|lock))$/, /^engine\/(kit|template|locks)\//, /^skills\/pathstorm\/[\w-]+\.md$/, /^docs\/(authoring|binding)\.md$/, /^(LICENSE|README\.md|package\.json)$/]
   assert.deepEqual(files.filter((f) => !allowed.some((a) => a.test(f))), [])
-  assert.deepEqual(files.filter((f) => !/^dist\/engine\/selftest\./.test(f) && /test|example|contract\.md|fixture|leftover/i.test(f)), [])
+  assert.deepEqual(files.filter((f) => !/^dist\/engine\/selftest\.|^examples\/|^dist\/cli\/example\./.test(f) && /test|example|contract\.md|fixture|leftover/i.test(f)), [])
 })
 
 test('the built program runs from the packed files alone, through a link', () => {
   const to = join(tempDir(), 'installed')
   for (const f of files) cpSync(join(copy, f), join(to, f))
   symlinkSync(join(to, 'dist/cli/main.js'), join(to, 'pathstorm'))
-  const run = (...a: string[]) => execFileSync(process.execPath, [join(to, 'pathstorm'), ...a], { cwd: tempDir(), encoding: 'utf8' })
+  const cwd = tempDir(), home = tempDir('home-')
+  const run = (...a: string[]) => execFileSync(process.execPath, [join(to, 'pathstorm'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } })
   assert.equal(run('--version').trim(), JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version)
   assert.ok(existsSync(/copy next to your own driver: (.+)/.exec(run('bind', '--help'))![1]!))
+  run('language', 'en')
   assert.match(run('new', 'orders', '--lang', 'en'), /The template is in/)
 })

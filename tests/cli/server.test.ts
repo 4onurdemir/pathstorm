@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, chmodSync, mkdirSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { startServer, type LocalServer, type ServerOptions } from '../../src/server/server.ts'
-import { browsersOf, openWindow } from '../../src/server/window.ts'
+import { rememberServer, runningServer } from '../../src/server/running.ts'
+import { browsersOf, hasDisplay, openWindow } from '../../src/server/window.ts'
 import { Project } from '../../src/cli/project.ts'
 import { agreed, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
 
@@ -122,4 +123,56 @@ test('the window gets a profile of its own; without such a browser the normal on
   assert.equal(calls[1]![0], 'xdg-open')
   assert.equal(await openWindow('x', { profileDir: dir, browsers: [], platform: 'linux', launch: async () => false }), 'none')
   assert.ok(browsersOf('darwin', {}, '/h').some((p) => p.includes('Microsoft Edge')) && browsersOf('linux', { PATH: '/usr/bin' }, '/h').includes('/usr/bin/chromium'))
+})
+
+test('settings: the chosen language, only with the token', async (t) => {
+  const b = project(), s = await serve(t, b, { language: 'de' })
+  assert.equal((await ask(s, '/api/settings')).status, 401)
+  assert.deepEqual(JSON.parse((await ask(s, '/api/settings', bearer(s))).body), { language: 'de' })
+  assert.deepEqual(JSON.parse((await ask(await serve(t, b), '/api/settings', bearer(s))).body).language ?? 'refused', 'refused', 'the token of another server is no good')
+})
+
+test('open uses the page that is there already, leads it to the run, and says when it is too early', async (t) => {
+  const b = project({ outcome: (id) => (id === 'one_discount' ? 'broken' : 'held') }), old = process.env.PATHSTORM_CACHE
+  process.env.PATHSTORM_CACHE = tempDir('cache-')
+  t.after(() => { if (old === undefined) delete process.env.PATHSTORM_CACHE; else process.env.PATHSTORM_CACHE = old })
+  await agreed(b); await b.cli('explore', 'coupon')
+  const s = await serve(t, b), forget = rememberServer(b.dir, s)
+  assert.equal(statSync(join(process.env.PATHSTORM_CACHE, 'servers', readdirSync(join(process.env.PATHSTORM_CACHE, 'servers'))[0]!)).mode & 0o077, 0, 'the token is for this user only')
+
+  const first = await b.cli('open', 'run-001', '--no-window', '--json')
+  assert.deepEqual([first.json.opened, first.json.url], ['none', s.url('run-001')], 'the same server, no second one')
+  assert.ok(b.log.some((l) => /this run is not done \(not confirmed: F1\).*belongs at the end/.test(l)))
+
+  const heard: string[] = []
+  const page = request({ host: '127.0.0.1', port: s.port, path: '/api/page', headers: bearer(s) }, (r) => { r.on('data', (d) => { heard.push(String(d)) }) })
+  page.on('error', () => {}); page.end()
+  while (heard.length === 0) await new Promise((done) => setTimeout(done, 5))
+  const again = await b.cli('open', 'run-001', '--json')
+  assert.equal(again.json.opened, 'already')
+  while (heard.length < 2) await new Promise((done) => setTimeout(done, 5))
+  assert.match(heard.join(''), /event: show\ndata: \{"runId":"run-001","language":"en"\}/)
+  page.destroy()
+
+  forget()
+  assert.equal(await runningServer(b.dir, undefined, 'en'), null)
+})
+
+test('open has nothing to add once the work is closed', async (t) => {
+  const b = project(), old = process.env.PATHSTORM_CACHE
+  process.env.PATHSTORM_CACHE = tempDir('cache-')
+  t.after(() => { if (old === undefined) delete process.env.PATHSTORM_CACHE; else process.env.PATHSTORM_CACHE = old })
+  await agreed(b); await b.cli('explore', 'coupon')
+  rememberServer(b.dir, await serve(t, b))
+  assert.equal((await b.cli('open', 'run-001', '--no-window', '--json')).json.early, 'not closed')
+  assert.equal((await b.cli('report', 'run-001', '--final')).code, 0)
+  assert.equal((await b.cli('open', 'run-001', '--no-window', '--json')).json.early, null)
+})
+
+test('no window without a screen', () => {
+  assert.equal(hasDisplay({}, 'linux'), false)
+  assert.equal(hasDisplay({ DISPLAY: ':0' }, 'linux'), true)
+  assert.equal(hasDisplay({ WAYLAND_DISPLAY: 'w' }, 'linux'), true)
+  assert.equal(hasDisplay({}, 'darwin'), true)
+  assert.equal(hasDisplay({ SSH_CONNECTION: 'x' }, 'darwin'), false)
 })

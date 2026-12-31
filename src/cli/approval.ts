@@ -156,6 +156,9 @@ export function approve(p: Project, id: string, map: LoadedMap, reply: string, t
   })
 }
 
+/** Whether the work was closed with this run. */
+export const isClosed = (p: Project, id: string, runId: string) => readApproval(p, id)?.closed?.runId === runId
+
 /** The final report ends the piece of work its run belongs to. False when the user has said ok to something newer since. */
 export function closeWork(p: Project, id: string, runId: string, run: { mapHash: string; approvedAt: string }): boolean {
   return withLock(p.lockFile, () => {

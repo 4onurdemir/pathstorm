@@ -6,6 +6,7 @@ The tool works on your machine. It has no account and no telemetry, calls no AI 
 
 - **Installing the engine** downloads one archive from GitHub (`github.com/anomalyco/blood`), which sees your IP address like for any download. To avoid it, set `PATHSTORM_ENGINE_ARCHIVE` to a copy you already have; it must match the same SHA-256.
 - **Exploring, judging and reporting** need no network.
+- **`example --proof`** downloads the npm package `mysql2` into a temporary folder, only after a yes.
 - **The local page** listens on `127.0.0.1` only, on a random port and with a random token.
 - **Comparing with real code** runs your project's code. If that code calls other services, those calls happen. Use fakes and a temporary database.
 
@@ -17,6 +18,7 @@ Your coding agent is a separate program. What it reads, including maps and resul
 |---|---|
 | `.pathstorm/` in your project | Rules, maps, your ok with the words you replied, progress and results |
 | `~/.cache/pathstorm`, or under `XDG_CACHE_HOME`, or `PATHSTORM_CACHE` | The engine and its build cache |
+| `~/.local/state/pathstorm` | The language you chose, and what `setup` needs to undo itself |
 | The system's temporary folder | Copies of your code and temporary database servers while a comparison or proof runs; removed at the end, but a crash can leave them behind |
 
 Delete any of these when you like. Deleting `.pathstorm/` also deletes your stored rules.

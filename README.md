@@ -52,7 +52,7 @@ Tell your coding agent:
 
 > Install https://github.com/4onurdemir/pathstorm and set it up for me. Read docs/for-agents.md first.
 
-It checks your system, shows you what will be added to your agent's settings, installs the tool and runs a self-test. If a program is missing, it asks first. Start a new session afterwards.
+It asks in which language you want the maps and reports, checks your system, shows you what will be added to your agent's settings, installs the tool and runs a self-test. If a program is missing, it asks first. Start a new session afterwards.
 
 By hand, or if something does not work: [docs/install.md](docs/install.md)
 

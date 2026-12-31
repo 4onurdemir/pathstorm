@@ -16,6 +16,12 @@
     "skills",
     "docs/authoring.md",
     "docs/binding.md",
+    "examples/*/map*.json",
+    "examples/*/map.blood",
+    "examples/*/words*.json",
+    "examples/*/code",
+    "examples/*/code-fixed",
+    "examples/file-upload/story",
     "LICENSE"
   ],
   "scripts": {

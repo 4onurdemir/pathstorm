@@ -21,6 +21,12 @@ export function browsersOf(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
   return names.flatMap((n) => (env.PATH ?? '').split(delimiter).filter(Boolean).map((d) => join(d, n)))
 }
 
+/** Without a screen a window would open nowhere, or on somebody else's screen. */
+export function hasDisplay(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+  if (env.SSH_CONNECTION && !env.DISPLAY) return false
+  return platform === 'darwin' || platform === 'win32' || !!(env.DISPLAY || env.WAYLAND_DISPLAY)
+}
+
 const runnable = (path: string) => { try { accessSync(path, constants.X_OK); return true } catch { return false } }
 
 /** True when the program started; its output and life are its own. */

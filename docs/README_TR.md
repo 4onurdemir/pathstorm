@@ -52,7 +52,7 @@ Kodlama ajanınıza şunu yazın:
 
 > https://github.com/4onurdemir/pathstorm adresindeki aracı kur ve benim için ayarla. Önce docs/for-agents.md dosyasını oku.
 
-Ajan sisteminize bakar, ajan ayarlarına ne ekleneceğini size gösterir, kurar ve aracın kendi testini çalıştırır. Eksik bir program varsa önce sorar. Bitince yeni bir oturum açın.
+Ajan önce haritaların ve raporların hangi dilde olacağını sorar. Sonra sisteminize bakar, ajan ayarlarına ne ekleneceğini size gösterir, kurar ve aracın kendi testini çalıştırır. Eksik bir program varsa önce sorar. Bitince yeni bir oturum açın.
 
 Elle kurmak isterseniz ya da bir sorun çıkarsa: [docs/install.md](install.md) (İngilizce)
 

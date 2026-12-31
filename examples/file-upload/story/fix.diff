@@ -1,0 +1,25 @@
+--- a/upload.ts
++++ b/upload.ts
+@@ -1,4 +1,5 @@
+-// The code the map describes. `db` runs one SQL statement, `tx` runs several as one transaction.
++// The code after the fix: cleanup() goes on only if its own UPDATE still found the upload unfinished.
++// `db` runs one SQL statement, `tx` runs several as one transaction.
+ import { db, tx, disk } from './platform'
+ 
+ const LIMIT = 2        // uploads one user may keep
+@@ -31,10 +32,11 @@
+ export async function cleanup() {   // every ten minutes
+   const old = await db.all("SELECT id, user FROM uploads WHERE status = 'uploading' AND started < now() - ?", OLD)
+   for (const { id, user } of old) {
+-    await tx(async (t) => {
+-      await t.run("UPDATE uploads SET status = 'expired' WHERE id = ?", id)
+-      await t.run('UPDATE quota SET used = used - 1 WHERE user = ?', user)
++    const mine = await tx(async (t) => {
++      const done = await t.run("UPDATE uploads SET status = 'expired' WHERE id = ? AND status = 'uploading'", id)
++      if (done.changed === 1) await t.run('UPDATE quota SET used = used - 1 WHERE user = ?', user)
++      return done.changed === 1
+     })
+-    await disk.remove(id)
++    if (mine) await disk.remove(id)
+   }
+ }

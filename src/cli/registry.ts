@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { product } from '../product.ts'
 import * as c from './commands.ts'
 import * as i from './install.ts'
-import { example } from './needed.ts'
+import { example } from './example.ts'
+import { example as answersExample } from './needed.ts'
 import { BIND_HELP, PROVE_HELP } from './realCode.ts'
 import type { Lang } from './text.ts'
 
@@ -31,18 +32,30 @@ export const COMMANDS: Record<string, Command> = {
   setup: {
     takes: [], en: 'Connect the coding agents on this computer and install the engine. Shows every change first.', tr: 'Bu bilgisayardaki kodlama ajanlarını bağlar ve motoru kurar. Her değişikliği önce gösterir.',
     flags: {
+      language: text('<code>', 'the language of everything a person reads, for example en or tr; needed the first time, and only the user can say it', 'insanın okuyacağı her şeyin dili, örneğin tr ya da en; ilk seferde gerekli, yalnız kullanıcı söyleyebilir'),
       agent: text('a,b', 'only these: claude, codex, cursor, gemini, qwen, opencode', 'yalnız bunlar: claude, codex, cursor, gemini, qwen, opencode'),
       'dry-run': yes('show the changes, write nothing', 'değişiklikleri göster, hiçbir şey yazma'), yes: yes('write without asking at the terminal; does not cover the reminder', 'terminalde sormadan yaz; hatırlatmayı kapsamaz'),
       undo: yes('take back everything setup did', 'setup ne yaptıysa geri al'), 'write-reminder': yes('also write the three lines into the agent file of this project; only if the user said yes to them', 'üç satırı bu projenin ajan dosyasına da yaz; yalnız kullanıcı kabul ettiyse'),
       'no-engine': yes('do not install the engine now', 'motoru şimdi kurma'),
     }, run: i.setup,
   },
+  language: {
+    takes: ['code'], en: 'Show the language of maps and reports, or change it: language tr.', tr: 'Haritaların ve raporların dilini gösterir ya da değiştirir: language tr.',
+    flags: { 'this-project': yes('change it for this project only', 'yalnız bu proje için değiştir') }, mcp: {}, run: i.language,
+  },
+  example: {
+    takes: ['example'], en: 'Put an example into this project, code included, and explore it. Without a name: file-upload.', tr: 'Bir örneği koduyla birlikte bu projeye koyar ve dener. Ad yazılmazsa: file-upload.',
+    flags: {
+      proof: yes('also show the bugs in the real code; needs MySQL and downloads mysql2 into a temporary folder', 'hataları gerçek kodda da göster; MySQL ister, mysql2 paketini geçici klasöre indirir'),
+      yes: yes('the user agreed to that download', 'kullanıcı bu indirmeyi kabul etti'),
+    }, mcp: { slow: true }, run: example,
+  },
   doctor: { takes: [], en: 'Find what is missing here and print the command that repairs it.', tr: 'Eksikleri bulur, düzelten komutu yazar.', flags: { install: yes('install the engine if it is missing', 'motor yoksa kur'), online: yes('also look for a newer engine; uses the network', 'daha yeni bir motor var mı diye de bak; ağı kullanır') }, mcp: { readOnly: true }, run: i.doctor },
   update: { takes: [], en: 'Look for a newer engine that passed the project\'s checks, install it beside the old one, test it, and switch only if the test passes.', tr: 'Projenin denetimlerinden geçmiş daha yeni bir motor arar, eskisinin yanına kurar, dener ve yalnız deneme geçerse ona geçer.', flags: { check: yes('only say whether there is one', 'yalnız var mı söyle') }, run: i.update },
   selftest: { takes: [], en: 'Explore maps with known answers: planted faults must be caught, sound twins must pass.', tr: 'Cevabı bilinen haritaları dener: ekili hatalar yakalanmalı, sağlam ikizler geçmeli.', flags: {}, mcp: { slow: true, readOnly: true }, run: i.selftest },
   needed: {
     takes: [], en: 'Is a map needed? Without answers it prints the fixed questions, with answers it decides by fixed rules.', tr: 'Harita lazım mı? Cevapsız çağrılınca soruları yazar, cevaplarla sabit kurallara göre karar verir.',
-    flags: { answers: text('<file|->', 'JSON file with the answers, or - for standard input', 'cevapların JSON dosyası, ya da standart girdi için -') }, more: show(example), mcp: { readOnly: true }, run: c.needed,
+    flags: { answers: text('<file|->', 'JSON file with the answers, or - for standard input', 'cevapların JSON dosyası, ya da standart girdi için -') }, more: show(answersExample), mcp: { readOnly: true }, run: c.needed,
   },
   new: { takes: ['map'], en: 'Make a map folder from the template.', tr: 'Hazır kalıptan bir harita klasörü açar.', flags: {}, mcp: {}, run: c.newMap },
   check: { takes: ['map'], en: 'Compile the map and play the allowed and forbidden example of each rule. Looks for no bug.', tr: 'Haritayı derler, her kuralın izinli ve yasak örneğini oynatır. Hata aramaz.', flags: {}, mcp: { slow: true, readOnly: true }, run: c.check },
@@ -71,12 +84,12 @@ export const COMMANDS: Record<string, Command> = {
   report: {
     takes: ['run'], en: 'The report of a run.', tr: 'Bir denemenin raporu.',
     flags: {
-      html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","status","harm","expected","actual","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","status","harm","expected","actual","origin","fix"}],"pendingDecisions":[]}'),
-      final: yes('this ends the work the user agreed to; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
+      html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}'),
+      final: yes('this ends the work the user agreed to, once every finding has its sentences; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
     }, mcp: {}, run: c.report,
   },
   open: {
-    takes: ['run'], en: 'Show runs in a window of their own, served from this computer only.', tr: 'Denemeleri kendi penceresinde gösterir; yalnız bu bilgisayardan sunulur.',
+    takes: ['run'], en: 'Show runs in a window of their own, served from this computer only. Once, at the end; an open window is used again.', tr: 'Denemeleri kendi penceresinde gösterir; yalnız bu bilgisayardan sunulur. İş bitince bir kez; açık pencere varsa o kullanılır.',
     flags: { 'no-window': yes('only print the address', 'yalnız adresi yaz'), foreground: yes('serve until stopped, open nothing', 'durdurulana kadar sun, pencere açma') }, mcp: {}, run: i.openPage,
   },
   blood: {

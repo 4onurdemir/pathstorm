@@ -1,5 +1,6 @@
 /** Fix comparison, export, install checks, shipped examples. */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -153,6 +154,23 @@ test('check asks for the harm to a person, and a finding repeats it', async () =
   const broken = source({ pay: '    if s.paid >= 3 { return .No }\n    s.paid += 1\n    .Yes' })
   const [f] = (await exploreMap(writeMap(doc(), broken), { withoutApproval: true, runDir: null, tables: false })).findings
   assert.equal(f.harm, 'The customer pays twice.')
+})
+
+test('check lists what show() gives without words; the engine marks its own sentences as a stopgap', async () => {
+  const map = doc()
+  map.fields = { paid: { label: 'Payments' } }
+  assert.deepEqual((await checkMap(writeMap(map, source()))).wordless, ['asked', 'shipped'])
+  map.fields.nothing = { label: 'Not in show()' }
+  assert.match((await checkMap(writeMap(map, source()))).problems.join(), /gives no "nothing"/)
+  const broken = source({ pay: '    if s.paid >= 3 { return .No }\n    s.paid += 1\n    .Yes' })
+  const [f] = (await exploreMap(writeMap(doc(), broken), { withoutApproval: true, runDir: null, tables: false })).findings
+  assert.deepEqual([f.automatic, f.summary], [['actual', 'expected'], undefined])
+})
+
+test('the shipped fix.diff is the difference between the two versions of the example', { skip: process.platform === 'win32' }, () => {
+  const dir = join(root, 'examples/file-upload')
+  const { stdout } = spawnSync('diff', ['-u', '-L', 'a/upload.ts', '-L', 'b/upload.ts', 'code/upload.ts', 'code-fixed/upload.ts'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(readFileSync(join(dir, 'story/fix.diff'), 'utf8'), stdout)
 })
 
 test('the picture holds every state on every shortest way, however small it is', async () => {

@@ -1,0 +1,15 @@
+{
+  "fix": "The cleanup job repeats the condition status = 'uploading' in its UPDATE and goes on only if a row changed.",
+  "findings": {
+    "finished_stays": {
+      "summary": "A user can lose a file they were just told is saved.",
+      "actual": "The cleanup job puts a slow upload on its list. The upload finishes, the user sees \"finished\", and then the job deletes it anyway, because it never looks again.",
+      "expected": "A finished upload is left alone."
+    },
+    "quota_is_right": {
+      "summary": "A user gets quota back twice and sees a wrong number.",
+      "actual": "The user cancels an upload that is already on the cleanup job's list. Cancelling gives the quota back, and the job gives it back once more.",
+      "expected": "Each upload gives its quota back once."
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # For agents: installing this repository
 
-Read this when a user asks you to install or set up this tool. Speak the user's language. To *use* the tool, read [the skill](../skills/pathstorm/SKILL.md) instead.
+Read this when a user asks you to install or set up this tool. To *use* the tool, read [the skill](../skills/pathstorm/SKILL.md) instead.
 
 The user's request covers the steps below. Ask before anything that needs an administrator password, before you install or upgrade Node.js, a compiler or a database, and before you write into the user's agent instruction file. Do not change other settings.
 
@@ -42,8 +42,9 @@ Never use `npm install -g git+https://...` instead. Stop at the first command th
 
 Then go **back to the user's project folder** and:
 
-1. Run `pathstorm setup --dry-run`. It only shows what it would change in the settings of the agents it finds. Tell the user in one or two lines.
-2. Run `pathstorm setup --yes`. The engine is a download of about 140 MB. The user can take the changes back with `pathstorm setup --undo`.
+0. Ask the user one question, and wait for the answer: **"In which language should I write the maps and reports?"** Do not guess it from the chat or the system, also if it looks obvious. You need the code of the language, for example `en`, `tr` or `de`. Everything a person reads will be in it; `pathstorm language <code>` changes it later. If the user named the language when asking for the installation, that is the answer.
+1. Run `pathstorm setup --language <code> --dry-run`. It only shows what it would change in the settings of the agents it finds. Tell the user in one or two lines.
+2. Run `pathstorm setup --language <code> --yes`. The engine is a download of about 140 MB. The user can take the changes back with `pathstorm setup --undo`.
 3. `setup` also shows a short reminder text for the project's agent instruction file. Show it to the user and ask. Only after a yes, run `pathstorm setup --write-reminder --yes` in the project folder. Without an answer, leave it out and finish the rest.
 
 If `setup` does not know the agent you are running in, connect it by hand as [install.md](install.md#which-agents) describes.
@@ -76,5 +77,6 @@ If something did not work, say that first, with the exact error and the next ste
 ## Do not
 
 - Do not draw a map of the user's project now. Installing is the whole task.
+- Do not choose the language yourself.
 - Do not commit the changes in the user's project.
 - Do not go around a checksum error or an unsupported system.

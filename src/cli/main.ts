@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util'
 import type { Ctx } from './commands.ts'
 import { EXIT, Stop } from './project.ts'
 import { COMMANDS, helpFor, overview } from './registry.ts'
-import { pickLang, texts } from './text.ts'
+import { frameLang } from './language.ts'
+import { texts } from './text.ts'
 import { packageRoot, realTools } from './tools.ts'
 
 async function readAll(): Promise<string> {
@@ -19,7 +20,7 @@ async function readAll(): Promise<string> {
 /** Runs one command. Everything it touches comes in through `ctx`, so tests need no process. */
 export async function run(argv: string[], ctx: Ctx, print: (line: string) => void, fail: (line: string) => void): Promise<number> {
   const [name, ...rest] = argv, json = rest.includes('--json')
-  const langAt = rest.findIndex((a) => a === '--lang'), lang = pickLang(rest.find((a) => a.startsWith('--lang='))?.slice(7) ?? (langAt >= 0 ? rest[langAt + 1] : undefined), ctx.env)
+  const langAt = rest.findIndex((a) => a === '--lang'), lang = frameLang(rest.find((a) => a.startsWith('--lang='))?.slice(7) ?? (langAt >= 0 ? rest[langAt + 1] : undefined), ctx)
   if (!name || name === '--help' || name === '-h' || name === 'help') { print(rest[0] && COMMANDS[rest[0]] ? helpFor(rest[0], lang) : overview(lang)); return name ? EXIT.ok : EXIT.usage }
   if (name === '--version' || name === '-v') { print((await import('../setup/doctor.ts')).packageVersion(packageRoot)); return EXIT.ok }
   const command = COMMANDS[name]

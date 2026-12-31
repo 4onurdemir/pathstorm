@@ -11,11 +11,14 @@ import { changeText, type MapChange } from '../cli/loosen.ts'
 import { readJson, type Project } from '../cli/project.ts'
 import type { Lang } from '../cli/text.ts'
 import type { EnginePart } from '../cli/tools.ts'
+import { fixLine, noteText, reasonText } from './reasons.ts'
 
 /** Written when a run starts. */
 export type Context = { mapId: string; mapHash: string; approval: { userReply: string; at: string; relayedBy?: string }; changes: MapChange[]
   /** Rules that have to be asked in the form the user agreed to. The answers are in agreed.json, written before the run begins. */
-  askAgain: MapDoc['rules'] }
+  askAgain: MapDoc['rules']
+  /** A run of an example that ships with the tool. Nobody had to agree to it. */
+  example?: true }
 export type RaceRow = { name: string; outcome: string; ending?: string; heldAt?: string; fits: boolean | null; reason?: string }
 export type SavedBinding = { mapHash: string; at: string; binding: Binding; outcome: string; reason?: string; difference?: unknown; notes: string[]; races: RaceRow[]; splitWrites?: string[]; tamperCheck?: string }
 export type SavedProof = { mapHash: string; at: string; findingId: string; verdict: string; why: string; proof: NonNullable<Finding['proof']>; fix?: { summary: string; diff: string } }
@@ -44,6 +47,8 @@ export async function loadRun(project: Project, engine: EnginePart, runId: strin
     const kept = context && disk.mapHash ? keptMap(project, context.mapId, disk.mapHash) : null
     result = cutShort(runId, disk, kept?.doc ?? { ...EMPTY, id: context?.mapId ?? 'unknown', title: context?.mapId ?? runId }, startedAt)
   }
+  for (const e of result.explorations) { const why = reasonText(e, lang); if (why) e.reason = why }
+  if (result.fixDiff) result.fixDiff = { newlyAllowed: result.fixDiff.newlyAllowed.map((l) => fixLine(l, result!.map, lang)), newlyRefused: result.fixDiff.newlyRefused.map((l) => fixLine(l, result!.map, lang)) }
   const changed = (context?.changes ?? []).filter((c) => c.weight === 'other').map((c) => changeText(c, lang))
   if (context) {
     result.loosened = [...context.changes.filter((c) => c.weight !== 'other').map((c) => changeText(c, lang)), ...result.loosened]
@@ -52,7 +57,7 @@ export async function loadRun(project: Project, engine: EnginePart, runId: strin
 
   // A binding or proof made for another version of the map says nothing about this one.
   const saved = readJson<SavedBinding>(join(dir, 'binding.json'))
-  const bound = saved && saved.mapHash === result.mapHash ? saved : null
+  const bound = saved && saved.mapHash === result.mapHash ? { ...saved, notes: saved.notes.map((n) => noteText(n, lang)), ...(saved.reason ? { reason: noteText(saved.reason, lang) } : {}) } : null
   if (bound) result.binding = bound.binding
   const proofDir = join(dir, 'proofs')
   const proofs = (existsSync(proofDir) ? readdirSync(proofDir) : []).filter((f) => f.endsWith('.json')).sort()
@@ -61,7 +66,7 @@ export async function loadRun(project: Project, engine: EnginePart, runId: strin
   for (const p of proofs) {
     const finding = result.findings.find((f) => f.id === p.findingId)
     if (!finding) continue
-    finding.proof = p.proof
+    finding.proof = { ...p.proof, output: noteText(p.proof.output, lang) }
     // Red only when the requests overlap: that is what makes a possible bug a confirmed one.
     if (p.proof.overlappedOld === 'red' && p.proof.serialOld === 'green' && (finding.status === 'possible' || finding.status === 'unknown')) finding.status = 'confirmed'
     if (p.fix) finding.fix = { ...p.fix, newlyAllowed: result.fixDiff?.newlyAllowed ?? [], testedOnMapFirst: triedOnMap(result, finding.ruleId) }
@@ -87,7 +92,7 @@ function askedAsAgreed(result: Result, context: Context, checks: AgreedCheck[], 
         e.verdict = 'POSSIBLE_BUG'
         if (!result.findings.some((f) => f.ruleId === id)) {
           const path = a.path ?? [], refs = path.flatMap((p) => result.map.steps.find((s) => s.id === p.step)?.refs ?? [])
-          result.findings.push({ id: `A${result.findings.filter((f) => f.id.startsWith('A')).length + 1}`, ruleId: id, status: 'possible', harm: rule.text, expected: rule.text, actual: path.map((p) => p.label).join(' > '), origin: 'map', path, refs: refs.filter((r, i) => refs.findIndex((x) => x.file === r.file && x.line === r.line) === i) })
+          result.findings.push({ id: `A${result.findings.filter((f) => f.id.startsWith('A')).length + 1}`, ruleId: id, status: 'possible', harm: rule.harm ?? rule.text, expected: rule.text, actual: path.map((p) => p.label).join(' > '), automatic: ['actual', 'expected'], origin: 'map', path, refs: refs.filter((r, i) => refs.findIndex((x) => x.file === r.file && x.line === r.line) === i) })
         }
       } else if (a.outcome === 'untested' && e.verdict === 'NO_BUG_PATH') e.verdict = 'UNDECIDED'
       if (a.outcome === 'untested') e.reason = [e.reason, `${w.open(rule.id)}${a.reason ? ` (${a.reason})` : ''}`].filter(Boolean).join('; ')
@@ -115,7 +120,11 @@ function applyWords(result: Result, words: Words | null): void {
     const safe = status === 'confirmed' ? undefined : status
     const known = result.findings.find((f) => f.id === id)
     const fix = rest.fix ? { fix: { ...rest.fix, newlyAllowed: result.fixDiff?.newlyAllowed ?? [], testedOnMapFirst: triedOnMap(result, known?.ruleId ?? rest.ruleId ?? '') } } : {}
-    if (known) Object.assign(known, { harm: rest.harm ?? known.harm, expected: rest.expected ?? known.expected, actual: rest.actual ?? known.actual, status: safe ?? known.status }, fix)
+    if (known) {
+      const still = (known.automatic ?? []).filter((k) => !rest[k]?.trim())
+      if (still.length) known.automatic = still; else delete known.automatic
+    }
+    if (known) Object.assign(known, { ...(rest.summary ? { summary: rest.summary } : {}), harm: rest.harm ?? known.harm, expected: rest.expected ?? known.expected, actual: rest.actual ?? known.actual, status: safe ?? known.status }, fix)
     else result.findings.push({ ruleId: '', harm: '', expected: '', actual: '', origin: 'reading', path: [], refs: [], ...rest, ...fix, id, status: safe ?? 'possible' })
   }
   if (words?.pendingDecisions) result.pendingDecisions = [...result.pendingDecisions, ...words.pendingDecisions]

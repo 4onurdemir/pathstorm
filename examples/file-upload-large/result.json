@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261230-234157-15e175",
+ "runId": "20261231-005003-c40bb0",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -436,11 +436,122 @@
    "starting again before the old request and the cleanup job have let go of the upload",
    "more than 3 uploads at once",
    "whether the work always finishes, only whether it can"
-  ]
+  ],
+  "fields": {
+   "A": {
+    "label": "Upload A",
+    "values": {
+     "Uploading": "uploading",
+     "Ready": "finished",
+     "Cancelled": "cancelled",
+     "Expired": "removed as abandoned",
+     "None": "not started"
+    }
+   },
+   "file A": {
+    "label": "A's file is on the disk"
+   },
+   "request A": {
+    "label": "Request that carries A",
+    "values": {
+     "Idle": "none",
+     "Writing": "waiting for the file",
+     "Written": "has the file"
+    }
+   },
+   "A is old": {
+    "label": "A is older than an hour"
+   },
+   "A started": {
+    "label": "How often A was started"
+   },
+   "A was finished": {
+    "label": "The user saw A as finished"
+   },
+   "B": {
+    "label": "Upload B",
+    "values": {
+     "Uploading": "uploading",
+     "Ready": "finished",
+     "Cancelled": "cancelled",
+     "Expired": "removed as abandoned",
+     "None": "not started"
+    }
+   },
+   "file B": {
+    "label": "B's file is on the disk"
+   },
+   "request B": {
+    "label": "Request that carries B",
+    "values": {
+     "Idle": "none",
+     "Writing": "waiting for the file",
+     "Written": "has the file"
+    }
+   },
+   "B is old": {
+    "label": "B is older than an hour"
+   },
+   "B started": {
+    "label": "How often B was started"
+   },
+   "B was finished": {
+    "label": "The user saw B as finished"
+   },
+   "C": {
+    "label": "Upload C",
+    "values": {
+     "Uploading": "uploading",
+     "Ready": "finished",
+     "Cancelled": "cancelled",
+     "Expired": "removed as abandoned",
+     "None": "not started"
+    }
+   },
+   "file C": {
+    "label": "C's file is on the disk"
+   },
+   "request C": {
+    "label": "Request that carries C",
+    "values": {
+     "Idle": "none",
+     "Writing": "waiting for the file",
+     "Written": "has the file"
+    }
+   },
+   "C is old": {
+    "label": "C is older than an hour"
+   },
+   "C started": {
+    "label": "How often C was started"
+   },
+   "C was finished": {
+    "label": "The user saw C as finished"
+   },
+   "quota used": {
+    "label": "Quota used"
+   },
+   "job is removing": {
+    "label": "Still on the cleanup job's list",
+    "values": {
+     "nothing": "nothing",
+     "A": "A",
+     "B": "B",
+     "A, B": "A and B",
+     "C": "C",
+     "A, C": "A and C",
+     "B, C": "B and C",
+     "A, B, C": "A and B and C"
+    }
+   },
+   "job has removed one": {
+    "label": "The cleanup job is in the middle of its list"
+   }
+  }
  },
- "mapHash": "86e4e24fb92a88539be5e56218ee145a3457df108289b3470c4a0c728b72818c",
- "startedAt": "2026-12-30T23:41:57.005Z",
- "finishedAt": "2026-12-30T23:43:13.038Z",
+ "mapHash": "7e0c784e8ed01c55e3228efd0e7e757a97cf02c6bf2fd9983e8b42a9782b8e4a",
+ "startedAt": "2026-12-31T00:50:03.146Z",
+ "finishedAt": "2026-12-31T00:50:54.065Z",
  "explorations": [
   {
    "variant": "before",
@@ -449,7 +560,7 @@
    "states": 4973074,
    "edges": 26766150,
    "depth": 49,
-   "elapsedMs": 22892,
+   "elapsedMs": 13411,
    "layers": [
     {
      "depth": 0,
@@ -13865,7 +13976,7 @@
    "states": 913204,
    "edges": 4858710,
    "depth": 33,
-   "elapsedMs": 4820,
+   "elapsedMs": 1833,
    "layers": [
     {
      "depth": 0,
@@ -24549,6 +24660,10 @@
    "harm": "The user loses a file that was already saved.",
    "expected": "If an upload the user saw as finished disappears, that is a bug.",
    "actual": "After 6 steps, last \"The cleanup job removes the first upload on its list\": A = Expired, file A = false, quota used = 0, job is removing = nothing.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {
@@ -24777,6 +24892,10 @@
    "harm": "The user sees a wrong quota and can store too much or too little.",
    "expected": "If the used quota differs from the number of uploads the user has, that is a bug.",
    "actual": "After 5 steps, last \"The cleanup job removes the first upload on its list\": A = Expired, quota used = -1, job is removing = nothing.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {
@@ -24967,6 +25086,10 @@
    "harm": "The provider stores more than the user pays for.",
    "expected": "If a user keeps more uploads than the plan allows, that is a bug.",
    "actual": "After 9 steps, last \"Upload A: starts\": A = Uploading, request A = Writing, A is old = false, A started = 2, quota used = 2.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {

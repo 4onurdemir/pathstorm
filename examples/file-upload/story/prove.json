@@ -1,0 +1,63 @@
+{
+ "driver": {
+  "command": [
+   "node",
+   "--disable-warning=ExperimentalWarning",
+   "driver.ts"
+  ]
+ },
+ "database": "temporary",
+ "repeats": 5,
+ "races": {
+  "finished_stays": {
+   "setup": [
+    "slow_upload"
+   ],
+   "a": "cleanup",
+   "b": "upload_ends",
+   "holdA": {
+    "before": "set status = 'expired'"
+   },
+   "rule": {
+    "id": "finished_stays",
+    "text": "an upload the user saw as finished is still there",
+    "holds": [
+     {
+      "left": {
+       "name": "finished uploads lost"
+      },
+      "op": "==",
+      "right": {
+       "value": 0
+      }
+     }
+    ]
+   }
+  },
+  "quota_is_right": {
+   "setup": [
+    "slow_upload"
+   ],
+   "a": "cleanup",
+   "b": "cancel",
+   "holdA": {
+    "before": "set status = 'expired'"
+   },
+   "rule": {
+    "id": "quota_is_right",
+    "text": "the quota is the number of uploads kept",
+    "holds": [
+     {
+      "left": {
+       "name": "quota used"
+      },
+      "op": "==",
+      "right": {
+       "name": "uploads kept"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

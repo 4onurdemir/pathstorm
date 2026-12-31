@@ -129,5 +129,12 @@
     }
   ],
   "willTry": ["the same request twice", "two requests in every order", "a crash between the two writes"],
-  "notCovered": ["prices", "speed"]
+  "notCovered": ["prices", "speed"],
+  "fields": {
+    "coupon used": { "label": "The coupon is used" },
+    "discounts": { "label": "Discounts given" },
+    "request A": { "label": "Request A", "values": { "Idle": "not started", "SawFree": "saw a free coupon", "Paid": "got the discount", "Refused": "refused", "Dead": "died" } },
+    "request B": { "label": "Request B", "values": { "Idle": "not started", "SawFree": "saw a free coupon", "Paid": "got the discount", "Refused": "refused", "Dead": "died" } },
+    "A sent again": { "label": "How often request A was sent again" }
+  }
 }

@@ -1,0 +1,20 @@
+{
+  "fix": "Temizlik görevi UPDATE içinde status = 'uploading' koşuluna yeniden bakıyor ve yalnız bir satır değiştiyse devam ediyor.",
+  "findings": {
+    "finished_stays": {
+      "summary": "Kullanıcı, az önce \"tamam\" yazısını gördüğü dosyayı kaybedebiliyor.",
+      "actual": "Temizlik görevi yavaş bir yüklemeyi listesine alıyor. Yükleme bitiyor, kullanıcı \"tamam\" yazısını görüyor. Görev yeniden bakmadığı için dosyayı yine de siliyor.",
+      "expected": "Tamamlanan yüklemeye dokunulmamalı."
+    },
+    "quota_is_right": {
+      "summary": "Kullanıcıya kotası iki kez geri veriliyor ve yanlış sayı görüyor.",
+      "actual": "Kullanıcı, temizlik görevinin listesindeki bir yüklemeyi iptal ediyor. İptal kotayı geri veriyor, görev bir kez daha geri veriyor.",
+      "expected": "Her yükleme kotayı bir kez geri vermeli."
+    },
+    "limit_holds": {
+      "summary": "Kullanıcı ödediğinden çok yükleme saklayabiliyor.",
+      "actual": "İki kez geri verilen kota olmayan bir yer açıyor, kullanıcı da orayı dolduruyor.",
+      "expected": "Ne zaman ne iptal edilirse edilsin planın sınırı tutmalı."
+    }
+  }
+}

@@ -186,5 +186,44 @@
     "a request that dies before its job is queued",
     "the user closes the editor"
   ],
-  "notCovered": ["different settings for the same page", "more than two places at once", "the price itself", "whether a page always arrives, only whether it can"]
+  "notCovered": ["different settings for the same page", "more than two places at once", "the price itself", "whether a page always arrives, only whether it can"],
+  "fields": {
+    "editor": {
+      "label": "Editor",
+      "values": {
+        "Idle": "has not asked",
+        "Waiting": "waiting",
+        "GotPage": "has the page",
+        "Cancelled": "cancelled",
+        "Failed": "was told that it failed",
+        "Left": "closed"
+      }
+    },
+    "editor waits for": {"label": "The editor waits for", "values": {"nothing": "nothing", "editor's job": "the editor's job", "batch's job": "the batch screen's job"}},
+    "batch": {
+      "label": "Batch screen",
+      "values": {
+        "Idle": "has not asked",
+        "Waiting": "waiting",
+        "GotPage": "has the page",
+        "Cancelled": "cancelled",
+        "Failed": "was told that it failed",
+        "Left": "closed"
+      }
+    },
+    "batch waits for": {
+      "label": "The batch screen waits for",
+      "values": {"nothing": "nothing", "editor's job": "the editor's job", "batch's job": "the batch screen's job"}
+    },
+    "editor's job": {
+      "label": "The editor's job",
+      "values": {"None": "none", "Opened": "opened, not queued yet", "Running": "running", "Lost": "lost by the queue", "Done": "finished", "Closed": "closed"}
+    },
+    "batch's job": {
+      "label": "The batch screen's job",
+      "values": {"None": "none", "Opened": "opened, not queued yet", "Running": "running", "Lost": "lost by the queue", "Done": "finished", "Closed": "closed"}
+    },
+    "launch died": {"label": "A job never reached the queue"},
+    "credits charged": {"label": "Credits charged"}
+  }
 }

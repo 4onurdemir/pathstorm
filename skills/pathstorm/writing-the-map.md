@@ -23,6 +23,10 @@ Do not install Blood on the user's system and do not ask the user to.
 
 If the same point fails again and again, make the **data types** simpler: small numbers, yes/no values and plain enums instead of lists and nested types. Keep every step and every rule.
 
+## Language
+
+`new` writes the chosen language into `map.json`. Replace **all** texts of the template in that language, not only the ones you notice: title, goal, labels, rules, harm, `when`, `offReason`, `why`, assumptions, `willTry`, `notCovered` and `fields`. Quotes in `source` stay as they were written. Ids, field names in `map.blood` and the code stay English.
+
 ## Order of work
 
 1. List the actors: requests, users, workers, scheduled jobs, outside services. Two copies of the same request are two actors.

@@ -1,0 +1,19 @@
+{
+  "findings": {
+    "charged_once": {
+      "summary": "A customer can pay twice for one page.",
+      "actual": "The editor and the batch screen ask for the same page before the first job is done. Two jobs are opened, both finish, and both are charged.",
+      "expected": "One job for the page, one charge."
+    },
+    "page_not_taken_away": {
+      "summary": "Cancelling in one place takes the page away in the other.",
+      "actual": "Both places share one job. The user cancels in the editor, the job is closed, and the batch screen is told that it failed.",
+      "expected": "Cancelling stops only the own request."
+    },
+    "stuck": {
+      "summary": "The batch screen can wait for ever.",
+      "actual": "The request that opened the job died, and the editor is closed. Nobody puts the job into the queue any more, but the batch screen still waits for it.",
+      "expected": "Whoever waits gets the page or an answer."
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Exploration, Finding, Gate, MapDoc, Result, RunEvent, Verdict } from '../contract.ts'
 import { names } from '../names.ts'
+import { wordless } from '../words.ts'
 import { compileMap } from './compile.ts'
 import { badAllowed, decide, idProblems, neverRan, type Evidence } from './gates.ts'
 import { currentEngine, isKnownEngine } from './version.ts'
@@ -261,8 +262,15 @@ async function findCrash(play: Play, fixes: string[], message: string): Promise<
   return { ...run.trail, message: run.message }
 }
 
-/** One possible bug per broken rule, plus one for stuck work. The agent completes the words. */
+/** The one rule no map writes down, so the tool has to say it. */
+const STUCK: Record<string, [harm: string, expected: string]> = {
+  en: ['Somebody waits for ever.', 'Work that was started can always be finished.'],
+  tr: ['Biri sonsuza kadar bekler.', 'Başlayan her iş bitebilmeli.'],
+}
+
+/** One possible bug per broken rule, plus one for stuck work. The agent writes the sentences for people. */
 function findingsOf(doc: MapDoc, explorations: Exploration[]): Finding[] {
+  const stuck = STUCK[doc.language.split(/[-_]/)[0].toLowerCase()] ?? STUCK.en
   const out: Finding[] = [], had = new Set<string>()
   for (const e of explorations) {
     if (e.verdict !== 'POSSIBLE_BUG') continue
@@ -274,22 +282,22 @@ function findingsOf(doc: MapDoc, explorations: Exploration[]): Finding[] {
       out.push({
         id: `F${out.length + 1}`, ruleId, status: 'possible', harm, expected: text,
         actual: path.length === 0 ? 'Already at the start.' : `After ${path.length} steps, last "${end.label}": ${end.changed.map((k) => `${k} = ${end.state[k]}`).join(', ') || 'no visible change'}.${e.variant === 'after' ? ' Only with the fix.' : ''}`,
-        origin: 'map', path, refs: refs.filter((r, i) => refs.findIndex((q) => q.file === r.file && q.line === r.line) === i),
+        automatic: ['actual', 'expected'], origin: 'map', path, refs: refs.filter((r, i) => refs.findIndex((q) => q.file === r.file && q.line === r.line) === i),
       })
     }
     for (const r of e.rules) if (r.outcome === 'broken') { const rule = doc.rules.find((d) => d.id === r.id)!; add(r.id, rule.harm ?? rule.text, rule.text, r.path ?? []) }
-    if (e.stuck.count > 0) add('stuck', 'Somebody waits for ever.', 'Work that was started can always be finished.', e.stuck.path ?? [])
-    else if ((e.recovery?.hopeless ?? 0) > 0) add('stuck', 'Somebody waits for ever.', 'Work that was started can always be finished.', e.recovery?.path ?? [])
+    if (e.stuck.count > 0) add('stuck', ...stuck, e.stuck.path ?? [])
+    else if ((e.recovery?.hopeless ?? 0) > 0) add('stuck', ...stuck, e.recovery?.path ?? [])
   }
   return out
 }
 
-export type CheckReport = { ok: boolean; engine: string; mapHash: string; problems: string[]; notes: string[] }
+export type CheckReport = { /** Names and values of the examples that map.json has no words for. */ wordless: string[]; ok: boolean; engine: string; mapHash: string; problems: string[]; notes: string[] }
 
 /** Everything that can be said before the user agreed: does it compile, do the ids match, do the examples hold. No exploration. */
 export async function checkMap(mapDir: string, engine = currentEngine): Promise<CheckReport> {
   const map = await loadMap(mapDir)
-  const { doc } = map, report: CheckReport = { ok: false, engine, mapHash: map.hash, problems: [...map.problems], notes: [] }
+  const { doc } = map, report: CheckReport = { ok: false, engine, mapHash: map.hash, problems: [...map.problems], notes: [], wordless: [] }
   if (report.problems.length > 0) return report
   for (const rule of doc.rules) if (!rule.harm?.trim()) report.problems.push(`rule ${rule.id}: harm is missing, the damage to a person when it breaks, for example "The customer pays twice."`)
   const compiled = await compileMap(map.source, engine)
@@ -313,6 +321,9 @@ export async function checkMap(mapDir: string, engine = currentEngine): Promise<
       ? `the forbidden example of rule "${rule.id}" cannot be played in any variant, not even with every safeguard and assumption off: step ${best.played + 1} ("${rule.forbidden[best.played]}") is refused`
       : `the forbidden example of rule "${rule.id}" can be played, but the rule raises no alarm`)
   }
+  const states = runs.flatMap((r) => r.examples.flatMap((e) => [e.start, ...e.path.map((s) => s.state)])).filter(Boolean)
+  report.wordless = wordless(doc, states)
+  if (states[0]) for (const name of Object.keys(doc.fields ?? {})) if (!(name in states[0])) report.problems.push(`fields: show() in map.blood gives no "${name}"`)
   for (const rule of doc.rules) if (normal.examples.some((e) => e.rule === rule.id && e.kind === 'forbidden' && e.alarm && e.played === e.of)) report.notes.push(`the forbidden example of rule "${rule.id}" is possible in the map as it is`)
   report.ok = report.problems.length === 0
   return report

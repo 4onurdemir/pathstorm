@@ -3,17 +3,20 @@
  * what was loosened; open decisions; assumptions and numbers; confirmed, then possible bugs;
  * the fix; what was set aside.
  */
-import type { Binding, Exploration, Finding } from '../contract.ts'
+import type { Binding, Exploration, Finding, MapDoc } from '../contract.ts'
+import { fieldLabel, valueText } from '../words.ts'
 import type { Lang } from '../cli/text.ts'
 import { reportWords, type Words } from './words.ts'
 import type { FullRun } from './run.ts'
 
+const capital = (s: string, w: Words) => s.charAt(0).toLocaleUpperCase(w === reportWords.tr ? 'tr' : 'en') + s.slice(1)
+
 /** The tie to the code always comes with its two numbers, the agent's own choices and unmapped writes. */
-export function bindingLines(b: Binding, w: Words): string[] {
+export function bindingLines(b: Binding, w: Words, map?: MapDoc): string[] {
   const more = b as Binding & { calls?: Record<string, string>; when?: string[]; skip?: string[]; notObserved?: string[]; unmappedWrites?: string[] }
-  const out = [`${w.binding}: ${w.bound[b.state]} (${b.checked}/${b.total}). ${b.state === 'UNBOUND' ? w.notCompared : `${w.counted(b.checked, b.total)}.`}`]
+  const out = [`${w.binding}: ${w.bound[b.state]} (${b.checked}/${b.total}). ${b.state === 'UNBOUND' ? w.notCompared : `${capital(w.counted(b.checked, b.total), w)}.`}`]
   const calls = Object.entries(more.calls ?? {}).map(([k, v]) => `${k} = ${v}`)
-  const picks = [[w.calls, calls], [w.when, more.when], [w.skip, more.skip], [w.notObserved, more.notObserved]] as const
+  const picks = [[w.calls, calls], [w.when, more.when], [w.skip, more.skip], [w.notObserved, more.notObserved?.map((n) => (map ? fieldLabel(map, n) : n))]] as const
   if (picks.some(([, list]) => list?.length)) out.push(`  ${w.choices}:`, ...picks.filter(([, l]) => l?.length).map(([head, l]) => `  - ${head}: ${l!.join('; ')}`))
   if (more.unmappedWrites?.length) out.push(`  ${w.unmapped}: ${more.unmappedWrites.join('; ')}`)
   return out
@@ -34,7 +37,7 @@ export function reportText(run: FullRun, lang: Lang): string {
   out.push(`# ${w.title}: ${r.map.title}`, `${w.map}: ${r.map.id} · ${w.run}: ${run.runId}`, '')
   if (run.state === 'running') out.push(w.running)
   for (const e of r.explorations) out.push(...explorationLines(e, w))
-  out.push(...withFixLine(run, w), ...bindingLines(r.binding, w))
+  out.push(...withFixLine(run, w), ...bindingLines(r.binding, w, r.map))
   if (run.bound) out.push(...boundLines(run, w))
   out.push(`${w.notCovered}: ${r.notCovered.length ? r.notCovered.join('; ') : w.nothingNamed}`)
 
@@ -45,7 +48,7 @@ export function reportText(run: FullRun, lang: Lang): string {
 
   // 4. What the result rests on.
   const last = r.explorations.at(-1)
-  const basis: string[] = [run.context ? `${w.agreed(run.context.approval.userReply, run.context.approval.at)}${run.context.approval.relayedBy ? ` ${w.relayed(run.context.approval.relayedBy)}` : ''}` : w.noApproval]
+  const basis: string[] = [run.context?.example ? w.exampleRun : run.context ? `${w.agreed(run.context.approval.userReply, run.context.approval.at)}${run.context.approval.relayedBy ? ` ${w.relayed(run.context.approval.relayedBy)}` : ''}` : w.noApproval]
   for (const a of r.map.assumptions) {
     const row = r.assumptionTable.find((x) => x.assumption === a.id)
     basis.push(`- ${w.assumption}: ${a.text}${row ? ` (${w.without}: ${w.verdict[row.withoutIt].split(':')[0]}${row.brokenRules.length ? `, ${w.breaks} ${row.brokenRules.join(', ')}` : ''}${row.noEffect ? `, ${w.noEffect}` : ''})` : ''}`)
@@ -68,7 +71,7 @@ export function reportText(run: FullRun, lang: Lang): string {
   // 5. Bugs, confirmed first. 6. The fix. 7. What was set aside.
   const isOpen = (f: Finding) => f.status === 'possible' || f.status === 'unknown'
   const isOut = (f: Finding) => !isOpen(f) && f.status !== 'confirmed'
-  const show = (list: Finding[]) => list.length ? list.flatMap((f) => findingLines(f, w, ruleText, (id) => r.map.actors.find((a) => a.id === id)?.label ?? id)) : [w.none]
+  const show = (list: Finding[]) => list.length ? list.flatMap((f) => findingLines(f, w, r.map, ruleText, (id) => r.map.actors.find((a) => a.id === id)?.label ?? id)) : [w.none]
   part(w.confirmed, show(r.findings.filter((f) => f.status === 'confirmed')))
   part(w.possible, show(r.findings.filter(isOpen)))
   const fixes: string[] = []
@@ -76,7 +79,7 @@ export function reportText(run: FullRun, lang: Lang): string {
   if (r.fixDiff?.newlyAllowed.length) fixes.push(`${w.newlyAllowed}:`, ...r.fixDiff.newlyAllowed.map((l) => `- ${l}`))
   if (r.fixDiff?.newlyRefused.length) fixes.push(`${w.newlyRefused}:`, ...r.fixDiff.newlyRefused.map((l) => `- ${l}`))
   part(w.fix, fixes)
-  part(w.dropped, r.findings.filter(isOut).map((f) => `- ${f.id} [${f.ruleId}] ${w.status[f.status]}: ${f.actual}`))
+  part(w.dropped, r.findings.filter(isOut).map((f) => `- ${f.id} [${f.ruleId}] ${w.status[f.status]}: ${f.summary ?? f.actual}`))
   return out.join('\n')
 }
 
@@ -100,9 +103,10 @@ function boundLines(run: FullRun, w: Words): string[] {
   return out
 }
 
-function findingLines(f: Finding, w: Words, ruleText: (id: string) => string, actor: (id: string) => string): string[] {
-  const out = [`### ${f.id}: ${ruleText(f.ruleId)}`, `${w.harm}: ${f.harm}`, `${w.actual}: ${f.actual}`, `${w.expected}: ${f.expected}`, `${w.origin}: ${w.origins[f.origin]} · ${w.status[f.status]}`]
-  if (f.path.length) out.push(w.steps, ...f.path.map((p, i) => `${i + 1} | ${actor(p.actor)} | ${p.label} | ${p.changed.map((k) => `${k} = ${p.state[k]}`).join(', ') || w.nothingVisible}`))
+function findingLines(f: Finding, w: Words, map: MapDoc, ruleText: (id: string) => string, actor: (id: string) => string): string[] {
+  const raw = (k: 'actual' | 'expected') => (f.automatic?.includes(k) ? ` (${w.byTool})` : '')
+  const out = [`### ${f.id}: ${ruleText(f.ruleId)}`, ...(f.summary ? [`${w.summary}: ${f.summary}`] : []), `${w.harm}: ${f.harm}`, `${w.actual}: ${f.actual}${raw('actual')}`, `${w.expected}: ${f.expected}${raw('expected')}`, `${w.origin}: ${w.origins[f.origin]} · ${w.status[f.status]}`]
+  if (f.path.length) out.push(w.steps, ...f.path.map((p, i) => `${i + 1} | ${actor(p.actor)} | ${p.label} | ${p.changed.map((k) => `${fieldLabel(map, k)}: ${valueText(map, k, p.state[k], w.yesNo)}`).join(', ') || w.nothingVisible}`))
   if (f.refs.length) out.push(`${w.code}: ${f.refs.map((r) => `${r.file}:${r.line}`).join(', ')}`)
   if (f.proof) {
     const p = f.proof as typeof f.proof & { holds?: { before: string; colour: keyof Words['colours'] }[] }
@@ -117,9 +121,9 @@ function findingLines(f: Finding, w: Words, ruleText: (id: string) => string, ac
 export function shortText(run: FullRun, lang: Lang): string {
   const w = reportWords[lang], r = run.result, out: string[] = []
   for (const e of r.explorations) out.push(...explorationLines(e, w))
-  out.push(...withFixLine(run, w), ...bindingLines(r.binding, w), `${w.notCovered}: ${r.notCovered.join('; ') || w.nothingNamed}`)
+  out.push(...withFixLine(run, w), ...bindingLines(r.binding, w, r.map), `${w.notCovered}: ${r.notCovered.join('; ') || w.nothingNamed}`)
   if (r.loosened.length) out.push(`${w.loosened}:`, ...r.loosened.map((l) => `- ${l}`))
   if (run.changed.length) out.push(`${w.changedMap}: ${run.changed.length}`)
-  for (const f of r.findings) out.push(`${f.id} [${f.ruleId}] ${w.status[f.status]}: ${f.path.map((p) => p.step).join(' > ') || f.actual}`)
+  for (const f of r.findings) out.push(`${f.id} [${f.ruleId}] ${w.status[f.status]}: ${f.summary ?? f.harm}${f.path.length ? ` (${f.path.map((p) => p.step).join(' > ')})` : ''}`)
   return out.join('\n')
 }

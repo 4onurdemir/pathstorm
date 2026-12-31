@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "id": "double-charge",
+  "title": "Aynı sayfa iki yerden istenince",
+  "goal": "İki yerden birden istenen sayfa bir kez çevrilir, bir kez ödenir.",
+  "language": "tr",
+  "actors": [
+    {"id": "editor", "label": "Editör", "kind": "person"},
+    {"id": "batch", "label": "Toplu ekran", "kind": "service"},
+    {"id": "worker", "label": "İşçi", "kind": "job"}
+  ],
+  "steps": [
+    {
+      "id": "a_asks",
+      "label": "Editör sayfayı ister",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}]
+    },
+    {
+      "id": "a_launches",
+      "label": "Editörün isteği işi kuyruğa koyar",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "a_dies",
+      "label": "Editörün isteği işi kuyruğa koyamadan ölür",
+      "actor": "editor",
+      "kind": "fault",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "a_polls",
+      "label": "Editör işinin bittiğini öğrenir",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 29}]
+    },
+    {
+      "id": "a_gives_up",
+      "label": "Editör beş dakika sonra işin kuyruğa hiç girmediğini fark eder",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}]
+    },
+    {
+      "id": "a_cancels",
+      "label": "Kullanıcı editörde iptal eder",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 38}]
+    },
+    {"id": "a_leaves", "label": "Kullanıcı editörü kapatır", "actor": "editor", "kind": "fault", "refs": []},
+    {
+      "id": "b_asks",
+      "label": "Toplu ekran sayfayı ister",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}]
+    },
+    {
+      "id": "b_launches",
+      "label": "Toplu ekranın isteği işi kuyruğa koyar",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "b_dies",
+      "label": "Toplu ekranın isteği işi kuyruğa koyamadan ölür",
+      "actor": "batch",
+      "kind": "fault",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "b_polls",
+      "label": "Toplu ekran işinin bittiğini öğrenir",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 29}]
+    },
+    {
+      "id": "b_gives_up",
+      "label": "Toplu ekran beş dakika sonra işin kuyruğa hiç girmediğini fark eder",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}]
+    },
+    {
+      "id": "job_a_finishes",
+      "label": "Editörün işi biter ve bir kredi kesilir",
+      "actor": "worker",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 25}]
+    },
+    {
+      "id": "job_b_finishes",
+      "label": "Toplu ekranın işi biter ve bir kredi kesilir",
+      "actor": "worker",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 25}]
+    },
+    {
+      "id": "job_a_is_lost",
+      "label": "Kuyruk editörün işini kaybeder",
+      "actor": "worker",
+      "kind": "fault",
+      "refs": [],
+      "offReason": "\"Kuyruktaki iş mutlaka biter\" varsayımı geçerliyken olamaz."
+    },
+    {
+      "id": "job_b_is_lost",
+      "label": "Kuyruk toplu ekranın işini kaybeder",
+      "actor": "worker",
+      "kind": "fault",
+      "refs": [],
+      "offReason": "\"Kuyruktaki iş mutlaka biter\" varsayımı geçerliyken olamaz."
+    }
+  ],
+  "rules": [
+    {
+      "id": "charged_once",
+      "text": "Bir sayfa için iki kez ücret kesilirse hata sayarım.",
+      "harm": "Müşteri tek sayfa için iki kez öder.",
+      "source": [{"kind": "doc", "quote": "Bir sayfa, kaç kez açarsan aç, bir kredidir."}],
+      "allowed": ["a_asks", "a_launches", "job_a_finishes", "a_polls", "b_asks"],
+      "forbidden": ["a_asks", "b_asks", "a_launches", "b_launches", "job_a_finishes", "job_b_finishes"],
+      "when": "bir sayfa için ücret kesildi"
+    },
+    {
+      "id": "page_not_taken_away",
+      "text": "Bir yerde yapılan iş yüzünden sayfa öteki yerde gelmezse hata sayarım.",
+      "harm": "Müşteri hâlâ beklediği sayfayı alamaz.",
+      "source": [{"kind": "doc", "quote": "İptal yalnız kendi isteğini durdurur."}],
+      "allowed": ["a_asks", "a_cancels", "b_asks", "b_launches", "job_b_finishes", "b_polls"],
+      "forbidden": ["a_asks", "b_asks", "a_cancels", "b_polls"],
+      "when": "kullanıcı editörde iptal etti"
+    },
+    {
+      "id": "cancelled_is_free",
+      "text": "Kullanıcıya \"iptal edildi\" denip yine de ücret kesilirse hata sayarım.",
+      "harm": "Müşteri iptal ettiği sayfa için öder.",
+      "source": [{"kind": "doc", "quote": "İptal edilen sayfa ücretsizdir."}],
+      "allowed": ["a_asks", "a_cancels"],
+      "forbidden": ["a_asks", "a_launches", "job_a_finishes", "a_cancels"],
+      "when": "kullanıcı editörde iptal etti"
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "done_is_free",
+      "label": "Daha önce çevrilen sayfa yeniden çevrilmez",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 8}]
+    },
+    {"id": "cancel_checks", "label": "İptal yalnız bitmemiş işi kapatır", "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 39}]},
+    {
+      "id": "reuse",
+      "label": "İlk akla gelen: aynı sayfanın açık işi varsa ona katıl",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}],
+      "planned": true
+    },
+    {
+      "id": "count_waiters",
+      "label": "İptal, işi ancak bekleyen başka kimse yoksa kapatır",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 39}],
+      "planned": true
+    },
+    {
+      "id": "take_over",
+      "label": "Kuyruğa girmeden ölen işi, bekleyen kim varsa o kuyruğa koyar",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}],
+      "planned": true
+    }
+  ],
+  "assumptions": [{"id": "queued_jobs_finish", "text": "Kuyruğa giren iş er geç biter."}],
+  "bounds": [{"id": "asks", "label": "Her yer sayfayı kaç kez ister", "value": 2, "why": "İkinci istek, birincinin bıraktığı durumla karşılaşır."}],
+  "willTry": ["iki yerden, her anda", "öteki beklerken iptal", "işi kuyruğa giremeden ölen istek", "kullanıcının editörü kapatması"],
+  "notCovered": [
+    "aynı sayfanın farklı ayarlarla istenmesi",
+    "aynı anda ikiden çok yer",
+    "ücretin kendisi",
+    "sayfanın her zaman gelip gelmediği; yalnız gelebildiğine bakıldı"
+  ],
+  "fields": {
+    "editor": {
+      "label": "Editör",
+      "values": {"Idle": "istemedi", "Waiting": "bekliyor", "GotPage": "sayfayı aldı", "Cancelled": "iptal etti", "Failed": "hata gördü", "Left": "kapandı"}
+    },
+    "editor waits for": {"label": "Editörün beklediği", "values": {"nothing": "hiçbiri", "editor's job": "editörün işi", "batch's job": "toplu ekranın işi"}},
+    "batch": {
+      "label": "Toplu ekran",
+      "values": {"Idle": "istemedi", "Waiting": "bekliyor", "GotPage": "sayfayı aldı", "Cancelled": "iptal etti", "Failed": "hata gördü", "Left": "kapandı"}
+    },
+    "batch waits for": {"label": "Toplu ekranın beklediği", "values": {"nothing": "hiçbiri", "editor's job": "editörün işi", "batch's job": "toplu ekranın işi"}},
+    "editor's job": {
+      "label": "Editörün işi",
+      "values": {
+        "None": "yok",
+        "Opened": "açıldı, kuyruğa girmedi",
+        "Running": "çalışıyor",
+        "Lost": "kuyrukta kayboldu",
+        "Done": "bitti",
+        "Closed": "kapatıldı"
+      }
+    },
+    "batch's job": {
+      "label": "Toplu ekranın işi",
+      "values": {
+        "None": "yok",
+        "Opened": "açıldı, kuyruğa girmedi",
+        "Running": "çalışıyor",
+        "Lost": "kuyrukta kayboldu",
+        "Done": "bitti",
+        "Closed": "kapatıldı"
+      }
+    },
+    "launch died": {"label": "Kuyruğa hiç girmeyen iş var"},
+    "credits charged": {"label": "Kesilen kredi"}
+  }
+}

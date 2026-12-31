@@ -6,6 +6,7 @@ import { reportHtml } from '../report/html.ts'
 import { loadRun, type Context, type FullRun, type Words } from '../report/run.ts'
 import { reportText, shortText } from '../report/text.ts'
 import { reportWords } from '../report/words.ts'
+import { noteText } from '../report/reasons.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
 import { withLock } from './lock.ts'
@@ -15,7 +16,8 @@ import { judgeNeeded, neededText, questions, questionsText } from './needed.ts'
 import { EXIT, Project, readJson, safeId, Stop, writeJson } from './project.ts'
 import { proposal, ruleNews } from './propose.ts'
 import { bindRun, proveFinding } from './realCode.ts'
-import { pickLang, texts, type Lang, type Text } from './text.ts'
+import { frameLang, languageName, requireLanguage, sameLanguage, type Chosen } from './language.ts'
+import { texts, type Lang, type Text } from './text.ts'
 import { packageRoot, type EnginePart, type LoadedMap, type Tools } from './tools.ts'
 
 export type Ctx = {
@@ -37,11 +39,9 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 const words = (v: unknown) => (Array.isArray(v) ? v.map(String) : str(v)?.split(',').map((x) => x.trim()).filter(Boolean))
 
 async function open(ctx: Ctx, args: Args): Promise<Setup> {
-  const lang = pickLang(str(args.lang), ctx.env)
+  const lang = frameLang(args.lang, ctx)
   return { project: Project.find(ctx.cwd, ctx.home), lang, t: texts[lang], engine: await ctx.tools.engine() }
 }
-/** The message to the user is in the language of the map's labels, unless --lang says otherwise. */
-const mapLang = (args: Args, doc: MapDoc, fallback: Lang): Lang => str(args.lang) ? fallback : /^tr/i.test(doc.language) ? 'tr' : /^en/i.test(doc.language) ? 'en' : fallback
 
 async function load(s: Setup, args: Args): Promise<{ id: string; map: LoadedMap }> {
   const id = s.project.existingMap(str(args.map))
@@ -49,7 +49,7 @@ async function load(s: Setup, args: Args): Promise<{ id: string; map: LoadedMap 
 }
 
 export async function needed(ctx: Ctx, args: Args): Promise<Outcome> {
-  const lang = pickLang(str(args.lang), ctx.env)
+  const lang = frameLang(args.lang, ctx)
   if (args.answers === undefined) return { code: EXIT.ok, text: questionsText(lang), data: { questions: questions(lang) } }
   let input: unknown = args.answers
   if (typeof input === 'string') {
@@ -63,49 +63,55 @@ export async function needed(ctx: Ctx, args: Args): Promise<Outcome> {
 const templateDir = join(packageRoot, 'engine/template')
 
 export async function newMap(ctx: Ctx, args: Args): Promise<Outcome> {
-  const { project, t } = await open(ctx, args), id = safeId(str(args.map), 'map'), dir = project.mapDir(id)
+  const { project, t, lang } = await open(ctx, args), id = safeId(str(args.map), 'map'), dir = project.mapDir(id), chosen = requireLanguage(ctx, project, lang)
   if (existsSync(dir)) throw new Stop(t.exists(id))
   mkdirSync(dir, { recursive: true })
   cpSync(templateDir, dir, { recursive: true })
   const doc = readJson<MapDoc>(join(dir, 'map.json'))!
-  writeJson(join(dir, 'map.json'), { ...doc, id })
-  return { code: EXIT.ok, text: t.made(dir), data: { map: id, dir } }
+  writeJson(join(dir, 'map.json'), { ...doc, id, language: chosen.code })
+  return { code: EXIT.ok, text: [t.made(dir), remind(t, chosen)].join('\n'), data: { map: id, dir, language: chosen.code } }
 }
 
+const remind = (t: Text, chosen: Chosen) => t.writeIn(languageName(chosen.code), chosen.code)
+
 /** Compiles and plays the examples, and looks at the places in the code. Says nothing about bugs. */
-async function inspect(s: Setup, map: LoadedMap): Promise<string[]> {
+async function inspect(s: Setup, map: LoadedMap, chosen: Chosen): Promise<{ problems: string[]; wordless: string[] }> {
   const report = await withFrozen(map, (dir) => s.engine.checkMap(dir)), problems = [...report.problems]
   if (map.problems.length === 0) {
     const folder = basename(map.dir)
+    if (!sameLanguage(map.doc.language, chosen.code)) problems.unshift(s.t.otherLanguage(map.doc.language, chosen.code))
     if (map.doc.id !== folder) problems.push(s.t.idIsFolder(map.doc.id, folder))
     const refs = [...map.doc.steps, ...map.doc.safeguards].flatMap((x) => x.refs.map((r) => ({ id: x.id, ...r })))
       .concat(map.doc.rules.flatMap((r) => r.source.flatMap((q) => (q.ref ? [{ id: r.id, ...q.ref }] : []))))
     for (const r of refs) { const wrong = s.project.refProblem(r.file, r.line); if (wrong) problems.push(`${r.id}: ${wrong}`) }
   }
   if (existsSync(join(templateDir, 'map.blood')) && readFileSync(join(templateDir, 'map.blood'), 'utf8') === map.source) problems.push(s.t.stillTemplate)
-  return problems
+  return { problems, wordless: report.wordless ?? [] }
 }
 
 export async function check(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), { id, map } = await load(s, args), problems = await inspect(s, map)
+  const s = await open(ctx, args), chosen = requireLanguage(ctx, s.project, s.lang), { id, map } = await load(s, args), { problems, wordless } = await inspect(s, map, chosen)
+  const words = wordless.length ? [s.t.wordless, ...wordless.map((w) => `- ${w}`)] : [], extra = { language: chosen.code, wordless, reminder: remind(s.t, chosen) }
   // The engine also notes which forbidden example the map can already do. That is a result, and results wait for the "ok".
-  return problems.length === 0 ? { code: EXIT.ok, text: s.t.checkOk, data: { ok: true, map: id, mapHash: map.hash, problems } }
-    : { code: EXIT.broken, text: [s.t.checkBad, ...problems.map((p) => `- ${p}`)].join('\n'), data: { ok: false, map: id, mapHash: map.hash, problems } }
+  return problems.length === 0 ? { code: EXIT.ok, text: [s.t.checkOk, ...words, extra.reminder].join('\n'), data: { ok: true, map: id, mapHash: map.hash, problems, ...extra } }
+    : { code: EXIT.broken, text: [s.t.checkBad, ...problems.map((p) => `- ${p}`), ...words, extra.reminder].join('\n'), data: { ok: false, map: id, mapHash: map.hash, problems, ...extra } }
 }
 
 export async function propose(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), { id, map } = await load(s, args), problems = await inspect(s, map)
+  const s = await open(ctx, args), chosen = requireLanguage(ctx, s.project, s.lang), { id, map } = await load(s, args), { problems } = await inspect(s, map, chosen)
   if (problems.length > 0) return { code: EXIT.broken, text: [s.t.checkBad, ...problems.map((p) => `- ${p}`)].join('\n'), data: { ok: false, map: id, problems } }
-  const lang = mapLang(args, map.doc, s.lang), t = texts[lang]
+  const { t } = s, spoken = sameLanguage(chosen.code, s.lang)
   const now = standing(s.project, id, map)
   if (now.state === 'go' && now.sameMeaning) return { code: EXIT.ok, text: t.announceOnly, data: { ok: true, map: id, mapHash: map.hash, approvalNeeded: false, message: t.announceOnly } }
   const news = ruleNews(map.doc, id, readRules(s.project)), message = proposal(map.doc, news, t, heaviestAssumption(s.project, id))
   const name = markProposed(s.project, id, map, message, [...news.fresh, ...news.changed, ...news.gone].map((r) => r.id))
   const loose = (now.state === 'go' ? now.changes : []).filter((c) => c.weight !== 'other').map((c) => changeText(c, s.lang))
   ctx.log(s.t.sendAsIs)
+  if (!spoken) ctx.log(t.translateFrame(languageName(chosen.code)))
+  ctx.log(remind(t, chosen))
   ctx.log(s.t.messageName(name))
   if (loose.length) ctx.log([s.t.looserHere, ...loose.map((l) => `- ${l}`)].join('\n'))
-  return { code: EXIT.ok, text: message, data: { ok: true, map: id, mapHash: map.hash, approvalNeeded: true, message, messageId: name, loosened: loose, next: s.t.sendAsIs } }
+  return { code: EXIT.ok, text: message, data: { ok: true, map: id, mapHash: map.hash, approvalNeeded: true, message, messageId: name, loosened: loose, language: chosen.code, next: spoken ? s.t.sendAsIs : `${s.t.sendAsIs} ${t.translateFrame(languageName(chosen.code))}` } }
 }
 
 /** From the last run that switched every assumption off: the one that broke most rules. Else the first the agent wrote. */
@@ -168,7 +174,14 @@ export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
   // Read back from disk, so that what is shown is what a later report will show.
   const run = await loadRun(s.project, s.engine, runId, s.lang)
   const partial = run.result.explorations.some((e) => e.verdict === 'PARTIAL')
-  return { code: exitOf(run.result.explorations), data: brief(run), text: [shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), '', s.t.nextReport(runId)].join('\n') }
+  return { code: exitOf(run.result.explorations), data: brief(run), text: [shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), '', s.t.runName(runId), nextStep(s.t, id, run)].join('\n') }
+}
+
+/** What the agent does now. The page is not mentioned: it is for the end. */
+function nextStep(t: Text, id: string, run: FullRun): string {
+  const open = run.result.findings.filter((f) => f.status === 'possible').map((f) => f.id), verdicts = run.result.explorations.map((e) => e.verdict)
+  if (open.length) return t.nextBugs(id, run.runId, open.join(', '))
+  return verdicts.every((v) => v === 'NO_BUG_PATH') ? t.nextClean(id, run.runId) : t.nextRepair
 }
 
 async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Promise<FullRun> {
@@ -209,7 +222,7 @@ export async function prove(ctx: Ctx, args: Args): Promise<Outcome> {
   return {
     code: saved.verdict === 'proven' ? EXIT.ok : saved.verdict === 'cannot-compare' || saved.verdict === 'unstable' || saved.verdict === 'not-shown' ? EXIT.undecided : EXIT.found,
     data: { runId: run.runId, status, ...saved },
-    text: [`${finding.id}: ${w.status[status]}. ${saved.why}`, ...[p.overlappedOld, p.serialOld, p.overlappedFixed].map((c, i) => `- ${w.proofRuns[i]}: ${w.colours[c]}`), s.t.proofSaved].join('\n'),
+    text: [`${finding.id}: ${w.status[status]}. ${noteText(saved.why, s.lang)}`, ...[p.overlappedOld, p.serialOld, p.overlappedFixed].map((c, i) => `- ${w.proofRuns[i]}: ${w.colours[c]}`), s.t.proofSaved].join('\n'),
   }
 }
 
@@ -234,6 +247,13 @@ function addWords(s: Setup, runId: string, input: unknown): void {
   })
 }
 
+/** Sentences only the agent can write. Findings that were set aside need none. */
+function missingSentences(run: FullRun): { id: string; fields: string[] }[] {
+  return run.result.findings.filter((f) => ['possible', 'confirmed', 'unknown', 'accepted'].includes(f.status)).map((f) => ({
+    id: f.id, fields: (['summary', 'actual', 'expected'] as const).filter((k) => !f[k]?.trim() || (k !== 'summary' && f.automatic?.includes(k))),
+  })).filter((m) => m.fields.length > 0)
+}
+
 export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), runId = s.project.existingRun(str(args.run), args.words !== undefined || args.final ? 'write' : 'read', s.t.whichRun)
   if (args.words !== undefined) {
@@ -244,8 +264,12 @@ export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
   const run = await loadRun(s.project, s.engine, runId, s.lang), html = str(args.html)
   if (args.final) {
     if (run.state !== 'finished' || !run.mapId) throw new Stop(s.t.noRunForMap(run.mapId ?? '?'), EXIT.missing)
+    if (run.context?.example) throw new Stop(s.t.exampleNext(runId))
+    const missing = missingSentences(run)
+    if (missing.length) throw new Stop(s.t.needSentences(missing.map((m) => `- ${m.id}: ${m.fields.join(', ')}`).join('\n')), EXIT.undecided)
     if (!run.context || !closeWork(s.project, run.mapId, runId, { mapHash: run.result.mapHash, approvedAt: run.context.approval.at })) throw new Stop(s.t.newerOk, EXIT.notApproved)
     ctx.log(s.t.closed)
+    ctx.log(s.t.openAtEnd(runId))
   }
   if (html !== undefined) { const file = resolve(ctx.cwd, html); writeFileSync(file, reportHtml(run.result)); return { code: EXIT.ok, text: file, data: { runId, file } } }
   return { code: exitOf(run.result.explorations), text: reportText(run, s.lang), data: { runId, state: run.state, result: run.result as unknown, changed: run.changed, bound: run.bound, approval: run.context?.approval ?? null } }

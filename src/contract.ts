@@ -21,6 +21,8 @@ export type MapDoc = {
   bounds: { id: string; label: string; value: number; why: string }[]
   willTry: string[]
   notCovered: string[]
+  /** Words for the names and values that `show` in map.blood gives; map.blood keeps the ids. */
+  fields?: Record<string, { label: string; values?: Record<string, string> }>
 }
 
 export type Verdict = 'POSSIBLE_BUG' | 'NO_BUG_PATH' | 'PARTIAL' | 'SAMPLED' | 'UNDECIDED' | 'BROKEN_MAP'
@@ -73,6 +75,10 @@ export type Exploration = {
 
 export type Finding = {
   id: string; ruleId: string; status: Status; harm: string; expected: string; actual: string
+  /** One plain sentence: what goes wrong for whom. Written by the agent. */
+  summary?: string
+  /** Fields the tool filled in itself because nobody has written them yet. Not meant for people; show them only as a stopgap. */
+  automatic?: ('actual' | 'expected')[]
   origin: 'map' | 'reading' | 'test' | 'reviewer'; path: PathStep[]; refs: Ref[]
   proof?: { overlappedOld: Colour; serialOld: Colour; overlappedFixed: Colour; verdict?: string; holds?: { before: string; colour: Colour }[]; output: string }
   fix?: { summary: string; diff: string; newlyAllowed: string[]; testedOnMapFirst: boolean }

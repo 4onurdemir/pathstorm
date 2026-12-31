@@ -16,7 +16,7 @@ import { tally, type Tally } from '../report/judge.ts'
 import { loadRun, type FullRun } from '../report/run.ts'
 
 export type LocalServer = { port: number; token: string; url(runId?: string): string; close(): Promise<void>; closed: Promise<void> }
-export type ServerOptions = { project: Project; engine: EnginePart; lang: Lang; ui?: string; /** Ends by itself after this long without a request. */ idleMs?: number; pollMs?: number }
+export type ServerOptions = { project: Project; engine: EnginePart; lang: Lang; /** The chosen language, which may be one the tool itself has no words for. */ language?: string; ui?: string; /** Ends by itself after this long without a request. */ idleMs?: number; pollMs?: number }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }
 const SAFE = {
@@ -29,7 +29,8 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
   if (!existsSync(join(ui, 'index.html'))) throw new Stop(`${ui} is missing: the interface is not built. In a checkout run: npm run build:ui`, EXIT.missing)
   const token = randomBytes(32).toString('base64url'), want = Buffer.from(`Bearer ${token}`)
   const mayRead = (q: IncomingMessage) => { const got = Buffer.from(q.headers.authorization ?? ''); return got.length === want.length && timingSafeEqual(got, want) }
-  let port = 0, streams = 0, lastUse = Date.now()
+  let port = 0, streams = 0, lastUse = Date.now(), language = o.language ?? o.lang
+  const pages = new Set<ServerResponse>()
 
   const server = createServer((q, s) => {
     lastUse = Date.now()
@@ -50,6 +51,15 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     try { path = decodeURIComponent(new URL(q.url ?? '/', 'http://x').pathname) } catch { return send(s, 400, { error: 'bad address' }) }
     if (!path.startsWith('/api')) return file(path === '/' ? '/index.html' : path, s)
     if (!mayRead(q)) return send(s, 401, { error: 'token missing or wrong' })
+    if (path === '/api/settings') return send(s, 200, { language })
+    if (path === '/api/page') return page(q, s)
+    const show = /^\/api\/show\/([^/]*)$/.exec(path)
+    if (show) {
+      if (show[1] && !runsOf(o.project).includes(show[1])) return send(s, 404, { error: 'not found' })
+      language = new URL(q.url!, 'http://x').searchParams.get('language') || language
+      for (const one of pages) one.write(`event: show\ndata: ${JSON.stringify({ runId: show[1] || null, language })}\n\n`)
+      return send(s, 200, { windows: pages.size || (streams > 0 ? 1 : 0) })
+    }
     if (path === '/api/runs') return send(s, 200, { runs: await summaries(o) })
     const m = /^\/api\/runs\/([^/]+)(\/events)?$/.exec(path)
     // Compared with the folder names, never joined as it comes.
@@ -58,6 +68,15 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     const run = await loadRun(o.project, o.engine, m[1]!, o.lang)
     return send(s, 200, run.state === 'finished' ? { state: 'finished', result: run.result }
       : { state: run.state, runId: run.runId, startedAt: run.startedAt, map: run.result.map.steps.length > 0 ? run.result.map : null })
+  }
+
+  /** Every open page holds this line. It tells how many there are, and leads them to a run when `open` is called again. */
+  function page(q: IncomingMessage, s: ServerResponse): void {
+    s.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream; charset=utf-8' })
+    s.write(': open\n\n')
+    pages.add(s)
+    const beat = setInterval(() => { s.write(': still open\n\n') }, 15_000)
+    q.on('close', () => { clearInterval(beat); pages.delete(s); lastUse = Date.now() })
   }
 
   function file(path: string, s: ServerResponse): void {
@@ -104,7 +123,7 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
   const closed = new Promise<void>((done) => server.once('close', done))
   const close = async () => { clearInterval(watch); server.close(); server.closeAllConnections(); await closed }
   const idle = o.idleMs ?? 0
-  const watch = setInterval(() => { if (idle > 0 && streams === 0 && Date.now() - lastUse > idle) void close() }, Math.max(20, Math.min(idle || 60_000, 30_000) / 4))
+  const watch = setInterval(() => { if (idle > 0 && streams === 0 && pages.size === 0 && Date.now() - lastUse > idle) void close() }, Math.max(20, Math.min(idle || 60_000, 30_000) / 4))
   watch.unref()
   return { port, token, close, closed, url: (runId) => `http://127.0.0.1:${port}/?token=${token}${runId ? `#/run/${encodeURIComponent(runId)}` : ''}` }
 }

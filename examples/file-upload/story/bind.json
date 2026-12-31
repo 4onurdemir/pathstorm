@@ -1,0 +1,118 @@
+{
+ "driver": {
+  "command": [
+   "node",
+   "--disable-warning=ExperimentalWarning",
+   "driver.ts"
+  ]
+ },
+ "database": "temporary",
+ "stepped": {
+  "requests": {
+   "upload_a": {
+    "dies": "a_dies",
+    "when": {
+     "A": {
+      "anyOf": [
+       "None",
+       "Cancelled",
+       "Expired"
+      ]
+     },
+     "job is removing": {
+      "anyOf": [
+       "nothing",
+       "B"
+      ]
+     }
+    },
+    "parts": [
+     {
+      "step": "a_begin",
+      "until": {
+       "marker": "disk.write"
+      }
+     },
+     {
+      "step": "a_write",
+      "until": {
+       "before": "set status = 'ready'"
+      }
+     },
+     {
+      "step": "a_finish"
+     }
+    ]
+   },
+   "upload_b": {
+    "dies": "b_dies",
+    "when": {
+     "B": {
+      "anyOf": [
+       "None",
+       "Cancelled",
+       "Expired"
+      ]
+     },
+     "job is removing": {
+      "anyOf": [
+       "nothing",
+       "A"
+      ]
+     }
+    },
+    "parts": [
+     {
+      "step": "b_begin",
+      "until": {
+       "marker": "disk.write"
+      }
+     },
+     {
+      "step": "b_write",
+      "until": {
+       "before": "set status = 'ready'"
+      }
+     },
+     {
+      "step": "b_finish"
+     }
+    ]
+   },
+   "cleanup": {
+    "dies": "job_dies",
+    "parts": [
+     {
+      "step": "job_reads",
+      "until": {
+       "before": "set status = 'expired'"
+      }
+     },
+     {
+      "step": "job_removes",
+      "until": {
+       "before": "set status = 'expired'"
+      }
+     },
+     {
+      "step": "job_removes_next"
+     }
+    ]
+   }
+  },
+  "byHand": [
+   "a_ages",
+   "b_ages"
+  ],
+  "skip": [
+   "job_dies_half_way"
+  ],
+  "notObserved": [
+   "request A",
+   "request B",
+   "job is removing",
+   "job has removed one"
+  ],
+  "maxMs": 60000
+ }
+}

@@ -62,6 +62,7 @@ test('check never tells that a forbidden example is possible, and finds dead pla
 
 test('propose: the exact message, one assumption, and only what is new later', async () => {
   const b = project()
+  await b.cli('language', 'tr')
   b.edit((d) => { d.language = 'tr'; d.assumptions.push({ id: 'two', text: 'İkinci varsayım.' }) })
   const first = await b.cli('propose', 'coupon')
   assert.equal(first.out, [
@@ -75,6 +76,7 @@ test('propose: the exact message, one assumption, and only what is new later', a
   const again = await b.cli('propose', 'coupon', '--json')
   assert.doesNotMatch(again.json.message, /varsaydım/)
   assert.equal((await b.cli('approve', 'coupon', '--reply', 'tamam', '--message', again.json.messageId)).code, 0)
+  await b.cli('language', 'en')
   b.edit((d) => { d.language = 'en'; d.goal = 'more'; d.rules[1]!.text = 'If nobody got the discount, refusing is a bug.' })
   const later = (await b.cli('propose', 'coupon')).out
   assert.match(later, /Rules:\n- \(changed\) If nobody got the discount, refusing is a bug\.\n- 1 stored rule stays as it is\./)
@@ -134,7 +136,8 @@ test('bind: numbers, choices and unmapped writes always stand beside the state',
   use(b, fakeBind({ unknown: ['insert audit'] }))
   const r = await b.cli('bind', 'coupon')
   assert.equal(r.code, 1, 'an unknown write is a problem')
-  for (const part of ['TIED, ONE REQUEST AT A TIME (3/9)', '3 of 9 transitions', 'buy = a_read, a_write', 'buy: {"a":"Idle"}', 'a_dies', 'request A', 'buy: insert audit']) assert.ok(r.out.includes(part), `${part}\n${r.out}`)
+  // "Request A" is the word map.fields has for the value "request A".
+  for (const part of ['TIED, ONE REQUEST AT A TIME (3/9)', '3 of 9 transitions', 'buy = a_read, a_write', 'buy: {"a":"Idle"}', 'a_dies', 'Request A', 'buy: insert audit']) assert.ok(r.out.includes(part), `${part}\n${r.out}`)
   assert.ok((await b.cli('report')).out.includes('buy: insert audit'))
   assert.doesNotMatch(readFileSync(join(b.dir, '.pathstorm/runs/run-001/binding.json'), 'utf8'), /pw-not-stored/)
 })

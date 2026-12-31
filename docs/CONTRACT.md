@@ -19,6 +19,7 @@ Engine: Blood `verify`, behind `src/engine/`. `engine/engine.json` is the only p
 ## In the user's project
 ```
 .pathstorm/
+  settings.json              {language}, only if this project differs from the user's own choice
   rules.json                 stored rules, sources, allowed/forbidden examples
   maps/<mapId>/map.json      description (below)
   maps/<mapId>/map.blood     the map itself
@@ -50,8 +51,10 @@ type MapDoc = {
   bounds:     { id: string; label: string; value: number; why: string }[]
   willTry:    string[]                                     // plain words for the "tamam" message
   notCovered: string[]
+  fields?: Record<string, { label: string; values?: Record<string,string> }>   // words for the names and values of `show`
 }
 ```
+`language` is the one the user chose at setup; `check` refuses another. Every text is in it, ids are English.
 
 ## events.ndjson, one object per line
 `{t:'started',runId,mapHash,at,pid?}` · `{t:'progress',states,edges,depth,elapsedMs,layers?}` (`layers`: only complete ones, exact counts) · `{t:'found',ruleId,length}` ·
@@ -94,6 +97,8 @@ type Result = {
   boundTable?: { bound: string; tried: number; verdict: Verdict; brokenRules: string[]; states: number; silent: boolean }[]   // every bound one larger
   fixDiff?: { newlyAllowed: string[]; newlyRefused: string[] } | null
   findings: { id: string; ruleId: string; status: Status; harm: string; expected: string; actual: string
+              summary?: string                       // one plain sentence: what goes wrong for whom; `report --final` asks for it
+              automatic?: ('actual'|'expected')[]    // filled in by the tool, not for people; gone once the agent wrote them
               origin: 'map'|'reading'|'test'|'reviewer'; path: PathStep[]; refs: Ref[]
               proof?: { overlappedOld: Colour; serialOld: Colour; overlappedFixed: Colour; verdict?: string; holds?: { before: string; colour: Colour }[]; output: string }
               fix?: { summary: string; diff: string; newlyAllowed: string[]; testedOnMapFirst: boolean } }[]
@@ -105,5 +110,10 @@ type Result = {
 ## transitions.ndjson (engine export, read by bind)
 `{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed · `{type:'end',transitions}`.
 
+## Local server, besides `/api/runs`
+`GET /api/settings` -> `{language}`: the chosen language, also one the tool has no sentences in.
+`GET /api/page`: `text/event-stream` that every open page holds from its start to its end. `event: show`, `data: {runId: string|null, language}` asks the page to go to that run (null: the list). Without this line `open` cannot know that a window is there and opens another.
+`GET /api/show/<runId>` is for the `open` command: sends that event and answers `{windows}`.
+
 ## CLI
-`setup` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.
+`setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.

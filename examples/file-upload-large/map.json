@@ -200,5 +200,40 @@
     "starting again before the old request and the cleanup job have let go of the upload",
     "more than 3 uploads at once",
     "whether the work always finishes, only whether it can"
-  ]
+  ],
+  "fields": {
+    "A": {
+      "label": "Upload A",
+      "values": {"Uploading": "uploading", "Ready": "finished", "Cancelled": "cancelled", "Expired": "removed as abandoned", "None": "not started"}
+    },
+    "file A": {"label": "A's file is on the disk"},
+    "request A": {"label": "Request that carries A", "values": {"Idle": "none", "Writing": "waiting for the file", "Written": "has the file"}},
+    "A is old": {"label": "A is older than an hour"},
+    "A started": {"label": "How often A was started"},
+    "A was finished": {"label": "The user saw A as finished"},
+    "B": {
+      "label": "Upload B",
+      "values": {"Uploading": "uploading", "Ready": "finished", "Cancelled": "cancelled", "Expired": "removed as abandoned", "None": "not started"}
+    },
+    "file B": {"label": "B's file is on the disk"},
+    "request B": {"label": "Request that carries B", "values": {"Idle": "none", "Writing": "waiting for the file", "Written": "has the file"}},
+    "B is old": {"label": "B is older than an hour"},
+    "B started": {"label": "How often B was started"},
+    "B was finished": {"label": "The user saw B as finished"},
+    "C": {
+      "label": "Upload C",
+      "values": {"Uploading": "uploading", "Ready": "finished", "Cancelled": "cancelled", "Expired": "removed as abandoned", "None": "not started"}
+    },
+    "file C": {"label": "C's file is on the disk"},
+    "request C": {"label": "Request that carries C", "values": {"Idle": "none", "Writing": "waiting for the file", "Written": "has the file"}},
+    "C is old": {"label": "C is older than an hour"},
+    "C started": {"label": "How often C was started"},
+    "C was finished": {"label": "The user saw C as finished"},
+    "quota used": {"label": "Quota used"},
+    "job is removing": {
+      "label": "Still on the cleanup job's list",
+      "values": {"nothing": "nothing", "A": "A", "B": "B", "A, B": "A and B", "C": "C", "A, C": "A and C", "B, C": "B and C", "A, B, C": "A and B and C"}
+    },
+    "job has removed one": {"label": "The cleanup job is in the middle of its list"}
+  }
 }

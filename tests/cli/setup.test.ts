@@ -53,7 +53,8 @@ test('setup shows first, writes only with --yes, and --undo gives back every byt
   // An empty lock file is all that stays.
   assert.match(back['.local/state/pathstorm/setup.lock']!, /^\d+ $/)
   for (const d of ['.local/', '.local/state/', '.local/state/pathstorm/', '.local/state/pathstorm/setup.lock']) delete back[d]
-  assert.deepEqual(back, before)
+  for (const f of Object.keys(before)) if (f.startsWith('.local/')) delete before[f]
+  assert.deepEqual(back, before, 'the chosen language is taken back as well')
 })
 
 test('undo after the agents wrote to their own files takes out only what was added', async () => {

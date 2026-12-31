@@ -85,6 +85,12 @@ Every id must appear in both files. Ids: letters, digits, `_`, `-`.
   - `forbidden` must end in the wrong state, so that the rule speaks. Usually the safeguards prevent it. The tool therefore also plays it with all safeguards off, all assumptions off, and each planned fix alone.
   - Both are played in the variant "before", from each start state in turn; one start state that works is enough. `check` plays them in the map as it is, then with **all** safeguards off together, all assumptions off, both, and each planned fix alone.
   - A safeguard that is off may change which steps exist. Without a lock, `read` and `write` are two steps; with it they are one or the other has to wait. Write the forbidden example for the variant in which it can happen.
+- `fields`: words for what `show` prints. `map.blood` keeps short names and values, and here they get their meaning. Numbers, yes and no need no words. `check` lists what is missing.
+
+  ```json
+  "fields": { "A": { "label": "Upload A", "values": { "Ready": "finished", "Expired": "removed as abandoned" } }, "quota used": { "label": "Quota used" } }
+  ```
+- `language`: the one the user chose (`pathstorm language`). All texts of the file are in it; ids are not.
 - `bounds`: `value`, and in `why` the event this number makes possible.
 
 ## Blood in one minute

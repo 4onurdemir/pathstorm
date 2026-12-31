@@ -18,7 +18,7 @@ const maxMs = Number(process.env.PATHSTORM_TEST_STEPPED_MS ?? 12_000)
 
 function folder(kind: 'upload' | 'coupon', loop: string): string {
   const cwd = mkdtempSync(join(work, `${kind}-`))
-  cpSync(join(import.meta.dirname, kind), cwd, { recursive: true })
+  cpSync(kind === 'upload' ? join(root, 'examples/file-upload/story/bound') : join(import.meta.dirname, kind), cwd, { recursive: true })
   cpSync(join(drivers, loop), join(cwd, loop))
   return cwd
 }

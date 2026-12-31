@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261230-234156-a50e12",
+ "runId": "20261231-005002-defcc2",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -366,11 +366,79 @@
    "more than two places at once",
    "the price itself",
    "whether a page always arrives, only whether it can"
-  ]
+  ],
+  "fields": {
+   "editor": {
+    "label": "Editor",
+    "values": {
+     "Idle": "has not asked",
+     "Waiting": "waiting",
+     "GotPage": "has the page",
+     "Cancelled": "cancelled",
+     "Failed": "was told that it failed",
+     "Left": "closed"
+    }
+   },
+   "editor waits for": {
+    "label": "The editor waits for",
+    "values": {
+     "nothing": "nothing",
+     "editor's job": "the editor's job",
+     "batch's job": "the batch screen's job"
+    }
+   },
+   "batch": {
+    "label": "Batch screen",
+    "values": {
+     "Idle": "has not asked",
+     "Waiting": "waiting",
+     "GotPage": "has the page",
+     "Cancelled": "cancelled",
+     "Failed": "was told that it failed",
+     "Left": "closed"
+    }
+   },
+   "batch waits for": {
+    "label": "The batch screen waits for",
+    "values": {
+     "nothing": "nothing",
+     "editor's job": "the editor's job",
+     "batch's job": "the batch screen's job"
+    }
+   },
+   "editor's job": {
+    "label": "The editor's job",
+    "values": {
+     "None": "none",
+     "Opened": "opened, not queued yet",
+     "Running": "running",
+     "Lost": "lost by the queue",
+     "Done": "finished",
+     "Closed": "closed"
+    }
+   },
+   "batch's job": {
+    "label": "The batch screen's job",
+    "values": {
+     "None": "none",
+     "Opened": "opened, not queued yet",
+     "Running": "running",
+     "Lost": "lost by the queue",
+     "Done": "finished",
+     "Closed": "closed"
+    }
+   },
+   "launch died": {
+    "label": "A job never reached the queue"
+   },
+   "credits charged": {
+    "label": "Credits charged"
+   }
+  }
  },
- "mapHash": "57a283413ac03ea0db8a46fa1466f6091ba97e4cb7efbb5bc0aa460e8a6ad128",
- "startedAt": "2026-12-30T23:41:56.700Z",
- "finishedAt": "2026-12-30T23:41:56.807Z",
+ "mapHash": "bc3cdc51f29888cbffa520c6523ed93e52f0fa70ef3efdc0f6aa7c55eb6bb7f1",
+ "startedAt": "2026-12-31T00:50:02.929Z",
+ "finishedAt": "2026-12-31T00:50:03.000Z",
  "explorations": [
   {
    "variant": "before",
@@ -379,7 +447,7 @@
    "states": 349,
    "edges": 786,
    "depth": 13,
-   "elapsedMs": 6,
+   "elapsedMs": 4,
    "layers": [
     {
      "depth": 0,
@@ -3179,7 +3247,7 @@
    "states": 492,
    "edges": 894,
    "depth": 12,
-   "elapsedMs": 4,
+   "elapsedMs": 3,
    "layers": [
     {
      "depth": 0,
@@ -7357,6 +7425,10 @@
    "harm": "The customer pays twice for one page.",
    "expected": "If one page is charged twice, that is a bug.",
    "actual": "After 6 steps, last \"The batch screen's job is finished and one credit is charged\": batch's job = Done, credits charged = 2.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {
@@ -7496,6 +7568,10 @@
    "harm": "The customer does not get a page they are still waiting for.",
    "expected": "If a page fails in one place because of what happened in the other place, that is a bug.",
    "actual": "After 4 steps, last \"The batch screen hears that its job is over\": batch = Failed, batch waits for = nothing. Only with the fix.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {
@@ -7599,6 +7675,10 @@
    "harm": "Somebody waits for ever.",
    "expected": "Work that was started can always be finished.",
    "actual": "After 4 steps, last \"The batch screen asks for the page\": batch = Waiting, batch waits for = editor's job. Only with the fix.",
+   "automatic": [
+    "actual",
+    "expected"
+   ],
    "origin": "map",
    "path": [
     {

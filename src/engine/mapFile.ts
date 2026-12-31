@@ -76,6 +76,14 @@ export function problemsOf(doc: MapDoc): string[] {
     }
   }
   if (doc.rules.length > 0 && doc.rules.every((r) => r.cannotBreak !== undefined)) out.push('every rule has cannotBreak; at least one rule must be able to fail, otherwise the map checks nothing')
+  if (doc.fields !== undefined) {
+    if (typeof doc.fields !== 'object' || doc.fields === null || Array.isArray(doc.fields)) out.push('fields must be an object: { "<name>": { "label": "...", "values": { "<value>": "..." } } }')
+    else for (const [name, f] of Object.entries(doc.fields)) {
+      if (typeof f?.label !== 'string' || f.label.trim() === '') out.push(`fields: "${name}" needs a label`)
+      const words = f?.values
+      if (words !== undefined && (typeof words !== 'object' || words === null || Object.values(words).some((w) => typeof w !== 'string' || w.trim() === ''))) out.push(`fields: the values of "${name}" need words`)
+    }
+  }
   for (const bound of doc.bounds) if (!Number.isInteger(bound.value) || bound.value < 0 || bound.value > 250) out.push(`bound ${bound.id}: value must be a whole number from 0 to 250`)
   return out
 }

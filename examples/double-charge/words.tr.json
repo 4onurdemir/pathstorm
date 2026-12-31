@@ -1,0 +1,19 @@
+{
+  "findings": {
+    "charged_once": {
+      "summary": "Müşteri tek sayfa için iki kez ödeyebiliyor.",
+      "actual": "Editör ve toplu ekran, ilk iş bitmeden aynı sayfayı istiyor. İki iş açılıyor, ikisi de bitiyor, ikisi için de ücret kesiliyor.",
+      "expected": "Sayfa için tek iş açılmalı, tek ücret kesilmeli."
+    },
+    "page_not_taken_away": {
+      "summary": "Bir yerdeki iptal, sayfayı öteki yerden de alıyor.",
+      "actual": "İki yer tek işi paylaşıyor. Kullanıcı editörde iptal edince iş kapanıyor, toplu ekran hata görüyor.",
+      "expected": "İptal yalnız kendi isteğini durdurmalı."
+    },
+    "stuck": {
+      "summary": "Toplu ekran sonsuza kadar bekleyebiliyor.",
+      "actual": "İşi açan istek ölüyor, editör de kapanıyor. İşi kuyruğa koyacak kimse kalmıyor ama toplu ekran hâlâ onu bekliyor.",
+      "expected": "Bekleyen ya sayfayı ya da bir cevap almalı."
+    }
+  }
+}

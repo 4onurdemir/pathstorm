@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "id": "file-upload-large",
+  "title": "Yükleme, iptal ve temizlik (üç yükleme)",
+  "goal": "Tamamlanan yüklemenin dosyası kaybolmaz, kota da gerçekte duranı gösterir.",
+  "language": "tr",
+  "actors": [
+    {"id": "user", "label": "Kullanıcı", "kind": "person"},
+    {"id": "app", "label": "Yükleme isteği", "kind": "service"},
+    {"id": "job", "label": "Temizlik görevi", "kind": "job"}
+  ],
+  "steps": [
+    {
+      "id": "a_begin",
+      "label": "A yüklemesi başlar",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 12}]
+    },
+    {
+      "id": "a_write",
+      "label": "A dosyası diske iner",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 17}]
+    },
+    {
+      "id": "a_finish",
+      "label": "A isteği dosyayı \"tamam\" yapar ya da siler",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 18}]
+    },
+    {
+      "id": "a_cancel",
+      "label": "A yüklemesini kullanıcı iptal eder",
+      "actor": "user",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 24}]
+    },
+    {"id": "a_ages", "label": "A yüklemesi yavaş, bir saati geçer", "actor": "user", "kind": "fault", "refs": []},
+    {"id": "a_dies", "label": "A isteği yarıda ölür", "actor": "app", "kind": "fault", "refs": []},
+    {
+      "id": "b_begin",
+      "label": "B yüklemesi başlar",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 12}]
+    },
+    {
+      "id": "b_write",
+      "label": "B dosyası diske iner",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 17}]
+    },
+    {
+      "id": "b_finish",
+      "label": "B isteği dosyayı \"tamam\" yapar ya da siler",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 18}]
+    },
+    {
+      "id": "b_cancel",
+      "label": "B yüklemesini kullanıcı iptal eder",
+      "actor": "user",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 24}]
+    },
+    {"id": "b_ages", "label": "B yüklemesi yavaş, bir saati geçer", "actor": "user", "kind": "fault", "refs": []},
+    {"id": "b_dies", "label": "B isteği yarıda ölür", "actor": "app", "kind": "fault", "refs": []},
+    {
+      "id": "c_begin",
+      "label": "C yüklemesi başlar",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 12}]
+    },
+    {
+      "id": "c_write",
+      "label": "C dosyası diske iner",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 17}]
+    },
+    {
+      "id": "c_finish",
+      "label": "C isteği dosyayı \"tamam\" yapar ya da siler",
+      "actor": "app",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 18}]
+    },
+    {
+      "id": "c_cancel",
+      "label": "C yüklemesini kullanıcı iptal eder",
+      "actor": "user",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 24}]
+    },
+    {"id": "c_ages", "label": "C yüklemesi yavaş, bir saati geçer", "actor": "user", "kind": "fault", "refs": []},
+    {"id": "c_dies", "label": "C isteği yarıda ölür", "actor": "app", "kind": "fault", "refs": []},
+    {
+      "id": "job_reads",
+      "label": "Temizlik görevi yarım kalmış yüklemelerin listesini okur",
+      "actor": "job",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 32}]
+    },
+    {
+      "id": "job_removes",
+      "label": "Temizlik görevi listedeki ilk yüklemeyi siler",
+      "actor": "job",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 35}]
+    },
+    {
+      "id": "job_removes_next",
+      "label": "Temizlik görevi sıradaki yüklemeyi siler",
+      "actor": "job",
+      "kind": "normal",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 35}]
+    },
+    {
+      "id": "job_dies",
+      "label": "Temizlik görevi iki silme arasında ölür",
+      "actor": "job",
+      "kind": "fault",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 33}]
+    },
+    {
+      "id": "job_dies_half_way",
+      "label": "Temizlik görevi dosyayı silemeden ölür",
+      "actor": "job",
+      "kind": "fault",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 33}],
+      "offReason": "\"Yarıda ölmez\" varsayımı geçerliyken olamaz."
+    }
+  ],
+  "rules": [
+    {
+      "id": "finished_stays",
+      "text": "Kullanıcının tamamlandı diye gördüğü bir yükleme kaybolursa hata sayarım.",
+      "harm": "Kullanıcı kaydettiği dosyayı kaybeder.",
+      "source": [{"kind": "doc", "quote": "Tamamlanan yükleme, kullanıcı silene kadar durur."}],
+      "allowed": ["a_begin", "a_write", "a_finish"],
+      "forbidden": ["a_begin", "a_ages", "job_reads", "a_write", "a_finish", "job_removes"],
+      "when": "kullanıcı bir yüklemenin bittiğini gördü"
+    },
+    {
+      "id": "quota_is_right",
+      "text": "Dolu görünen kota, kullanıcının yükleme sayısını tutmazsa hata sayarım.",
+      "harm": "Kullanıcı yanlış kota görür; hakkından az ya da çok dosya yükler.",
+      "source": [{"kind": "doc", "quote": "Kota, sakladığın yükleme sayısını gösterir."}],
+      "allowed": ["a_begin", "a_cancel"],
+      "forbidden": ["a_begin", "a_ages", "job_reads", "a_cancel", "job_removes"]
+    },
+    {
+      "id": "limit_holds",
+      "text": "Kullanıcı planının izin verdiğinden çok yükleme saklarsa hata sayarım.",
+      "harm": "Kullanıcının ödediğinden fazlası saklanır, farkı biz öderiz.",
+      "source": [{"kind": "doc", "quote": "Ücretsiz planda 2 yükleme saklanır."}],
+      "allowed": ["a_begin", "a_cancel", "b_begin"],
+      "forbidden": ["a_begin", "a_ages", "job_reads", "a_dies", "a_cancel", "job_removes", "b_begin", "c_begin", "a_begin"]
+    },
+    {
+      "id": "no_orphan_file",
+      "text": "İptal edilen ya da silinen yüklemenin dosyası diskte kalırsa hata sayarım.",
+      "harm": "İptal edilen dosya sunucuda durur ve kimsenin haberi olmaz.",
+      "source": [{"kind": "doc", "quote": "İptal edilen yüklemeler silinir."}],
+      "allowed": ["a_begin", "a_cancel", "a_write", "a_finish"],
+      "forbidden": ["a_begin", "a_cancel", "a_write", "a_dies"],
+      "when": "bir yükleme iptal edildi ya da silindi"
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "finish_checks",
+      "label": "İstek, yüklemeyi ancak hâlâ \"uploading\" ise \"tamam\" yapar",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 18}]
+    },
+    {"id": "cancel_checks", "label": "İptal yalnız yükleme sürerken çalışır", "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 24}]},
+    {
+      "id": "job_claims",
+      "label": "Temizlik görevi silmeden önce, aynı UPDATE içinde yüklemenin hâlâ yarım olduğuna bakar",
+      "refs": [{"file": "examples/file-upload/code/upload.ts", "line": 35}],
+      "planned": true
+    }
+  ],
+  "assumptions": [{"id": "no_death_half_way", "text": "Hiçbir istek ya da görev, kaydı değiştirip dosyayı silemeden ölmez."}],
+  "bounds": [
+    {
+      "id": "tries",
+      "label": "Bir yükleme en çok kaç kez başlar",
+      "value": 3,
+      "why": "Kota iki kez geri verilirse açılan yeri kullanmak için ikinci bir başlangıç gerekir."
+    }
+  ],
+  "willTry": ["her anda iptal", "temizlik görevi çalışırken bir saatten uzun süren yükleme", "yarıda ölen istek", "iptalden sonra yeniden başlamak"],
+  "notCovered": [
+    "disk hataları",
+    "dosyayı silemeden ölen iptal isteği",
+    "eski istek ve temizlik görevi yüklemeyi bırakmadan yeniden başlamak",
+    "aynı anda 3'ten çok yükleme",
+    "işin her zaman bitip bitmediği; yalnız bitebildiğine bakıldı"
+  ],
+  "fields": {
+    "A": {
+      "label": "A yüklemesi",
+      "values": {"Uploading": "yükleniyor", "Ready": "tamam", "Cancelled": "iptal edildi", "Expired": "yarım kaldı diye silindi", "None": "başlamadı"}
+    },
+    "file A": {"label": "A dosyası diskte"},
+    "request A": {"label": "A dosyasını getiren istek", "values": {"Idle": "yok", "Writing": "dosyayı bekliyor", "Written": "dosyayı aldı"}},
+    "A is old": {"label": "A bir saatten eski"},
+    "A started": {"label": "A kaç kez başladı"},
+    "A was finished": {"label": "Kullanıcı A için \"tamam\" yazısını gördü"},
+    "B": {
+      "label": "B yüklemesi",
+      "values": {"Uploading": "yükleniyor", "Ready": "tamam", "Cancelled": "iptal edildi", "Expired": "yarım kaldı diye silindi", "None": "başlamadı"}
+    },
+    "file B": {"label": "B dosyası diskte"},
+    "request B": {"label": "B dosyasını getiren istek", "values": {"Idle": "yok", "Writing": "dosyayı bekliyor", "Written": "dosyayı aldı"}},
+    "B is old": {"label": "B bir saatten eski"},
+    "B started": {"label": "B kaç kez başladı"},
+    "B was finished": {"label": "Kullanıcı B için \"tamam\" yazısını gördü"},
+    "C": {
+      "label": "C yüklemesi",
+      "values": {"Uploading": "yükleniyor", "Ready": "tamam", "Cancelled": "iptal edildi", "Expired": "yarım kaldı diye silindi", "None": "başlamadı"}
+    },
+    "file C": {"label": "C dosyası diskte"},
+    "request C": {"label": "C dosyasını getiren istek", "values": {"Idle": "yok", "Writing": "dosyayı bekliyor", "Written": "dosyayı aldı"}},
+    "C is old": {"label": "C bir saatten eski"},
+    "C started": {"label": "C kaç kez başladı"},
+    "C was finished": {"label": "Kullanıcı C için \"tamam\" yazısını gördü"},
+    "quota used": {"label": "Dolu görünen kota"},
+    "job is removing": {
+      "label": "Temizlik görevinin sırasındakiler",
+      "values": {"nothing": "boş", "A": "A", "B": "B", "A, B": "A ve B", "C": "C", "A, C": "A ve C", "B, C": "B ve C", "A, B, C": "A ve B ve C"}
+    },
+    "job has removed one": {"label": "Temizlik görevi listenin ortasında"}
+  }
+}

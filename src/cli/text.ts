@@ -10,6 +10,36 @@ export function pickLang(flag: string | undefined, env: NodeJS.ProcessEnv): Lang
 }
 
 const en = {
+  // language
+  noLanguage: `No language is chosen yet. Ask the user in which language everything a person reads should be written. Do not guess. Then: ${bin} language <code>, for example ${bin} language tr`,
+  setupNeedsLanguage: `Setup needs the user's language. Ask the user which one; do not guess it from the system or from the chat. Then add it: ${bin} setup --language <code>, for example --language tr. Nothing was written.`,
+  askLanguage: 'In which language should maps and reports be written? For example en, tr, de: ',
+  notALanguage: (s: string) => `"${s}" is not a language code. Examples: en, tr, de, pt-BR.`,
+  languageIs: (name: string, code: string, own: boolean) => `Language: ${name} (${code})${own ? ', only for this project' : ''}.`,
+  languageLine: (name: string) => `the language of maps and reports: ${name}`,
+  frameInEnglish: 'The tool\'s own sentences are in English; the agent writes in the chosen language.',
+  mapsStay: 'Maps that exist already keep their old language. Translate their texts before the next check; ids stay as they are.',
+  writeIn: (name: string, code: string) => `Reminder: everything a person reads is written in ${name} (${code}): labels, rules, harm, fields, assumptions, notCovered, willTry, the words in the report. Ids stay English. No second language.`,
+  translateFrame: (name: string) => `The fixed lines of this message are English. Translate them into ${name}, add nothing.`,
+  otherLanguage: (has: string, want: string) => `the map says its language is "${has}", but the chosen language is "${want}". Write all its texts in "${want}" and set "language": "${want}" in map.json. If the user wants another language here: ${bin} language <code> --this-project`,
+  wordless: 'Names and values that a reader sees without words. Put them under "fields" in map.json:',
+
+  // example
+  exampleReady: (dir: string) => `The example is in ${dir}, its code included.`,
+  exampleExists: (id: string) => `There is a map "${id}" here already. Remove it or use another folder.`,
+  noExample: (id: string, all: string) => `There is no example "${id}". There are: ${all}`,
+  exampleNext: (id: string) => `Whole report: ${bin} report ${id}. Picture: ${bin} open ${id}.`,
+  otherExamples: (all: string) => `Other examples: ${all}`,
+  exampleOnlyEnglish: 'The examples exist in English and Turkish; this is the English one.',
+  proofAsk: 'The proof needs MySQL on this computer (a server of its own is started and removed) and downloads the npm package mysql2 into a temporary folder that is removed afterwards. Go on? [y/N] ',
+  proofNeedsYes: 'The proof downloads the npm package mysql2 into a temporary folder. Ask the user, then add --yes.',
+  noProof: 'This example has no proof in real code.', noMysql: 'The proof needs the mysqld program (MySQL 8.4). The example itself is ready.',
+  proofRuns: 'Checking the real code now. This takes about two minutes.',
+  proofHint: (name: string) => `The same bugs in the real code, with a throwaway MySQL: ${bin} example ${name} --proof`,
+
+  // report --final
+  needSentences: (list: string) => `The report is not finished: some sentences for the reader are missing.\n${list}\nWrite them in the chosen language and pass them with --words: {"findings":[{"id":"F1","summary":"what goes wrong for whom, one plain sentence","actual":"what happens","expected":"what should happen"}]}`,
+
   // propose
   mapReady: 'I have drawn the map, so you know.',
   actors: 'Actors', rules: 'Rules', willTry: 'What I will try', assumed: 'I assumed',
@@ -57,7 +87,10 @@ const en = {
   exploring: (s: number, d: number, sec: number) => `  ... ${s} states, depth ${d}, ${sec} s`,
   runAt: (id: string) => `run ${id}`,
   closed: 'The work is closed with this report. If the map changes after this, the user is asked again.',
-  nextReport: (id: string) => `Whole report: ${bin} report ${id}. Picture: ${bin} open ${id}.`,
+  runName: (id: string) => `Run: ${id}`,
+  nextBugs: (map: string, run: string, ids: string) => `Next: follow each way in the real code, compare the map with it (${bin} bind ${map} --run ${run}), then confirm ${ids} (${bin} prove <finding> --run ${run}). Nothing is confirmed or fixed yet.`,
+  nextClean: (map: string, run: string) => `Next: compare the map with the real code (${bin} bind ${map} --run ${run}). Then the report.`,
+  nextRepair: 'Next: repair what the reason names, then check and explore again.',
 
   // bind, prove
   noRunForMap: (id: string) => `There is no finished run of map "${id}" as it is now. Explore it first.`,
@@ -71,6 +104,10 @@ const en = {
   // open
   opened: (url: string, how: string) => `Open ${how}: ${url}`,
   inWindow: 'in its own window', inTab: 'in the browser', notOpened: 'by hand (no window was opened)',
+  openAtEnd: (id: string) => `Now show it, once: ${bin} open ${id}`,
+  openEarly: (why: string) => `For the agent: this run is not done (${why}). The page belongs at the end, after ${bin} report --final. Open it earlier only if the user asked to watch, or if the work ends here.`,
+  stillOpen: (ids: string) => `not confirmed: ${ids}`, notClosed: 'not closed', stillRuns: 'still running',
+  shownThere: (url: string) => `Shown in the window that is open already: ${url}`,
   serverEnds: 'The local server ends by itself after 30 minutes without use.',
 
   // setup
@@ -99,6 +136,33 @@ const en = {
 export type Text = typeof en
 
 const tr: Text = {
+  noLanguage: `Henüz bir dil seçilmedi. Kullanıcıya, insanın okuyacağı her şey hangi dilde yazılsın diye sor. Tahmin etme. Sonra: ${bin} language <kod>, örneğin ${bin} language tr`,
+  setupNeedsLanguage: `Kurulum için kullanıcının dili gerekli. Hangisini istediğini sor; sistemden ya da sohbetten tahmin etme. Sonra ekle: ${bin} setup --language <kod>, örneğin --language tr. Hiçbir şey yazılmadı.`,
+  askLanguage: 'Haritalar ve raporlar hangi dilde olsun? Örneğin tr, en, de: ',
+  notALanguage: (s) => `"${s}" bir dil kodu değil. Örnekler: tr, en, de, pt-BR.`,
+  languageIs: (name, code, own) => `Dil: ${name} (${code})${own ? ', yalnız bu projede' : ''}.`,
+  languageLine: (name) => `haritaların ve raporların dili: ${name}`,
+  frameInEnglish: 'Aracın kendi cümleleri İngilizce; ajan seçilen dilde yazar.',
+  mapsStay: 'Eski haritalar eski dilinde duruyor. Bir sonraki check\'ten önce metinlerini çevir; id\'lere dokunma.',
+  writeIn: (name, code) => `Hatırlatma: insanın okuyacağı her şey ${name} (${code}) yazılır: etiketler, kurallar, zarar, fields, varsayımlar, notCovered, willTry, rapordaki sözler. Id'ler İngilizce kalır. İkinci bir dil yok.`,
+  translateFrame: (name) => `Bu mesajın sabit satırları Türkçe. Onları ${name} diline çevir, başka bir şey ekleme.`,
+  otherLanguage: (has, want) => `haritada dil "${has}" yazıyor, seçilen dil "${want}". Bütün metinlerini "${want}" dilinde yaz ve map.json'da "language": "${want}" yap. Kullanıcı burada başka bir dil istiyorsa: ${bin} language <kod> --this-project`,
+  wordless: 'Okuyanın karşısına açıklamasız çıkan adlar ve değerler. map.json içinde "fields" altına yaz:',
+
+  exampleReady: (dir) => `Örnek, koduyla birlikte ${dir} içinde.`,
+  exampleExists: (id) => `Burada zaten "${id}" adında bir harita var. Onu kaldır ya da başka bir klasör kullan.`,
+  noExample: (id, all) => `"${id}" diye bir örnek yok. Olanlar: ${all}`,
+  exampleNext: (id) => `Raporun tamamı: ${bin} report ${id}. Görüntü: ${bin} open ${id}.`,
+  otherExamples: (all) => `Öteki örnekler: ${all}`,
+  exampleOnlyEnglish: 'Örnekler İngilizce ve Türkçe var; bu İngilizcesi.',
+  proofAsk: 'Kanıt için bu bilgisayarda MySQL gerekiyor (ayrı bir sunucu açılır, iş bitince silinir). mysql2 paketi de geçici bir klasöre indirilir ve sonunda silinir. Devam edeyim mi? [e/H] ',
+  proofNeedsYes: 'Kanıt, mysql2 paketini geçici bir klasöre indirir. Kullanıcıya sor, sonra --yes ekle.',
+  noProof: 'Bu örneğin gerçek kodda kanıtı yok.', noMysql: 'Kanıt için mysqld programı (MySQL 8.4) gerekiyor. Örneğin kendisi hazır.',
+  proofRuns: 'Şimdi gerçek koda bakıyorum. İki dakika kadar sürer.',
+  proofHint: (name) => `Aynı hataları gerçek kodda, geçici bir MySQL ile görmek için: ${bin} example ${name} --proof`,
+
+  needSentences: (list) => `Rapor bitmedi: okuyana gereken bazı cümleler eksik.\n${list}\nSeçilen dilde yaz ve --words ile ver: {"findings":[{"id":"F1","summary":"kimin için ne ters gidiyor, tek sade cümle","actual":"ne oluyor","expected":"ne olmalıydı"}]}`,
+
   mapReady: 'Haritayı çıkardım, haberin olsun.',
   actors: 'Taraflar', rules: 'Kurallar', willTry: 'Deneyeceklerim', assumed: 'Şöyle varsaydım',
   sayOk: 'Değiştirmek istediğin bir şey varsa yaz, yoksa "tamam" de, başlayayım.',
@@ -142,7 +206,10 @@ const tr: Text = {
   exploring: (s, d, sec) => `  ... ${s} durum, derinlik ${d}, ${sec} sn`,
   runAt: (id) => `deneme ${id}`,
   closed: 'İş bu raporla kapandı. Harita bundan sonra değişirse kullanıcıya yeniden sorulur.',
-  nextReport: (id) => `Raporun tamamı: ${bin} report ${id}. Görüntü: ${bin} open ${id}.`,
+  runName: (id) => `Deneme: ${id}`,
+  nextBugs: (map, run, ids) => `Sıradaki: her yolu gerçek kodda izle, haritayı kodla karşılaştır (${bin} bind ${map} --run ${run}), sonra ${ids} için kanıt ara (${bin} prove <bulgu> --run ${run}). Henüz hiçbiri kanıtlanmadı ya da onarılmadı.`,
+  nextClean: (map, run) => `Sıradaki: haritayı gerçek kodla karşılaştır (${bin} bind ${map} --run ${run}). Sonra rapor.`,
+  nextRepair: 'Sıradaki: nedende yazanı düzelt, sonra yeniden check ve explore çalıştır.',
 
   noRunForMap: (id) => `"${id}" haritasının şu anki haliyle bitmiş bir denemesi yok. Önce explore çalıştır.`,
   needConfig: (file, doc) => `${file} yok. İçine ne yazılacağı ${doc} dosyasında.`,
@@ -154,6 +221,10 @@ const tr: Text = {
 
   opened: (url, how) => `${how}: ${url}`,
   inWindow: 'Kendi penceresinde açıldı', inTab: 'Tarayıcıda açıldı', notOpened: 'Pencere açılmadı, adres',
+  openAtEnd: (id) => `Şimdi bir kez göster: ${bin} open ${id}`,
+  openEarly: (why) => `Ajana not: bu deneme bitmedi (${why}). Sayfa en sonda, ${bin} report --final'dan sonra açılır. Daha önce yalnız kullanıcı izlemek istediyse ya da iş burada bitiyorsa aç.`,
+  stillOpen: (ids) => `kanıtlanmadı: ${ids}`, notClosed: 'kapatılmadı', stillRuns: 'hâlâ sürüyor',
+  shownThere: (url) => `Zaten açık olan pencerede gösteriliyor: ${url}`,
   serverEnds: 'Yerel sunucu 30 dakika kullanılmazsa kendiliğinden kapanır.',
 
   engineToInstall: (v, dir) => `motor Blood ${v}, yaklaşık 140 MB, ${dir} içine`,

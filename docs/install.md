@@ -27,12 +27,16 @@ pathstorm selftest
 
 `npm pack` builds the tool and its local page into one package file, and that file is installed. Do not install with `npm install -g git+https://...`. You need the folder again only for updates.
 
-`setup` does two things:
+`setup` asks once for your language, for example `en` or `tr` (or give it: `pathstorm setup --language tr`). From then on the agent writes everything you read in that language. The tool's own sentences exist in English and Turkish; for another language they stay English. `pathstorm language` shows the choice, `pathstorm language de` changes it, and `--this-project` changes it for one project only.
+
+Then `setup` does two things:
 
 1. It installs the engine into the tool's own cache folder, after comparing it with a fixed checksum. Nothing else on your system uses it.
 2. It connects the tool to the coding agents it finds. In a terminal it shows the changes and asks. Without a terminal, for example when an agent runs it, it writes only with `--yes`. `--dry-run` never writes, and `--no-engine` leaves the engine out. It keeps copies of the files it changes, and `setup --undo` takes everything back.
 
 `doctor` looks for missing parts and prints the command that repairs them. `selftest` runs maps with known answers. If it fails, do not trust any result.
+
+To see the tool at work without an own project: make an empty folder and run `pathstorm example` in it. It puts an example there, code included, and explores it. `pathstorm example --proof` also shows its bugs in the real code; that needs MySQL and downloads the package `mysql2` into a temporary folder, after asking you.
 
 Then **start a new session** in your coding agent. A running session usually does not see new tools.
 
@@ -73,11 +77,13 @@ pathstorm setup --yes
 pathstorm selftest
 ```
 
+An installation from before the language was asked needs it once: `pathstorm setup --language <code> --yes`.
+
 The engine has its own update. `pathstorm update` looks for a newer version that passed this project's checks, installs it beside the old one, tests it, and switches only if the test passes. `pathstorm update --check` only looks. Nothing updates by itself.
 
 ## Remove
 
-1. `pathstorm setup --undo` takes back the changes to your agents' settings, the skill and the reminder. Do this first, while the command still exists. What you connected by hand, you also remove by hand.
+1. `pathstorm setup --undo` takes back the changes to your agents' settings, the skill, the reminder and the chosen language. Do this first, while the command still exists. What you connected by hand, you also remove by hand.
 2. `npm uninstall -g pathstorm`
 3. Delete the cache folder, by default `~/.cache/pathstorm`.
 4. Delete `.pathstorm/` in your projects if you do not want to keep the rules.

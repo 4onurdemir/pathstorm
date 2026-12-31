@@ -13,6 +13,8 @@ Three things never change:
 2. **Never say "the code is correct".** Say what was explored, with which sizes and assumptions, and what was not checked.
 3. **No exploring before the user says ok to the map.**
 
+**One language.** `pathstorm language` names the language the user chose. Everything a person reads is written in it and in no other: labels, rules, harm, field words, assumptions, `willTry`, `notCovered`, the words in the report, your messages about the work. Ids stay English. If none is chosen yet, ask the user, then run `pathstorm language <code>`; never guess.
+
 ## 1. First decide: does this task need it?
 
 Users ask for results, not methods. They will rarely mention model checking, so choosing it, or choosing not to, is your job. The aim is the most reliable result for a sensible amount of work. Forgetting it on a risky task and using it on a simple one are both mistakes.
@@ -77,7 +79,8 @@ If your task looks like none of these, use the four questions. They work in any 
 | Explore every order | `pathstorm explore <map>` | [results.md](results.md) |
 | Compare with the real code | `pathstorm bind <map> --run <run>` | [real-code.md](real-code.md) |
 | Confirm, fix, check again | `pathstorm prove <finding> --run <run>`, for example `prove F1 --run ...` | [prove-and-fix.md](prove-and-fix.md) |
-| Report | `pathstorm report <run>`, `pathstorm open <run>`; at the very end `pathstorm report <run> --final` | [results.md](results.md) |
+| Report | `pathstorm report <run>`; at the very end `pathstorm report <run> --final` | [results.md](results.md) |
+| Show it, **once, last of all** | `pathstorm open <run>` | section 6, step 9 |
 
 `explore` prints the run id at its end. Always pass it on; the tool refuses to guess between several runs.
 
@@ -119,11 +122,13 @@ If the code does not exist yet, read what it will touch and map the design you i
 - Start small, as [sizes.md](sizes.md) says.
 - Unsure about anything in the map language (Blood)? **Look it up, never guess.** [writing-the-map.md](writing-the-map.md#look-it-up-never-guess) says where, in which order.
 
-Run `check` until it is clean. It compiles the map and plays each rule's two examples. It does not look for bugs, so say nothing about bugs yet.
+Give every name and value that `show` prints a word in `fields`, or the reader sees `A = Expired`. `check` lists the ones that are missing.
+
+Run `check` until it is clean. It compiles the map and plays each rule's two examples, and refuses a map in another language than the chosen one. It does not look for bugs, so say nothing about bugs yet.
 
 ## 5. One message, then wait
 
-`propose` prints **one** short message. Send it as it is. If the user speaks a language it does not print, translate it and add nothing. The form is always this:
+`propose` prints **one** short message. Send it as it is. For a language the tool has no sentences in, `propose` tells you to translate its fixed lines; do that and add nothing. The form is always this:
 
 ```
 I have drawn the map, so you know.
@@ -176,7 +181,15 @@ Do the rest without asking. Write one line to the user at each stage, for exampl
 5. **Fix.** Try the fix on the map first, against every rule. Then write the code, change the map to match the code you really wrote, and explore again. See [prove-and-fix.md](prove-and-fix.md).
 6. **Check again.** The proof turns green, the old bad paths are gone, the project's own tests pass.
 7. **Second pair of eyes.** If you can start a separate agent, let it read the change without your conclusion. If not, report "not reviewed separately".
-8. **Report.** See [results.md](results.md). When everything is done, close the work with `report <run> --final`. Not earlier: a map changed after that needs a new ok.
+8. **Report.** See [results.md](results.md). Write for each finding a `summary` (one plain sentence: what goes wrong for whom), `actual` and `expected`, and pass them with `--words`. When everything is done, close the work with `report <run> --final`; it names the sentences that are still missing. Not earlier: a map changed after that needs a new ok.
+9. **Show it.** Run `open <run>` once, now. See below.
+
+When to open the page:
+
+- **Once, at the end**: after confirming, fixing, exploring again and `report --final`. Not after `explore`, while nothing is confirmed or fixed.
+- Earlier only if the user asks to watch. That window stays open and turns into the report; do not open a second one.
+- If the work ends early (the run is partial, a decision of the user is missing, the user stops you), open it then, together with the report.
+- No map, no page. Without a screen, or if the user wants no window, give the command and open nothing.
 
 Limits of the ok:
 
@@ -211,7 +224,7 @@ Limits of the ok:
 
 ## 9. Words
 
-Speak the user's language and use these words, not the technical ones: **map** (model), **actor**, **step** (action), **rule** (property, invariant), **explore paths** (search the state space), **possible bug** (counterexample), **confirmed bug** (shown by a test in the real code), **safeguard** (lock, condition, check).
+Use these words, not the technical ones, in the chosen language: **map** (model), **actor**, **step** (action), **rule** (property, invariant), **explore paths** (search the state space), **possible bug** (counterexample), **confirmed bug** (shown by a test in the real code), **safeguard** (lock, condition, check).
 
 Turkish: harita, taraf, adım, kural, yolları denemek, olası hata, kanıtlanmış hata, önlem.
 

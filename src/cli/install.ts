@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { cacheRoot } from '../engine/cache.ts'
 import { kitRoot, lockFile } from '../engine/version.ts'
 import { startServer } from '../server/server.ts'
-import { openWindow } from '../server/window.ts'
+import { rememberServer, runningServer } from '../server/running.ts'
+import { hasDisplay, openWindow } from '../server/window.ts'
+import { loadRun } from '../report/run.ts'
+import { isClosed } from './approval.ts'
 import { AGENTS, isPresent, type AgentId } from '../setup/agents.ts'
 import { diagnose, lookAround, packageVersion } from '../setup/doctor.ts'
 import { look, manifestUrl, switchTo, tryWith } from '../setup/update.ts'
@@ -15,6 +18,7 @@ import { launcher, planSetup, planUndo, reminderFiles, REMINDER, stateDir, type 
 import { product } from '../product.ts'
 import type { Args, Ctx, Outcome } from './commands.ts'
 import { EXIT, Project, Stop } from './project.ts'
+import { chosenLanguage, forgetLanguage, frameLang, languageCode, languageName, projectSettings, userLanguage, userSettings, writeLanguage } from './language.ts'
 import { pickLang, texts } from './text.ts'
 import { packageRoot } from './tools.ts'
 
@@ -26,7 +30,8 @@ const SIGN: Record<Change['action'], string> = { add: '+', update: '~', same: '=
 const showChange = (c: Change) => [`${SIGN[c.action]} ${c.what}: ${c.file}`, ...(c.detail ? c.detail.split('\n').map((l) => `    ${l}`) : [])].join('\n')
 
 export async function setup(ctx: Ctx, args: Args): Promise<Outcome> {
-  const t = texts[pickLang(args.lang as string | undefined, ctx.env)], out: string[] = []
+  let t = texts[frameLang(args.lang, ctx)]
+  const out: string[] = []
   const agree = async () => {
     if (args.yes) return true
     // Nobody at the terminal: showing is all that may happen without --yes.
@@ -37,15 +42,24 @@ export async function setup(ctx: Ctx, args: Args): Promise<Outcome> {
   const finish = (changes: Change[], written: boolean): Outcome => ({ code: changes.some((c) => c.action === 'failed') ? EXIT.found : EXIT.ok, text: out.join('\n'), data: { written, changes } })
 
   if (args.undo) {
-    const plan = planUndo(ctx.home)
+    const plan = planUndo(ctx.home), choice: Change[] = existsSync(userSettings(ctx.home)) ? [{ what: 'language', file: userSettings(ctx.home), action: 'remove' }] : []
+    plan.changes.push(...choice)
     if (plan.changes.length === 0) { out.push(t.nothingToUndo); return finish([], false) }
     out.push(t.willChange, ...plan.changes.map(showChange))
     if (args['dry-run']) { out.push(t.dryRun); return finish(plan.changes, false) }
     if (!await agree()) { out.push(t.addYes); return finish(plan.changes, false) }
-    const done = plan.apply()
+    const done = [...plan.apply(), ...choice]
+    forgetLanguage(ctx.home)
     out.push(t.undone, ...done.map(showChange))
     return finish(done, true)
   }
+
+  // Asked once and never guessed: what an agent writes for people depends on it.
+  const before = existsSync(userSettings(ctx.home)) && args.language !== undefined ? safely(() => userLanguage(ctx.home)) : userLanguage(ctx.home)
+  const language = args.language !== undefined ? codeFrom(String(args.language), t.notALanguage) : before ?? await askLanguage(ctx, t)
+  // From here on in that language, also when it was chosen a moment ago.
+  if (args.lang === undefined && !ctx.env.PATHSTORM_LANG) t = texts[pickLang(language, {})]
+  const choice: Change = { what: t.languageLine(languageName(language)), file: userSettings(ctx.home), action: before === language ? 'same' : before ? 'update' : 'add' }
 
   const wanted = typeof args.agent === 'string' ? args.agent.split(',').map((a) => a.trim()).filter(Boolean) : null
   const unknown = wanted?.filter((w) => !AGENTS.some((a) => a.id === w)) ?? []
@@ -58,6 +72,7 @@ export async function setup(ctx: Ctx, args: Args): Promise<Outcome> {
     ...(args['write-reminder'] ? { reminderIn: files } : {}),
   })
   const engine = args['no-engine'] ? null : await ctx.tools.engine(), needsEngine = engine !== null && await engine.findEngine() === null
+  plan.changes.unshift(choice)
   const news = plan.changes.some((c) => c.action === 'add' || c.action === 'update')
   out.push(news || needsEngine ? t.willChange : t.nothingToChange, ...plan.changes.map(showChange))
   if (needsEngine) out.push(`+ ${t.engineToInstall(product.engineVersion, cacheRoot())}`)
@@ -66,15 +81,43 @@ export async function setup(ctx: Ctx, args: Args): Promise<Outcome> {
   if (args['dry-run']) { out.push('', t.dryRun); return finish(plan.changes, false) }
   if (!news && !needsEngine) return finish(plan.changes, false)
   if (!await agree()) { out.push('', t.addYes); return finish(plan.changes, false) }
-  const done = plan.apply()
+  if (choice.action !== 'same') writeLanguage(userSettings(ctx.home), language)
+  const done = [choice, ...plan.apply()]
   out.push('', t.changed, ...done.filter((c) => c.action !== 'same').map(({ detail, ...c }) => showChange(c.action === 'failed' ? { ...c, detail } : c)))
   if (needsEngine) { await engine!.ensureEngine({ log: ctx.log }); out.push(`+ Blood ${product.engineVersion}`) }
   out.push('', t.backups(join(stateDir(ctx.home), 'backups')), t.restart)
   return finish(done, true)
 }
 
+const safely = <T>(work: () => T): T | null => { try { return work() } catch { return null } }
+function codeFrom(input: string, say: (s: string) => string): string {
+  const code = languageCode(input)
+  if (!code) throw new Stop(say(input))
+  return code
+}
+async function askLanguage(ctx: Ctx, t: (typeof texts)['en']): Promise<string> {
+  if (!ctx.ask) throw new Stop(t.setupNeedsLanguage)
+  for (let i = 0; i < 3; i++) {
+    const answer = await ctx.ask(t.askLanguage), code = answer.trim() ? languageCode(answer) : null
+    if (code) return code
+    ctx.log(t.notALanguage(answer.trim()))
+  }
+  throw new Stop(t.setupNeedsLanguage)
+}
+
+/** Shows the language, or changes it for the user or with --this-project for this project alone. */
+export async function language(ctx: Ctx, args: Args): Promise<Outcome> {
+  const project = Project.find(ctx.cwd, ctx.home)
+  if (args.code !== undefined) writeLanguage(args['this-project'] ? projectSettings(project) : userSettings(ctx.home), codeFrom(String(args.code), texts[frameLang(args.lang, ctx)].notALanguage))
+  const t = texts[frameLang(args.lang, ctx)], chosen = chosenLanguage(ctx.home, project)
+  if (!chosen) throw new Stop(t.noLanguage, EXIT.missing)
+  const { code } = chosen, name = languageName(code)
+  const lines = [t.languageIs(name, code, chosen.from === 'project'), ...(/^(en|tr)\b/.test(code) ? [] : [t.frameInEnglish]), ...(args.code !== undefined && project.maps().length ? [t.mapsStay] : [])]
+  return { code: EXIT.ok, text: lines.join('\n'), data: { language: code, name, from: chosen.from } }
+}
+
 export async function doctor(ctx: Ctx, args: Args): Promise<Outcome> {
-  const lang = pickLang(args.lang as string | undefined, ctx.env), t = texts[lang]
+  const lang = frameLang(args.lang, ctx), t = texts[lang]
   const engine = await ctx.tools.engine()
   if (args.install) await engine.ensureEngine({ log: ctx.log })
   const { findMysqld } = await import('../bind/tempMysql.ts')
@@ -89,7 +132,7 @@ export async function doctor(ctx: Ctx, args: Args): Promise<Outcome> {
 }
 
 export async function selftest(ctx: Ctx, args: Args): Promise<Outcome> {
-  const t = texts[pickLang(args.lang as string | undefined, ctx.env)], r = await (await ctx.tools.engine()).selftest()
+  const t = texts[frameLang(args.lang, ctx)], r = await (await ctx.tools.engine()).selftest()
   return { code: r.ok ? EXIT.ok : EXIT.broken, text: [...r.checks.map((c) => `${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.got}`), r.ok ? t.selftestGood : t.selftestBad].join('\n'), data: { ...r } }
 }
 
@@ -100,7 +143,7 @@ async function lookForEngine(ctx: Ctx) {
 }
 
 export async function update(ctx: Ctx, args: Args): Promise<Outcome> {
-  const t = texts[pickLang(args.lang as string | undefined, ctx.env)], news = await lookForEngine(ctx)
+  const t = texts[frameLang(args.lang, ctx)], news = await lookForEngine(ctx)
   const { manifest: _, ...data } = { manifest: '', ...news }
   if (news.state === 'current') return { code: EXIT.ok, text: t.engineCurrent(news.have), data }
   if (news.state === 'tool-too-old') return { code: EXIT.missing, text: t.toolTooOld(news.offered, news.needsTool), data }
@@ -141,18 +184,41 @@ export async function blood(ctx: Ctx, args: Args): Promise<Outcome> {
 
 const IDLE_MS = 30 * 60_000
 
+/** Why this is not yet the moment for the page, or null when the work is done. Told to the agent, never a refusal. */
+async function whyEarly(ctx: Ctx, project: Project, runId: string, lang: 'en' | 'tr'): Promise<string | null> {
+  const t = texts[lang], run = await loadRun(project, await ctx.tools.engine(), runId, lang)
+  if (run.state === 'running') return t.stillRuns
+  if (run.context?.example) return null
+  const open = run.result.findings.filter((f) => f.status === 'possible' || f.status === 'unknown').map((f) => f.id)
+  if (open.length) return t.stillOpen(open.join(', '))
+  return run.mapId && isClosed(project, run.mapId, runId) ? null : t.notClosed
+}
+
 /** The page is served by a process of its own, so the command returns at once. `--foreground` stays. */
 export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
-  const lang = pickLang(args.lang as string | undefined, ctx.env), t = texts[lang], project = Project.find(ctx.cwd, ctx.home)
+  const lang = frameLang(args.lang, ctx), t = texts[lang], project = Project.find(ctx.cwd, ctx.home)
   const runId = args.run === undefined ? undefined : project.existingRun(String(args.run), 'read', t.whichRun)
+  // What the page speaks: the word given here, else the chosen language.
+  const language = (args.lang as string | undefined) ?? safely(() => chosenLanguage(ctx.home, project))?.code ?? lang
   if (args.foreground) {
-    const server = await startServer({ project, engine: await ctx.tools.engine(), lang, idleMs: IDLE_MS }), url = server.url(runId)
+    const server = await startServer({ project, engine: await ctx.tools.engine(), lang, language, idleMs: IDLE_MS }), url = server.url(runId), forget = rememberServer(project.root, server)
     ctx.signal?.addEventListener('abort', () => { void server.close() })
     ctx.announce(args.json ? JSON.stringify({ url }) : t.opened(url, t.notOpened))
     await server.closed
+    forget()
     return { code: EXIT.ok, text: '', data: { url } }
   }
-  const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', lang], { cwd: project.root, env: ctx.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const early = runId ? await whyEarly(ctx, project, runId, lang) : null
+  if (early) ctx.log(t.openEarly(early))
+  const quiet = args['no-window'] || ctx.env.PATHSTORM_NO_WINDOW || !hasDisplay(ctx.env)
+  const running = await runningServer(project.root, runId, language)
+  // The live view turns into the report by itself; a second window would only be in the way.
+  if (running && running.windows > 0) return { code: EXIT.ok, text: t.shownThere(running.url), data: { url: running.url, opened: 'already', early } }
+  if (running) {
+    const how = quiet ? 'none' : await openWindow(running.url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
+    return { code: EXIT.ok, text: [t.opened(running.url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url: running.url, opened: how, early } }
+  }
+  const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', language], { cwd: project.root, env: ctx.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const url = await new Promise<string>((done, fail) => {
     let text = '', errors = ''
     child.stdout.on('data', (d) => { text += d; const end = text.indexOf('\n'); if (end > 0) try { done((JSON.parse(text.slice(0, end)) as { url: string }).url) } catch { fail(new Stop(text.trim())) } })
@@ -161,6 +227,6 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
     child.once('exit', () => fail(new Stop(errors.trim() || 'the local server did not start', EXIT.missing)))
   })
   child.removeAllListeners(); child.stdout.destroy(); child.stderr.destroy(); child.unref()
-  const how = args['no-window'] || ctx.env.PATHSTORM_NO_WINDOW ? 'none' : await openWindow(url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
-  return { code: EXIT.ok, text: [t.opened(url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url, opened: how, pid: child.pid } }
+  const how = quiet ? 'none' : await openWindow(url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
+  return { code: EXIT.ok, text: [t.opened(url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url, opened: how, pid: child.pid, early } }
 }

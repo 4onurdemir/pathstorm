@@ -35,13 +35,18 @@ Read two or three whole paths yourself before you trust a verdict. If a path mak
 
 ## The report
 
-Use `report` for the facts and the coverage; do not describe the coverage from memory. You add your own words with `report <run> --words <file>`: for each finding its id, the harm, what was expected, what happened, the status and where it came from, and `pendingDecisions`. A contradiction you found while reading goes in here too, with the origin `reading`. Only `prove` can set "confirmed", and "accepted" needs the user's own words in `userReply`.
+Use `report` for the facts and the coverage; do not describe the coverage from memory. You add your own words with `report <run> --words <file>`: for each finding its id, `summary`, `actual`, `expected`, the status and where it came from, and `pendingDecisions`. The harm comes from the rule in map.json; give your own only if this case differs. A contradiction you found while reading goes in here too, with the origin `reading`. Only `prove` can set "confirmed", and "accepted" needs the user's own words in `userReply`.
 
 ```json
-{ "findings": [{ "id": "F1", "harm": "...", "expected": "...", "actual": "...", "status": "possible", "origin": "map" }], "pendingDecisions": [] }
+{ "findings": [{ "id": "F1", "summary": "A user can lose a file they were just told is saved.", "actual": "The cleanup job read its list before the upload finished and deletes the file anyway.", "expected": "A finished upload is left alone.", "status": "possible", "origin": "map" }], "pendingDecisions": [] }
 ```
 
-`report <run> --html <file>` writes a page the user can keep. `report <run> --final` closes the work; run it last, on the newest run of the map.
+- `summary`: one sentence, what goes wrong **for whom**. No step names, no ids, no values.
+- `actual` and `expected`: plain words, in the chosen language. Until you write them, the report shows a raw line of the tool ("After 6 steps ... A = Expired") and marks it as not meant for people.
+
+`report <run> --html <file>` writes a page the user can keep. `report <run> --final` closes the work; run it last, on the newest run of the map. It stops while a finding lacks one of its three sentences.
+
+Then, and only then, show the page with `open <run>`, once. If the work ends early, show it at that point instead. If the user is watching already, the open window turns into the report by itself.
 
 In the chat, write short and in this order:
 

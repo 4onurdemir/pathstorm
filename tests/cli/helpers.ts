@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after } from 'node:test'
 import type { Ctx } from '../../src/cli/commands.ts'
+import { userSettings, writeLanguage } from '../../src/cli/language.ts'
 import { run } from '../../src/cli/main.ts'
 import type { EnginePart, ExploreCall, Tools } from '../../src/cli/tools.ts'
 import { realTools } from '../../src/cli/tools.ts'
@@ -76,6 +77,8 @@ export function project(script: Script = {}, real = false): Bench {
   const edit = (change: (doc: MapDoc) => void) => { const f = join(map, 'map.json'), doc = JSON.parse(readFileSync(f, 'utf8')) as MapDoc; change(doc); writeFileSync(f, JSON.stringify(doc, null, 2)) }
   const blood = (find: string, put: string) => { const f = join(map, 'map.blood'), s = readFileSync(f, 'utf8'); if (!s.includes(find)) throw new Error(`not in map.blood: ${find}`); writeFileSync(f, s.replace(find, () => put)) }
   edit((d) => { d.id = 'coupon' })
+  // The user chose English once; tests about the choice itself remove it.
+  writeLanguage(userSettings(home), 'en')
   writeFileSync(join(map, 'map.blood'), `${readFileSync(join(map, 'map.blood'), 'utf8')}\n// ours\n`)
   const tools: Tools = real ? realTools : { engine: async () => engine, bind: realTools.bind }
   const ctx: Ctx = { cwd: dir, env: { LANG: 'en_US.UTF-8', PATH: '' }, home, tools, log: (l) => { log.push(l) }, announce: (l) => { log.push(l) }, stdin: async () => '' }
