@@ -150,7 +150,7 @@ pub fn PlanFile.play_case(p: PlanFile, c: Case) -> Played {
 }
 
 /// The product has no work left: each of its steps can happen, and none of them changes a fact.
-priv fn PlanFile.at_end(p: PlanFile, at: Situation) -> bool {
+pub fn PlanFile.at_end(p: PlanFile, at: Situation) -> bool {
     p.steps.all({ s => s.by == .Others || p.cases.any({ c => c.step == s.name }) || p.play(at, Move { step: s.name.clone(), stop: .None }, false) is .Goes(t) && t.to.facts == at.facts })
 }
 /// The situation at the end of this way, if every turn of it gives the same again.

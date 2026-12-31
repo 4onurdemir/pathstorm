@@ -22,9 +22,11 @@ pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
     let found = Routes { routes: [], moves: 0, cut: walk.stopped }
     let made: u64 = 0
     // A single case is tried alone at the start. Two of one step give the same answer, or they disagree.
+    let alone: Vec<u64> = []
     for i in 0..p.cases.len() {
-        if p.cases.find_index({ c => c.step == p.cases[i].step }) != .Some(i) { continue }
+        if alone.contains(p.cases[i].step) { continue }
         let .Some(turn) = w.case_turn(n, p, i) else { continue }
+        alone.push(p.cases[i].step)
         found.moves += 1
         if made >= limits.moves { found.cut = true; continue }
         made += 1
