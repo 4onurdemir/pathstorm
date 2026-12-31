@@ -74,3 +74,32 @@ test "a wrong answer that is only laid over the right tables is the same as a pl
     }
     assert tried > 50
 }
+test "a finding that isn't what it says is never shown" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        let .Breaks { promise, way } = r.findings[0] else { assert false; return }
+        assert p.proves(r.findings[0])
+        // A shorter way, another answer on the way, another promise.
+        assert !p.proves(.Breaks { promise: promise.clone(), way: way.slice(0, way.len() - 1) })
+        let other = way.clone()
+        other[0].answer.name = "Asks"
+        assert !p.proves(.Breaks { promise: promise.clone(), way: other })
+        let never = promise.clone()
+        never.never[0].any = [.Is(.Text("None"))]
+        assert !p.proves(.Breaks { promise: never, way: way.clone() })
+        // Somebody does say what happens at the start, and nothing disagrees there.
+        let at = p.start()
+        let move_ = Move { step: "RequestComes", stop: .None }
+        assert !p.proves(.Hole { move_: move_.clone(), way: [], at: at.clone(), places: 1 })
+        assert !p.proves(.Disagree { move_, way: [], at, first: p.flows[0].entries[0].source.clone(), second: p.flows[0].entries[1].source.clone(), about: Sentence { en: "", tr: "" } })
+        assert !p.proves(.NeverEnds { way: [], circle: [] })
+        assert !p.proves(.NeverEnds { way: [], circle: way.slice(0, 1) })
+        // And a result that gets such a finding says so.
+        let t = Tried.of(p, 1000)
+        t.findings = [.Breaks { promise: promise.clone(), way: [] }]
+        let judged = t.judged([], "")
+        assert judged.word == .Unsure
+        assert judged.doubts.any({ d => d.en == "BREAKS P1 gave another result when it was played a second time" })
+    }
+}

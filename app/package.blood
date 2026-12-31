@@ -4,8 +4,7 @@ Package {
     version: "0.5.0"
     toolchain: "0.0.28"
     entry: "pathstorm.main"
-    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler]
     // Only `kill`: std signals one process, and a death has to take the whole group.
     ffi: Ffi { symbols: ["kill"] }
-    deps: [Dep { name: "verify", source: .Blood }]
 }

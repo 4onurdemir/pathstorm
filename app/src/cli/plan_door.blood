@@ -1,0 +1,63 @@
+/// Connects `plan` to the command surface.
+namespace pathstorm.plan
+
+/// Every numbered sentence that the data points at, in the words of the plan.
+pub fn PlanFile.said(p: PlanFile, words: str) -> Vec<pathstorm.page.Said> {
+    let out: Vec<pathstorm.page.Said> = []
+    for (_, s) in sources_in(p) {
+        let one = pathstorm.page.Said { number: s.number.clone(), line: s.line, text: sentence_of(s, words) }
+        if !out.contains(one) { out.push(one) }
+    }
+    out
+}
+/// Does a result with this stamp still belong to the plan and its words?
+pub fn PlanFile.is_stamped(p: PlanFile, words: str, stamp: str) -> bool { stamp_of(p, words) == stamp }
+
+namespace pathstorm.cli
+
+/// How far `--long` looks. Beyond that a plan is too big for one file.
+const FAR: pathstorm.plan.Limits = pathstorm.plan.Limits { situations: 5000000, moves: 2000000 }
+
+fn plan_try(file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    try {
+        let plan = pathstorm.plan.read_plan(file)?
+        let folder = folder_of(file)
+        let words = words_of(plan, folder)
+        let result = pathstorm.plan.explore_plan(plan, folder, if long { FAR } else { pathstorm.plan.Limits {} })?
+        let code = match result.word { .Holds => OK, .Unsure => UNSURE, _ => FOUND }
+        let text = pathstorm.plan.plan_text(result, plan, words, lang)
+        Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(words), result }) }
+    } catch { pathstorm.plan.BadPlan { mistakes } => bad_plan(file, mistakes, lang) }
+}
+
+fn words_of(plan: pathstorm.plan.PlanFile, folder: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(std.path.join(folder, plan.doc)) ?? "" }
+
+fn bad_plan(file: str, mistakes: Vec<str>, lang: pathstorm.plan.Lang) -> Outcome {
+    let lines = [lang.say("$file cannot be used. Nothing was tried.", "$file kullanılamıyor. Hiçbir şey denenmedi.")]
+    let all = [m.clone() for m in lines]
+    for m in mistakes { all.push("- $m") }
+    let json = Writing.new()
+    json.text("error", lines[0])
+    json.texts("mistakes", mistakes)
+    Outcome { code: USAGE, text: std.text.join(all, "\n"), json: json.done() }
+}
+
+/// Is the last kept result of this file still about the plan of today?
+fn plan_status(file: str, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    let plan = try { pathstorm.plan.read_plan(file)? } catch { pathstorm.plan.BadPlan { mistakes } => { return bad_plan(file, mistakes, lang) } }
+    let .Some(last) = last_result(project, "plan", file) else {
+        return Outcome { code: UNSURE, text: lang.say("$file was never tried here. Run: pathstorm plan $file", "$file burada hiç denenmedi. Çalıştır: pathstorm plan $file"), json: "{\"fresh\":false}" }
+    }
+    let words = words_of(plan, folder_of(file))
+    let fresh = plan.is_stamped(words, text_in(last.result, "stamp"))
+    let json = Writing.new()
+    json.raw("fresh", if fresh { "true" } else { "false" })
+    json.text("result", last.id)
+    json.text("word", text_in(last.result, "word"))
+    if fresh {
+        // The code of the old result: fresh and broken is still broken.
+        let code = if last.code == 0 { OK } else if last.code == 1 { FOUND } else { UNSURE }
+        return Outcome { code, text: lang.say("The last result (${last.id}, exit code ${last.code}) is about this plan as it stands now.", "Son sonuç (${last.id}, çıkış kodu ${last.code}) planın bugünkü haline ait."), json: json.done() }
+    }
+    Outcome { code: UNSURE, text: lang.say("The plan has changed since ${last.id}, so that result counts no more. Run: pathstorm plan $file", "Plan ${last.id} sonucundan sonra değişti, o sonuç artık geçersiz. Çalıştır: pathstorm plan $file"), json: json.done() }
+}

@@ -1,0 +1,49 @@
+/// `pathstorm pick [answers.json|-]`
+namespace pathstorm.pick
+
+const LONGEST: u64 = 1000000
+
+pub fn pick(file: Option<str>, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang) -> pathstorm.cli.Outcome needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(name) = file else {
+        let items = [question_json(q) for q in questions(lang)]
+        let json = pathstorm.cli.Writing.new()
+        json.raw("questions", pathstorm.cli.array(items))
+        return pathstorm.cli.Outcome { code: pathstorm.cli.OK, text: questions_text(lang), json: json.done() }
+    }
+    let text = try {
+        if name == "-" { std.sys.Stdio.read_all_bytes(LONGEST)?.to_str()? } else { std.sys.Fs.read_text(name)? }
+    } catch {
+        std.sys.IoError { kind, .. } => { return pathstorm.cli.Outcome { code: pathstorm.cli.USAGE, text: "$name: ${kind.message()}" } },
+        std.Malformed { .. } => { return pathstorm.cli.Outcome { code: pathstorm.cli.USAGE, text: lang.say("$name is not a text file", "$name bir metin dosyası değil") } },
+    }
+    judge(text, project, lang)
+}
+
+fn question_json(q: (str, str)) -> str {
+    let out = pathstorm.cli.Writing.new()
+    out.text("id", q.0)
+    out.text("text", q.1)
+    out.done()
+}
+
+/// The answers, judged.
+pub fn judge(answers: str, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang) -> pathstorm.cli.Outcome needs { std.sys.Fs } {
+    let given = read_answers(answers, project, lang)
+    // Nothing is decided on answers that cannot be used.
+    let d = if given.problems.is_empty() { decide(given.answers) } else { Decision { tool: .More, because: [] } }
+    let why = [b.text(lang) for b in d.because]
+    let problems = [p.text(lang) for p in given.problems]
+    let lines: Vec<str> = [d.tool.word(lang)]
+    if !why.is_empty() { lines.push("${lang.say("Why", "Neden")}: ${std.text.join(why, "; ")}.") }
+    for p in problems { lines.push("- $p") }
+    lines.push(d.tool.next(given.plan, lang))
+    if !given.paths.is_empty() { lines.push("${lang.say("Writes the same data or acts outside", "Aynı veriye yazan ya da dışarıda iş yapan")}: ${std.text.join(given.paths, "; ")}") }
+    lines.push(lang.say("The tool checked that the lines exist. It cannot check that the answers are right.", "Araç satırların var olduğuna baktı. Cevapların doğru olduğunu denetleyemez."))
+    let json = pathstorm.cli.Writing.new()
+    json.text("tool", d.tool.name())
+    json.texts("because", why)
+    json.texts("problems", problems)
+    json.text("next", d.tool.next(given.plan, lang))
+    json.texts("paths", given.paths)
+    pathstorm.cli.Outcome { code: if d.tool == .More { pathstorm.cli.UNSURE } else { pathstorm.cli.OK }, text: std.text.join(lines, "\n"), json: json.done() }
+}

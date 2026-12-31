@@ -1,0 +1,72 @@
+/// What a result page shows, already in words. Each kind of result is turned into one of these, and one writer makes the HTML.
+namespace pathstorm.page
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Good, Bad, Open }
+
+/// One numbered step, and below it what it changed.
+@derive(Eq, Show)
+pub struct Step { pub text: str, pub notes: Vec<str> = [], pub bad: bool = false }
+/// One line of two columns.
+@derive(Eq, Show)
+pub struct Row { pub what: str, pub left: str, pub right: str, pub bad: bool = false }
+
+@derive(Eq, Show)
+pub enum Block {
+    Steps { title: str, lead: str, steps: Vec<Step> },
+    Sides { title: str, lead: str, left: str, right: str, rows: Vec<Row> },
+    List { title: str, items: Vec<str> },
+    /// Lines a program wrote, as they are.
+    Lines { title: str, lines: Vec<str> },
+}
+
+@derive(Eq)
+pub struct Sheet {
+    pub lang: pathstorm.plan.Lang
+    /// "plan", "follow" or "holds".
+    pub kind: str
+    pub name: str
+    pub at: str = ""
+    pub tone: Tone
+    /// The word of the result: BREAKS, SAME, ...
+    pub word: str
+    /// The same in a plain sentence.
+    pub said: str
+    pub lead: Vec<str> = []
+    pub blocks: Vec<Block> = []
+    pub untried: Vec<str> = []
+    pub assumed: Vec<str> = []
+    /// What this result does not say.
+    pub limits: str
+}
+
+/// The page of a stored result. `.None`: it is no result of this version.
+pub fn sheet_of(s: pathstorm.cli.Stored, lang: pathstorm.plan.Lang) -> Option<Sheet> {
+    let name = pathstorm.cli.text_in(s.result, "name")
+    let title = if !name.is_empty() { name } else if !s.file.is_empty() { s.file.clone() } else { s.id.clone() }
+    let sheet = match s.kind {
+        "plan" => {
+            let shown = try { std.json.decode<PlanShown>(s.result.encode())? } catch { std.json.Bad { .. } => { return .None } }
+            plan_sheet(shown, title, lang)
+        }
+        "follow" => follow_sheet(s.result, title, lang),
+        _ => holds_sheet(s.result, title, lang),
+    }
+    sheet.at = s.at.clone()
+    .Some(sheet)
+}
+
+// ---------- For results that are read by their names only
+
+/// A sentence for people: both languages, or one text.
+fn sentence_in(v: std.json.Value, lang: pathstorm.plan.Lang) -> str {
+    let own = pathstorm.cli.text_in(v, lang.say("en", "tr"))
+    if own.is_empty() { pathstorm.cli.plain(v) } else { own }
+}
+fn sentences_in(v: std.json.Value, key: str, lang: pathstorm.plan.Lang) -> Vec<str> { [sentence_in(x, lang) for x in pathstorm.cli.list_in(v, key)] }
+
+/// Names with values: an object, or a list of { name, value }. A value can be a sentence in both languages.
+fn pairs_of(v: std.json.Value, lang: pathstorm.plan.Lang) -> Vec<(str, str)> {
+    if v.is_array() { return [(pathstorm.cli.text_in(x, "name"), sentence_in(pathstorm.cli.field_in(x, "value"), lang)) for x in pathstorm.cli.items_of(v)] }
+    [(m.0.clone(), sentence_in(m.1, lang)) for m in pathstorm.cli.members_of(v)]
+}

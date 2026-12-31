@@ -1,0 +1,127 @@
+/// JSON-RPC over standard input and output, one message per line, as agents speak it (MCP). Nothing else is ever written to standard output.
+/// A command that takes long gets a number and the agent asks again with "more", because agents differ in how long they wait for a tool.
+namespace pathstorm.mcp
+
+const VERSIONS: [str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+const ABOUT: str = "Tests a plan before there is code, compares the finished code with the plan, and checks whether a fix of a bug of order or timing held. Start with pick: it says which of these tools fits, or that none is needed. New work with states and rules: plan, write the code, follow. A bug that shows only in some order: holds. Never say that code is correct because one of these passed; say what was tried."
+
+/// `page`: bytes in one answer. `wait`: nanoseconds a command may keep the agent waiting.
+@derive(Copy)
+pub struct Patience { pub page: u64 = 6000, pub wait: u64 = 40000000000 }
+
+/// Somebody who waits for a job: the id of the request, as it was written.
+struct Waiting { request: str, job: u64, offset: u64, until: u64, began: bool }
+
+pub struct Server { priv jobs: Jobs, priv waiting: Vec<Waiting>, priv patience: Patience }
+pub fn Server.new(program: str, folder: str, patience: Patience) -> Server { Server { jobs: Jobs.new(program, folder), waiting: [], patience } }
+
+/// Somebody waits, or a command still runs.
+pub fn Server.is_busy(s: Server) -> bool { s.jobs.is_busy() }
+
+fn answered(id: str, result: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }
+fn refused(id: str, code: i64, message: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${std.json.encode(message)}}}" }
+fn told(text: str, wrong: bool) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}],\"isError\":${if wrong { "true" } else { "false" }}}"
+}
+
+/// One line from the agent. What comes back is written right away, one line each.
+pub fn Server.receive(mut s: Server, line: [u8]) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let m = std.json.Value.parse_bytes(line) catch { std.json.Bad { .. } => return [refused("null", -32700, "not valid JSON")] }
+    let id = if m.get_view("id") is .Some(x) { if x.is_str() || x.is_number() { x.encode() } else { "null" } } else { "" }
+    let method = pathstorm.cli.text_in(m, "method")
+    if method.is_empty() {
+        // An answer to a question we never asked needs no answer.
+        if m.get_view("result").is_some() || m.get_view("error").is_some() { return [] }
+        return [refused(if id.is_empty() { "null" } else { id }, -32600, "not a request")]
+    }
+    let params = pathstorm.cli.field_in(m, "params")
+    if id.is_empty() {
+        if method == "notifications/cancelled" { s.give_up(pathstorm.cli.field_in(params, "requestId").encode()) }
+        return []
+    }
+    match method {
+        "initialize" => [answered(id, hello(pathstorm.cli.text_in(params, "protocolVersion")))],
+        "ping" => [answered(id, "{}")],
+        "tools/list" => [answered(id, "{\"tools\":${tools_json()}}")],
+        "tools/call" => s.call(id, params),
+        _ => [refused(id, -32601, "unknown method $method")],
+    }
+}
+
+fn hello(wanted: str) -> str {
+    let version = VERSIONS[0].clone()
+    for v in VERSIONS { if v == wanted { version = v.clone() } }
+    let out = pathstorm.cli.Writing.new()
+    out.text("protocolVersion", version)
+    out.raw("capabilities", "{\"tools\":{}}")
+    out.raw("serverInfo", "{\"name\":\"pathstorm\",\"title\":\"Pathstorm\",\"version\":\"${pathstorm.cli.VERSION}\"}")
+    out.text("instructions", ABOUT)
+    out.done()
+}
+
+fn Server.call(mut s: Server, id: str, params: std.json.Value) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let name = pathstorm.cli.text_in(params, "name")
+    let given = pathstorm.cli.field_in(params, "arguments")
+    if name.is_empty() { return [refused(id, -32602, "the name of the tool is missing")] }
+    if !given.is_object() && !given.is_null() { return [refused(id, -32602, "\"arguments\" has to be an object")] }
+    let until = std.sys.Clock.now() + s.patience.wait
+    if name == "more" {
+        let number = std.num.parse_u64(pathstorm.cli.plain(pathstorm.cli.field_in(given, "id"))) ?? 0
+        if s.jobs.find(number).is_none() { return [answered(id, told("There is no answer with this number.", true))] }
+        s.waiting.push(Waiting { request: id.clone(), job: number, offset: pathstorm.cli.count_in(given, "offset") ?? 0, until, began: false })
+        return s.due()
+    }
+    try {
+        let .Some(call) = call_of(name, given)? else { return [refused(id, -32602, "unknown tool $name")] }
+        let job = s.jobs.start(call)?
+        s.waiting.push(Waiting { request: id.clone(), job, offset: 0, until, began: true })
+        []
+    } catch { BadCall { text } => [answered(id, told(text, true))] }
+}
+
+/// Answers for everybody whose command has ended, or who has waited long enough.
+pub fn Server.due(mut s: Server) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    s.jobs.look()
+    let now = std.sys.Clock.now()
+    let out: Vec<str> = []
+    let still: Vec<Waiting> = []
+    for w in std.mem.take(mut s.waiting) {
+        let .Some(job) = s.jobs.find(w.job) else { continue }
+        if job.done { out.push(answered(w.request, told(part_of(job, w.offset, s.patience.page), is_failure(job.code)))) }
+        else if now >= w.until { out.push(answered(w.request, told(waiting_text(job), false))) }
+        else { still.push(w.clone()) }
+    }
+    s.waiting = still
+    out
+}
+
+/// Something that was found is a result, not a failed call.
+fn is_failure(code: u64) -> bool { code != pathstorm.cli.OK.to_u64() && code != pathstorm.cli.FOUND.to_u64() && code != pathstorm.cli.UNSURE.to_u64() }
+
+fn waiting_text(job: Job) -> str needs { std.sys.Fs } {
+    let last = job.progress()
+    "STILL RUNNING. There is no result yet.${if last.is_empty() { "" } else { "\n$last" }}\nCall more with id \"${job.id}\"."
+}
+
+/// A long answer comes in parts, cut between two letters.
+fn part_of(job: Job, offset: u64, page: u64) -> str {
+    let from = job.text.floor_char_boundary(std.num.min(offset, job.text.len()))
+    let to = job.text.floor_char_boundary(std.num.min(from + page, job.text.len()))
+    let out = if from == 0 { "[exit ${job.code}] " } else { "" }
+    out.push(job.text[from..to])
+    let left = job.text.len() - to
+    if left > 0 { out.push("\n[$left more bytes: call more with id \"${job.id}\", offset $to]") }
+    out
+}
+
+/// The agent no longer wants this answer. Whoever only asked for "more" doesn't end the command.
+fn Server.give_up(mut s: Server, request: str) needs { std.sys.Process } {
+    for w in s.waiting.clone() { if w.request == request && w.began { s.jobs.stop(w.job) } }
+    s.waiting.retain { w => w.request != request }
+}
+
+/// Ends whatever still runs.
+pub fn Server.close(move s: Server) needs { std.sys.Process } {
+    let Server { jobs, .. } = move s
+    Jobs.close(move jobs)
+}

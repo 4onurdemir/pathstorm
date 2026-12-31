@@ -1,0 +1,149 @@
+/// Whole calls of the program, without a process. Another `Work` stands in for plan, follow and holds.
+namespace pathstorm.cli
+
+/// Says what it was asked, and ends the way the name of the file says.
+layer Work.Echo: Work {
+    fn run(order: Order) -> Outcome {
+        let file = match order.job { .Plan { file, .. } => file.clone(), .Follow { file, .. } => file.clone(), .Holds { settings, .. } => settings.clone() }
+        let code: u8 = if file.contains("breaks") { FOUND } else if file.contains("unsure") { UNSURE } else if file.contains("wrong") { USAGE } else { OK }
+        let json = if file.contains("nojson") { "not json" } else { "{\"word\":\"W\",\"code\":77,\"asked\":${std.json.encode("${order.job}")}}" }
+        Outcome { code, text: "${order.job}", json }
+    }
+}
+
+struct Said { code: u8, out: str, err: str }
+/// `at`: the project, a folder without one is enough.
+fn say(args: Vec<str>, at: str) -> Said needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    provide { Work.Echo } {
+        match reply_to(args, at, "/nobody") { .Say { code, out, err } => Said { code, out: out.clone(), err: err.clone() }, .Serve => Said { code: 99, out: "serve", err: "" } }
+    }
+}
+test "the version is the one of the package" {
+    provide { std.sys.Host } {
+        let text = if there("package.blood") { std.sys.Fs.read_text("package.blood")? } else { std.sys.Fs.read_text("app/package.blood")? }
+        assert text.contains("version: \"$VERSION\"")
+        assert say(["--version"], "/h").out == VERSION
+    }
+}
+
+test "wrong use ends with 2 and says how it goes" {
+    provide { std.sys.Host } {
+        for line in ["plam", "plan --fast", "holds a b", "follow f.json --init cobol"] {
+            let s = say(line.split(" "), "/h")
+            assert s.code == USAGE && s.out == "" && !s.err.is_empty()
+        }
+        assert say(["plan", "--fast", "--lang", "tr"], "/h").err.contains("diye bir seçenek yok")
+        // With --json a script still reads JSON.
+        let j = std.json.Value.parse(say(["plan", "--fast", "--json"], "/h").out)?
+        assert count_in(j, "code") == .Some(2) && !text_in(j, "error").is_empty()
+        // A command without its file, and flags that exclude each other.
+        assert say(["plan"], "/h").code == USAGE
+        assert say(["plan", "p.json", "--init", "--status"], "/h").code == USAGE
+        assert say([], "/h").code == USAGE
+        assert say(["--help"], "/h").code == OK
+    }
+}
+
+test "every command has help in both languages, with all its flags" {
+    provide { std.sys.Host } {
+        for c in commands() {
+            for lang in ["en", "tr"] {
+                let s = say([c.name.clone(), "--help", "--lang", lang.clone()], "/h")
+                assert s.code == OK && s.err == ""
+                for f in c.flags { assert s.out.contains("--${f.name}") }
+            }
+            assert c.en != c.tr && !c.tr.is_empty()
+            for f in c.flags { assert f.en != f.tr }
+            assert overview(.Tr).contains(c.tr)
+        }
+        // Words that nobody outside this trade knows have no place in front of people.
+        for l in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+            let all = std.text.lower("${overview(l)} ${std.text.join([help_for(c, l) for c in commands()], " ")} ${pathstorm.pick.questions_text(l)}")
+            for word in ["state space", "invariant", "model check", "durum uzayı", "değişmez", "liveness", "safety property"] { assert !all.contains(word) }
+        }
+    }
+}
+
+test "the words reach the work, and the exit code comes back" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-run") { dir =>
+        let plan = say(["plan", "p.json", "--long", "--json"], dir)
+        assert plan.code == OK && plan.out.contains("long: true") && plan.out.contains("p.json")
+        let follow = say(["follow", "breaks.json", "--only", "r1,r2", "--json"], dir)
+        assert follow.code == FOUND && follow.out.contains("r1") && follow.out.contains("r2")
+        // The code of the call counts, not one that hides in the JSON.
+        assert count_in(std.json.Value.parse(follow.out)?, "code") == .Some(1)
+        let holds = say(["holds", "unsure.json", "--json"], dir)
+        assert holds.code == UNSURE
+        // Nothing was tried, so nothing is kept.
+        assert text_in(std.json.Value.parse(say(["holds", "--init", "php", "--json"], dir).out)?, "result") == ""
+        assert text_in(std.json.Value.parse(say(["plan", "p.json", "--status", "--json"], dir).out)?, "result") == ""
+        assert text_in(std.json.Value.parse(say(["plan", "wrong.json", "--json"], dir).out)?, "result") == ""
+        // A part that answers no JSON doesn't break the JSON of the whole.
+        assert std.json.Value.parse(say(["plan", "nojson.json", "--json"], dir).out)?.is_object()
+        assert say(["mcp"], dir).out == "serve"
+    }? }
+}
+
+test "results are kept, found by name, by file and as the newest" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-results") { dir =>
+        let p = Project { root: dir.clone() }
+        assert (try { load_result(p, .None)?.id } catch { n => n.text(.En) }).contains("no result yet")
+        let one = keep_result(p, "plan", "$dir/a.json", Outcome { code: OK, text: "", json: "{\"findings\":[],\"word\":\"Holds\"}" }) ?? ""
+        let two = keep_result(p, "plan", "$dir/b.json", Outcome { code: FOUND, text: "", json: "{\"findings\":[],\"word\":\"Breaks\"}" }) ?? ""
+        assert one != two
+        assert load_result(p, .None)?.id == two
+        assert load_result(p, .Some(one.clone()))?.code == 0
+        let last = last_result(p, "plan", "$dir/./a.json") ?? load_result(p, .Some(two.clone()))?
+        assert last.id == one && text_in(last.result, "word") == "Holds"
+        assert last_result(p, "follow", "$dir/a.json").is_none()
+        // A file of somebody else is no result, and says so.
+        std.sys.write_text("$dir/other.json", "{\"a\":1}")?
+        std.sys.write_text("$dir/broken.json", "{\"a\":")?
+        for name in ["other", "broken"] { assert (try { load_result(p, .Some("$dir/$name.json"))?.id } catch { n => n.text(.En) }).contains("holds no result") }
+        assert (try { load_result(p, .Some("plan-1"))?.id } catch { n => n.text(.En) }).contains("There is no result \"plan-1\"")
+    }? }
+}
+
+test "plan --init writes a plan that holds, in both languages, and never writes over a file" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-init") { dir =>
+        for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+            let file = "$dir/${lang.say("en", "tr")}/pay.json"
+            assert plan_init(file, lang).code == OK
+            let tried = plan_try(file, false, lang)
+            assert tried.code == OK
+            assert text_in(std.json.Value.parse(tried.json)?, "word") == "Holds"
+            assert plan_init(file, lang).code == USAGE
+            // Every place of the data finds its sentence.
+            for s in list_in(std.json.Value.parse(tried.json)?, "sentences") { assert text_in(s, "text").len() > 20 }
+        }
+        assert plan_try("$dir/none.json", false, .En).code == USAGE
+    }? }
+}
+
+test "an old result counts only for the plan it was made from" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-status") { dir =>
+        let p = Project { root: dir.clone() }
+        let file = "$dir/plan.json"
+        assert plan_init(file, .En).code == OK
+        assert plan_status(file, p, .En).code == UNSURE
+        assert keep_result(p, "plan", file, plan_try(file, false, .En)).is_some()
+        assert plan_status(file, p, .En).code == OK
+        // One word of the plan is enough.
+        let words = std.sys.Fs.read_text("$dir/plan.md")?
+        std.sys.write_text("$dir/plan.md", words.replace("money twice", "money three times"))?
+        let old = plan_status(file, p, .En)
+        assert old.code == UNSURE && old.text.contains("has changed")
+    }? }
+}
+
+test "doctor names what is missing and how to repair it" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-doctor") { dir =>
+        let p = Project { root: dir.clone() }
+        let bad = doctor(p, "$dir/home", .En)
+        assert bad.code == MISSING && bad.text.contains("pathstorm language <code>")
+        assert language(.Some("en"), false, p, "$dir/home", .En).code == OK
+        assert doctor(p, "$dir/home", .En).code == OK
+        assert doctor(Project { root: "$dir/none" }, "$dir/home", .En).code == MISSING
+        assert list_in(std.json.Value.parse(bad.json)?, "checks").len() >= 3
+    }? }
+}

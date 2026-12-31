@@ -1,0 +1,67 @@
+/// Files of the tool inside the user's project, at the same places as in 0.4.0.
+namespace pathstorm.cli
+
+pub const FOLDER: str = ".pathstorm"
+
+pub struct Project { pub root: str }
+
+pub fn home_dir() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") ?? (std.sys.Env.var_non_empty("USERPROFILE") ?? "") }
+
+/// The nearest folder above that already has the tool's folder, else the repository, else the folder itself.
+/// The tool's folder in the home folder is somebody's setting and no project.
+pub fn Project.find(from: str, home: str) -> Project needs { std.sys.Fs } {
+    let start = std.path.resolve(from) ?? std.path.normalize(from)
+    let own = std.path.resolve(home) ?? home.clone()
+    let at = start.clone()
+    while true {
+        if at != own && there(std.path.join(at, FOLDER)) { return Project { root: at } }
+        if there(std.path.join(at, ".git")) { return Project { root: at } }
+        let up = std.path.parent(at) ?? ""
+        if up.is_empty() || up == at { return Project { root: start } }
+        at = up
+    }
+    Project { root: start }
+}
+
+pub fn Project.dir(p: Project) -> str { std.path.join(p.root, FOLDER) }
+
+/// The folder of a file. A bare name lies in ".", not in "".
+pub fn folder_of(path: str) -> str {
+    let up = std.path.parent(path) ?? ""
+    if up.is_empty() { "." } else { up }
+}
+
+pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// `.None` when `place` ("src/pay.php:41") names a line with words in this project, else what is wrong with it.
+pub fn Project.place_problem(p: Project, place: str, lang: pathstorm.plan.Lang) -> Option<str> needs { std.sys.Fs } {
+    let parts = try { std.text.rsplit_once(place, ":")? } catch { NotFound { .. } => { return .Some(not_a_place(place, lang)) } }
+    let file = std.text.trim(parts.before)
+    let line = try { std.num.parse_u64(parts.after)? } catch { std.Malformed { .. } | std.Overflow { .. } => { return .Some(not_a_place(place, lang)) } }
+    if file.is_empty() || line == 0 { return .Some(not_a_place(place, lang)) }
+    // Links are followed first, so none of them leads out of the project unseen.
+    let root = std.path.resolve(p.root) ?? p.root.clone()
+    let asked = if file.starts_with("/") { file.clone() } else { std.path.join(root, file) }
+    let gone: str = lang.say("$place: there is no such file", "$place: böyle bir dosya yok")
+    let path = try { std.path.resolve(asked)? } catch { std.sys.IoError { .. } => { return .Some(gone) } }
+    if path != root && !path.starts_with(if root.ends_with("/") { root.clone() } else { "$root/" }) {
+        return .Some(lang.say("$place is outside the project", "$place projenin dışında"))
+    }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => { return .Some(gone) },
+        std.Malformed { .. } => { return .Some(lang.say("$place is not a text file", "$place bir metin dosyası değil")) },
+    }
+    let lines = text.lines()
+    let count = lines.len()
+    if line > count { return .Some(lang.say("$place: the file has only $count lines", "$place: dosya yalnız $count satır")) }
+    if !has_words(lines[line - 1]) { return .Some(lang.say("$place: that line says nothing", "$place: o satırda bir şey yazmıyor")) }
+    .None
+}
+
+fn not_a_place(place: str, lang: pathstorm.plan.Lang) -> str { lang.say("\"$place\" is not file:line", "\"$place\" dosya:satır biçiminde değil") }
+
+/// A lone bracket or a line of dashes is no evidence of anything.
+fn has_words(line: str) -> bool {
+    for b in std.bytes.of_str(line) { if std.text.is_ascii_alnum(b) || b >= 128 { return true } }
+    false
+}

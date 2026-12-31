@@ -1,0 +1,14 @@
+{
+  "word": "DIFFERS", "name": "paying-for-an-order",
+  "sentences": [
+    { "number": "AC2", "line": 4, "text": "Given a payment that was asked for, when our worker runs, then it asks the bank with the number of the order as the key, and only then writes down that the order is paid." },
+    { "number": "P3", "line": 9, "text": "The bank never takes the money twice." }
+  ],
+  "differences": [
+    { "route": "r3", "moves": [{ "step": "CustomerPays" }, { "step": "WorkerRuns", "stop": "after-answer" }, { "step": "WorkerRuns" }], "what": "answer", "expected": { "name": "BankAsked", "parts": { "with_key": true } }, "got": { "name": "BankAsked", "parts": { "with_key": false } }, "sources": [{ "number": "AC2", "line": 4 }] },
+    { "route": "r3", "moves": [{ "step": "CustomerPays" }, { "step": "WorkerRuns", "stop": "after-answer" }, { "step": "WorkerRuns" }], "what": "taken", "expected": "Once", "got": "Twice", "sources": [{ "number": "P3", "line": 9 }] }
+  ],
+  "doubts": [], "played": 9, "moves": 11, "kills": 4,
+  "notCompared": {}, "notPlayed": { "Dies": { "en": "the stand-in for the bank cannot be started twice", "tr": "bankanın yerine geçen program iki kez başlatılamıyor" } },
+  "canTurnRed": null, "stamps": {}
+}

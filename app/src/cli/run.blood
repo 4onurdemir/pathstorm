@@ -1,0 +1,125 @@
+/// One call of the program: read the words, do the work, say what comes back.
+namespace pathstorm.cli
+
+/// The same as in package.blood; a test compares them.
+pub const VERSION: str = "0.5.0"
+
+/// What the program prints and how it ends.
+pub enum Reply {
+    Say { code: u8, out: str, err: str },
+    /// Go on as the server for agents.
+    Serve,
+}
+
+/// `at`: the folder the program was started in.
+pub fn reply_to(args: Vec<str>, at: str, home: str) -> Reply needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, Work } {
+    let project = Project.find(at, home)
+    let first = args.get(0) ?? ""
+    if first == "--version" || first == "-v" { return .Say { code: OK, out: VERSION, err: "" } }
+    let words = try { read_words(args)? } catch {
+        m => {
+            let lang = sentences_in(lang_among(args), project, home)
+            let text = m.text(lang)
+            if args.contains("--json") { return .Say { code: USAGE, out: error_json(USAGE, text), err: "" } }
+            return .Say { code: USAGE, out: "", err: "$text\n\n${help_near(args, lang)}" }
+        }
+    }
+    let lang = sentences_in(words.value("lang"), project, home)
+    if words.command.is_empty() {
+        // Without any word the reader gets the list as well, but a script must notice.
+        return .Say { code: if words.has("help") { OK } else { USAGE }, out: overview(lang), err: "" }
+    }
+    if words.has("help") {
+        if command_named(words.command) is .Some(c) { return .Say { code: OK, out: help_for(c, lang), err: "" } }
+    }
+    if words.command == "mcp" { return .Serve }
+    let done = match words.command {
+        "pick" => pathstorm.pick.pick(words.word, project, lang),
+        "open" => open_result(words.word, project, lang),
+        "language" => language(words.word, words.has("this-project"), project, home, lang),
+        "doctor" => doctor(project, home, lang),
+        _ => work_on(words, project, lang),
+    }
+    printed(done, words.has("json"))
+}
+
+/// plan, follow and holds.
+fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Clock, Work } {
+    let init = words.has("init")
+    let status = words.has("status")
+    if init && status { return Outcome { code: USAGE, text: lang.say("--init and --status do not go together.", "--init ile --status birlikte olmaz.") } }
+    let file = words.word ?? ""
+    if file.is_empty() && !init {
+        let c = command_named(words.command)
+        return Outcome { code: USAGE, text: if c is .Some(x) { help_for(x, lang) } else { overview(lang) } }
+    }
+    let job: Job = match words.command {
+        "plan" => .Plan { file: file.clone(), long: words.has("long"), status, init },
+        "follow" => .Follow { file: file.clone(), only: words.list("only"), status, init: words.value("init") },
+        _ => .Holds { settings: file.clone(), only: words.list("only"), init: words.value("init") },
+    }
+    let done = Work.run(Order { job, lang })
+    let tried = done.code == OK || done.code == FOUND || done.code == UNSURE
+    if init || status || !tried || !is_object(done.json) { return done }
+    let .Some(id) = keep_result(project, words.command, file, done) else { return done }
+    let how = lang.say("To show this result on a page: pathstorm open $id", "Bu sonucu sayfada göstermek için: pathstorm open $id")
+    Outcome { code: done.code, text: "${done.text}\n\n$how", json: with_id(done.json, id) }
+}
+
+fn is_object(json: str) -> bool { (std.json.Value.parse(json) ?? std.json.Value.Null).is_object() }
+
+/// The name of the stored result comes first.
+fn with_id(json: str, id: str) -> str {
+    let out = Writing.new()
+    out.text("result", id)
+    for m in members_of(std.json.Value.parse(json) ?? std.json.Value.Null) { if m.0 != "result" { out.raw(m.0, m.1.encode()) } }
+    out.done()
+}
+
+/// Answers go to standard output, failures to standard error; as JSON everything goes to standard output.
+/// Whoever has something to tell in JSON gives an answer, whatever its code.
+fn printed(o: Outcome, json: bool) -> Reply {
+    let failed = (o.code == USAGE || o.code == BROKEN || o.code == MISSING) && o.json == "{}"
+    if json {
+        if failed { return .Say { code: o.code, out: error_json(o.code, o.text), err: "" } }
+        let out = Writing.new()
+        out.count("code", o.code.to_u64())
+        for m in members_of(std.json.Value.parse(o.json) ?? std.json.Value.Null) { if m.0 != "code" { out.raw(m.0, m.1.encode()) } }
+        return .Say { code: o.code, out: out.done(), err: "" }
+    }
+    if failed { .Say { code: o.code, out: "", err: o.text.clone() } } else { .Say { code: o.code, out: o.text.clone(), err: "" } }
+}
+
+fn error_json(code: u8, text: str) -> str {
+    let out = Writing.new()
+    out.count("code", code.to_u64())
+    out.text("error", text)
+    out.done()
+}
+
+/// The language for a complaint about words that could not be read.
+fn lang_among(args: Vec<str>) -> Option<str> {
+    for i in 0..args.len() {
+        if args[i].starts_with("--lang=") { return .Some(args[i][7..args[i].len()].clone()) }
+        if args[i] == "--lang" && i + 1 < args.len() { return .Some(args[i + 1].clone()) }
+    }
+    .None
+}
+
+fn help_near(args: Vec<str>, lang: pathstorm.plan.Lang) -> str {
+    for a in args { if command_named(a) is .Some(c) { return help_for(c, lang) } }
+    overview(lang)
+}
+
+/// A reader that stopped reading (`| head`) changes nothing about the exit code. An answer that could not be written for another reason does.
+pub fn print_reply(code: u8, out: str, err: str) -> u8 needs { std.sys.Stdio } {
+    if !err.is_empty() { std.sys.Stdio.eprintln(err) }
+    if out.is_empty() { return code }
+    try {
+        let _ = std.sys.Stdio.write_out_or_broken_pipe("$out\n")?
+        code
+    } catch { std.sys.IoError { kind, .. } => {
+        std.sys.Stdio.eprintln(kind.message())
+        BROKEN
+    } }
+}

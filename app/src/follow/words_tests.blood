@@ -17,3 +17,16 @@ test "differences beyond the first few are counted, and a run without a kill say
     assert text.contains("Further differences (plan / code): 7\n") && text.contains("- Asks, then Asks: taken = 1 / 2\n") && text.contains("- and 2 more")
     assert text.contains("Tried: 8 of 9 moves. No process was killed, so this says nothing about dying halfway.")
 }
+
+test "as JSON a result has the names that the page reads" {
+    let r = FollowResult {
+        word: .Differs, played: 8, moves: 9, kills: 2, can_turn_red: .Some(true), stamps: [Stamp { file: "plan.json", sha256: "ab" }], not_played: [Reason { name: "Dies", why: "cannot be done here" }], doubts: [Doubt.Cut.say()]
+        differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }], what: "taken", expected: "1", got: "2", sources: [here("AC3", 5)] }]
+    }
+    let v = std.json.Value.parse(follow_json(r))?
+    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "stamps"]
+    assert v.get("word")? == .Str("DIFFERS") && v.get("canTurnRed")? == .Bool(true) && v.get("notPlayed")?.get("Dies")? == .Str("cannot be done here") && v.get("stamps")?.get("plan.json")? == .Str("ab")
+    let first = v.get("differences")?.at(0)?
+    assert first.get("moves")?.at(0)?.get("step")? == .Str("Charges") && first.get("expected")? == .Str("1") && first.get("sources")?.at(0)?.get("line")?.as_u64() == .Some(5)
+    assert v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+}
