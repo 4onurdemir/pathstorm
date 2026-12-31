@@ -166,11 +166,14 @@ priv fn Reader.mysql(mut r: Reader) -> Option<str> {
     if !v.is_object() || keys.any({ k => k != "schema" }) || (!keys.is_empty() && !schema.is_str()) { r.bad.push("mysql: {} or {\"schema\": \"<file.sql>\"}") }
     .Some(schema.as_str() ?? "")
 }
-priv fn Reader.shares_nothing(mut r: Reader, parallel: u64, mysql: bool) -> str {
+priv fn Reader.shares_nothing(mut r: Reader, mysql: bool) -> str {
     let why = at_key(r.all, "sharesNothing").as_str() ?? ""
-    if parallel > 4 { r.bad.push("parallel: at most 4") }
-    if parallel > 1 && mysql { r.bad.push("parallel: not with \"mysql\"; all runs use the one server") }
-    if parallel > 1 && length(bare(why)) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
+    // Also a number that is refused, like 2.5 or "3", asks for more than one.
+    let given = at_key(r.all, "parallel")
+    let parallel = given.as_f64() ?? std.num.parse_f64(given.as_str() ?? "") ?? 1.0
+    if parallel > 4.0 { r.bad.push("parallel: at most 4") }
+    if parallel > 1.0 && mysql { r.bad.push("parallel: not with \"mysql\"; all runs use the one server") }
+    if parallel > 1.0 && length(bare(why)) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
     why
 }
 priv fn Reader.sample(mut r: Reader) -> bool {
@@ -196,7 +199,7 @@ pub fn settings_of(all: std.json.Value) -> (Settings, Vec<str>) {
     r.known_kinds("notTried", not_tried, wanted(writes, writers))
     let mysql = r.mysql()
     let parallel = r.whole("parallel", 1, 1)
-    let shares_nothing = r.shares_nothing(parallel, mysql.is_some())
+    let shares_nothing = r.shares_nothing(mysql.is_some())
     let sample = r.sample()
     let settings = Settings {
         must_not_happen: r.text("mustNotHappen"), why_not_one_constraint: r.text("whyNotOneConstraint"), old: r.text("old"), new: r.text("new"), command: r.text("command"),

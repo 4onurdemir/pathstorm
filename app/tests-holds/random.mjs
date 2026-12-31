@@ -90,6 +90,6 @@ function withCode(seed) {
 }
 
 export function* randomScenarios() {
-  const most = Number(process.env.COMPARE_RANDOM ?? 40)
-  for (let i = 0; i < most; i++) { yield [`evidence ${i}`, withEvidence(1000 + i)]; yield [`settings ${i}`, withSettings(2000 + i)]; yield [`code ${i}`, withCode(3000 + i)] }
+  const first = Number(process.env.COMPARE_SEED ?? 0), most = Number(process.env.COMPARE_RANDOM ?? 40)
+  for (let i = first; i < first + most; i++) { yield [`evidence ${i}`, withEvidence(10000 + i)]; yield [`settings ${i}`, withSettings(20000 + i)]; yield [`code ${i}`, withCode(30000 + i)] }
 }
