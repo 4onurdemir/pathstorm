@@ -75,6 +75,8 @@ pathstorm holds tests/holds/pay.json
 - **DID NOT HOLD** (exit 1): the shortest order that breaks it is at the top, with its command. Repair the code for that order, keep the order in the test, and run **everything** again, because a repair can open the order beside it. After the third failed repair, stop patching: say what the design cannot do and propose another one (section 2, or a map).
 - **UNKNOWN** (exit 4): it says why: the old code was not shown to break, an important neighbour was not tried, runs differ, a writer is on no list. Remove the reason. If you cannot, say "I do not know whether it holds", and why.
 
+The answer also says whether an order went wrong on the old code too (the fix does not reach it) or only since the fix (the fix made it). Tell the user which. If an order can be closed only by a decision of the user, for example a second mail now and then or a lost one, say so and let the user choose; the verdict stays what it is.
+
 If a red order looks wrong to you, check the test first: does it use the code as the program does? Is the control run (`PATHSTORM_CALM=1`) green? Then decide, with `file:line`.
 
 "Seems to write the same data" is found by words. Look at each line: a writer goes into `writers` with an order of its own, anything else into `notWriters` with the reason.

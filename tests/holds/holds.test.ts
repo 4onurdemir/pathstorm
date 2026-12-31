@@ -49,7 +49,7 @@ test('a fix that closes the reported order and breaks beside it: did not hold, w
   assert.equal(r.json.verdict, 'not-held'); assert.equal(r.code, 1)
   assert.equal(r.json.breaking.new.kind, 'holds'); assert.equal(r.json.shortest.order.id, 'dies-charged')
   assert.deepEqual(r.json.shortest.new.lines.slice(0, 4), ['begin a checkout', 'at a charged', 'killed a abandoned', 'begin a2 checkout'])
-  assert.match(await r.text('en'), /^DID NOT HOLD\n[\s\S]*Run it again: pathstorm holds holds\.json --only dies-charged/)
+  assert.match(await r.text('en'), /^DID NOT HOLD\n.*\nWent wrong on the old code too, and the fix does not close it: dies-charged\n[\s\S]*Run it again: pathstorm holds holds\.json --only dies-charged/)
 })
 
 test('the rule holds but the work is left with nobody: counted against the fix, unless the old code did the same', async () => {

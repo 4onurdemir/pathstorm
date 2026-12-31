@@ -6,6 +6,7 @@ const en = {
   rule: 'Must not happen', breaking: 'The order that broke it', neighbours: 'Neighbouring orders on the new code', none: 'none given',
   old: 'old code', new: 'new code', shortest: 'Shortest order that breaks the new code', seen: 'What the run wrote', again: 'Run it again', calmToo: 'without the disturbance',
   still: (ids: string) => `NOTE: the rule holds, but work is still left with nobody in: ${ids}. The old code did the same, so this is not counted against the fix.`,
+  notCovered: (ids: string) => `Went wrong on the old code too, and the fix does not close it: ${ids}`, fresh: (ids: string) => `Held on the old code, and goes wrong since the fix: ${ids}`,
   because: 'Why', alsoOpen: 'Also open', gaps: 'Not tried', ruledOut: 'Ruled out by the author of the test; this tool did not check it', beforeToo: 'Was already so in the old code, so it is not counted against the fix', output: 'Last output',
   state: {
     holds: 'holds', broken: 'BROKEN', stuck: 'the rule holds, but the work is STUCK', empty: 'does not count, the disturbance did not happen', 'other-reason': 'failed for another reason', hung: 'gave no answer',
@@ -40,6 +41,7 @@ const tr: Words = {
   rule: 'Ne olmamalı', breaking: 'Hatayı çıkaran sıra', neighbours: 'Yeni kodda komşu sıralar', none: 'verilmemiş',
   old: 'eski kod', new: 'yeni kod', shortest: 'Yeni kodu bozan en kısa sıra', seen: 'Koşunun yazdıkları', again: 'Yeniden koşmak için', calmToo: 'araya bir şey girmeden',
   still: (ids) => `DİKKAT: kural tutuyor ama şu sırada iş hâlâ ortada kalıyor: ${ids}. Eski kod da aynısını yapıyordu, bu yüzden düzeltmenin aleyhine sayılmadı.`,
+  notCovered: (ids) => `Eski kodda da bozuktu, düzeltme bunu kapatmıyor: ${ids}`, fresh: (ids) => `Eski kodda sorunsuzdu, düzeltmeyle bozuldu: ${ids}`,
   because: 'Neden', alsoOpen: 'Ayrıca eksik kalan', gaps: 'Denenmedi', ruledOut: 'Testi yazan "olamaz" dedi; araç bunu denetlemedi', beforeToo: 'Eski kodda da böyleydi, düzeltmenin aleyhine sayılmadı', output: 'Son çıktı',
   state: {
     holds: 'tutuyor', broken: 'BOZULDU', stuck: 'kural tutuyor ama iş ORTADA KALDI', empty: 'sayılmaz, araya girmesi gereken şey olmadı', 'other-reason': 'başka bir nedenle hata verdi', hung: 'cevap vermedi',
