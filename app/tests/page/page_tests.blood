@@ -59,10 +59,12 @@ test "nothing from a result can become part of the page" {
     let sheet = Sheet {
         lang: .En, kind: "plan", name: EVIL, at: EVIL, tone: .Bad, word: EVIL, said: EVIL, lead: [EVIL], untried: [EVIL], assumed: [EVIL], limits: EVIL
         blocks: [
-            .Steps { title: EVIL, lead: EVIL, steps: [Step { text: EVIL, notes: [EVIL], bad: true }] },
+            .Steps { title: EVIL, lead: EVIL, steps: [Step { text: EVIL, notes: [EVIL], raw: EVIL, bad: true }] },
             .Sides { title: EVIL, lead: EVIL, left: EVIL, right: EVIL, rows: [Row { what: EVIL, left: EVIL, right: EVIL, bad: true }] },
             .List { title: EVIL, items: [EVIL] },
             .Lines { title: EVIL, lines: [EVIL] },
+            .Folded { title: EVIL, items: [EVIL] },
+            .Sentences { title: EVIL, lead: EVIL, all: [(EVIL, [EVIL])] },
         ]
     }
     let html = page(sheet)
@@ -138,6 +140,8 @@ test "a page tells the steps in the words that people use, with the names of the
     let result = pathstorm.plan.PlanResult { word: .NeverEnds, findings: [.NeverEnds { way: [turn], circle: [] }], doubts: [], assumed: [], situations: 2, unforbidden: [], stamp: "" }
     let html = page(plan_sheet(PlanShown { name: "p", sentences: [], words, result }, "p", .Tr))
     assert in_order(html, ["<b>Müşteri öder</b>", "sipariş: açık → Paid", "<p class=\"raw\">Pay · Nothing · order: Open → Paid</p>", "<summary>Plan dosyasındaki adların buradaki karşılığı</summary>", "order: sipariş"])
+    let read = page(plan_sheet(PlanShown { name: "p", sentences: [Said { number: "AC1", line: 3, text: "the first sentence" }], result: pathstorm.plan.PlanResult { word: .Holds, findings: [], doubts: [], assumed: [], situations: 2, unforbidden: [], stamp: "" }, tried: [pathstorm.plan.Reading { number: "AC1", line: 3, says: [pathstorm.plan.Sentence { en: "nothing happens", tr: "hiçbir şey olmaz" }] }] }, "p", .En))
+    assert in_order(read, ["What was tried for each sentence", "<details><summary>AC1: the first sentence</summary>", "nothing happens"])
     // `follow` brings the same words, if it has them.
     let r = std.json.Value.parse("{\"word\":\"DIFFERS\",\"played\":1,\"moves\":1,\"words\":[{\"name\":\"Pay\",\"words\":\"Müşteri öder\"},{\"name\":\"order\",\"words\":\"sipariş\"},{\"name\":\"Open\",\"words\":\"açık\"}],\"differences\":[{\"moves\":[{\"step\":\"Pay\"}],\"what\":\"order\",\"expected\":\"Paid\",\"got\":\"Open\"}]}")?
     assert in_order(page(follow_sheet(r, "p", .Tr)), ["sipariş", "Paid", "açık", "<b>Müşteri öder</b>", "<p class=\"raw\">Pay</p>"])

@@ -119,8 +119,31 @@ test "a numbered sentence that nothing comes from is found, in every usual way t
     let p = bell_plan()?
     let words = "$BELL_WORDS\n* **AC2** two\n**P2:** three\n| **AC3** | four |\n1. **AC4** five\n__P3__ six\nsee **AC5** seven\n**AC** eight\n**PDF1** nine\n```\n**AC6** ten\n```\n- [ ] **AC1** again\n### **AC7a** eleven"
     assert [s.number.clone() for s in unplaced(p, PlanDoc.of(words))] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
+    // Without bold letters, too, but only in a list. A lone S3 is a name, and a second U is a sentence like the first one.
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- AC8: x\n  P9 goes on here\nAC9 in a text\n- **S3** a bucket\n- **U2** Somebody rings twice."))] == ["AC8", "U2"]
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- **R1** x\n- **R2** y"))] == ["R1", "R2"]
 }
 priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, PlanDoc.of(words)) }
+test "a sentence is not tried because a step or a note names it, and no entry hides under the number of another one" {
+    let p = bell_plan()?
+    // Only the step still names AC1.
+    let bare = p.clone()
+    bare.flows = []
+    assert [s.number.clone() for s in unplaced(bare, PlanDoc.of(BELL_WORDS))] == ["AC1"]
+    // Only the notes still name P1.
+    let silent = p.clone()
+    silent.promises = []
+    assert [s.number.clone() for s in unplaced(silent, PlanDoc.of(BELL_WORDS))] == ["P1"]
+    let hidden = p.clone()
+    hidden.flows[0].entries[1].source = Source { number: "AC2", line: 5 }
+    hidden.promises[0].promise = "P2"
+    let doc = PlanDoc.of("- **U1** x\n- **AC1** x\n- **P1** x\n- **P2** x\n- **AC2** x")
+    assert [m.en.clone() for m in source_mistakes(hidden, doc)] == ["flows[0].entries[1].source: AC2 stands under AC1; give it a place of its own", "promises[0].source: P1 stands under P2; give it a place of its own"]
+    // A criterion can also have a name instead of a number.
+    let named = p.clone()
+    named.flows[0].criterion = "the light"
+    assert source_mistakes(named, PlanDoc.of("- **U1** x\n- **AC1** x\n- **P1** x")).is_empty()
+}
 test "a sentence is quoted without its signs, and goes on in the lines below it" {
     assert quote("- **AC1** The light shows it once,\n  brightly.\n- **P1** x") == "The light shows it once, brightly."
     assert quote("**AC1:** One `thing` is **big**.") == "One thing is big."

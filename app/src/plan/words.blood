@@ -1,7 +1,7 @@
 /// The result for people: the verdict, the sentence of the plan that breaks, the steps to it, and what was taken for granted.
 namespace pathstorm.plan
 
-/// `doc`: the plan in words, for its own sentences. `long`: with every wrong answer that no promise forbids, and not only their number.
+/// `doc`: the plan in words, for its own sentences. `long`: with every wrong answer that no promise forbids, and not only their number, and with the data read back below each sentence.
 pub fn plan_text(result: PlanResult, plan: PlanFile, doc: PlanDoc, lang: Lang, long: bool) -> str {
     let s = Say { plan: plan.clone(), doc: PlanDoc.of(doc.text), lang }
     let out: Vec<str> = [s.head(result.word)]
@@ -24,8 +24,15 @@ pub fn plan_text(result: PlanResult, plan: PlanFile, doc: PlanDoc, lang: Lang, l
     }
     if result.word == .Holds {
         out.push("")
-        out.push(s.pick("Kept:", "Tutulan sözler:"))
-        out.append_move(once(["- ${s.quote(x.source, x.promise)}" for x in plan.promises]))
+        out.push(s.pick("Kept, in the words of ${plan.doc}, and below each one what was looked for:", "Tutulan sözler, ${plan.doc} içindeki cümlesiyle; altında aranan şey:"))
+        // Only a person can tell if the two mean the same.
+        let reader = Reader { plan: plan.clone(), lang }
+        for x in plan.promises {
+            out.push("- ${s.quote(x.source, x.promise)}")
+            out.push("    ${reader.promise(x)}")
+            let names = names_in(x.never)
+            for n in plan.lines { if n.next.any({ c => names.contains(c.name) }) { out.push("    ${reader.note_line(n)}") } }
+        }
         out.push("")
         out.push(s.pick("${counted(result.situations, "different situation was", "different situations were")} reached. This is about the plan. Nobody has looked at the code yet.", "${result.situations} ayrı an denendi. Bu yalnız planla ilgili, koda henüz bakılmadı."))
     }
@@ -37,6 +44,14 @@ pub fn plan_text(result: PlanResult, plan: PlanFile, doc: PlanDoc, lang: Lang, l
             out.push("$counted_all ${s.pick("Would one of these do harm?", "İçlerinde zarar verecek olan var mı?")}")
             for u in result.unforbidden { out.push("- ${u.answer.text(lang)} (${s.pick("noticed after ${counted(u.way.len(), "step", "steps")}", "${u.way.len()} adım sonra fark edilir")})") }
         } else { out.push("$counted_all ${s.pick("(--long lists them.)", "(Hepsi için: --long)")}") }
+    }
+    if long {
+        out.push("")
+        out.push(s.pick("What the data says for each sentence. Whether the two mean the same, only you can say:", "Verinin her cümle için dediği. İkisi aynı şeyi mi söylüyor, bunu yalnız siz bilebilirsiniz:"))
+        for r in plan.readings() {
+            out.push("- ${s.quote(Source { number: r.number.clone(), line: r.line }, r.number)}")
+            for x in r.says { out.push("    ${x.text(lang)}") }
+        }
     }
     if !result.assumed.is_empty() {
         out.push("")

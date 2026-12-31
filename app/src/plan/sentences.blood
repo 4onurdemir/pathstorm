@@ -68,7 +68,7 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         },
     }
 }
-priv fn unplaced_sentence(s: Source) -> Sentence { both("nothing in the data comes from ${s.number} (line ${s.line}), so nobody tried this sentence", "veride ${s.number} (satır ${s.line}) cümlesinden gelen hiçbir şey yok, yani bu cümle denenmedi") }
+priv fn unplaced_sentence(s: Source) -> Sentence { both("no rule and no promise in the data comes from ${s.number} (line ${s.line}), so nobody tried this sentence", "veride ${s.number} (satır ${s.line}) cümlesinden gelen bir kural ya da söz yok, yani bu cümle denenmedi") }
 priv fn differs(what: str) -> Sentence { both("$what gave another result when it was played a second time", "$what ikinci kez oynatılınca başka sonuç verdi") }
 
 /// What the two give differently.
@@ -106,29 +106,67 @@ priv fn grant(mut all: Vec<Granted>, place: Sentence, what: Sentence, step: str)
     for g in mut all { if g.place == place && g.what == what { if !g.steps.contains(step) { g.steps.push(step.clone()) }; return } }
     all.push(Granted { place: place.clone(), what: what.clone(), steps: [step.clone()] })
 }
-/// What nobody checked, because the plan says it. It stands in every result.
-pub fn Numbers.assumed(n: Numbers, joined: Vec<Joined>) -> Vec<Sentence> {
+/// What nobody checked, because the plan says it. It stands in every result. First what holds for the whole plan, then what one sentence says.
+pub fn Numbers.assumed(n: Numbers, look: Look) -> Vec<Sentence> {
+    let p = n.plan
+    let all: Vec<Sentence> = []
+    match p.dies {
+        .Cannot(why) => all.push(both("the process never dies: $why", "süreç hiç ölmez: $why")),
+        .Forgets(names) => {
+            let lost = std.text.join([called(p.words, name) for name in names], ", ")
+            let kept = std.text.join([called(p.words, s.name) for s in p.facts if !names.contains(s.name)], ", ")
+            if lost != "" && kept != "" { all.push(both("a death loses only this: $lost; this outlives it: $kept", "ölünce yalnız şunlar kaybolur: $lost; şunlar kalır: $kept")) }
+            else if kept != "" { all.push(both("a death loses nothing, all of this outlives it: $kept", "ölünce hiçbir şey kaybolmaz, hepsi kalır: $kept")) }
+        },
+    }
+    let theirs = std.text.join(["\"${called(p.words, s.name)}\"" for s in p.steps if s.by == .Others], ", ")
+    let moved: Vec<str> = []
+    for r in n.rules { if r.criterion.is_none() && !n.product[r.step] { for g in r.next { moved.push(n.slot_called(g.slot)) } } }
+    let changed = std.text.join(once(moved), ", ")
+    if theirs != "" { all.push(both("others do these steps, and not the product: $theirs${if changed == "" { "" } else { "; so nobody blames the product for: $changed" }}", "şu adımları ürün değil başkaları yapar: $theirs${if changed == "" { "" } else { "; şunların değişmesi üründen bilinmez: $changed" }}")) }
+    let loose = std.text.join([n.criteria[c].clone() for c in 0..n.criteria.len() if !n.named.any({ x => x.0 == c })], ", ")
+    if loose != "" && !n.promises.is_empty() { all.push(both("these serve no promise, says the data, so nobody asked if a mistake in them breaks one: $loose", "veriye göre şunlar hiçbir söze hizmet etmiyor, içlerindeki bir yanlış söz bozar mı diye sorulmadı: $loose")) }
+    if !p.words.is_empty() { all.push(both("the names in this text are those that the plan file gives its steps and facts (\"words\"); nobody compared them with the plan", "bu metindeki adlar, plan dosyasının adımlara ve olgulara verdiği adlar (\"words\"); planla karşılaştırılmadı")) }
+    let granted = n.granted(look)
+    for g in granted { let steps = std.text.join(["\"$s\"" for s in g.steps], ", "); all.push(both("${g.place.en}, $steps: ${g.what.en}", "${g.place.tr}, $steps: ${g.what.tr}")) }
+    all
+}
+priv fn Numbers.granted(n: Numbers, look: Look) -> Vec<Granted> {
     let granted: Vec<Granted> = []
     for r in n.rules {
-        if r.criterion.is_none() { continue }
-        let e = n.plan.flows[r.flow].entries[r.entry]
-        let place = place_of_source(e.source)
+        let place = place_of_source(r.source)
         let step = n.step_called(r.step)
+        if r.criterion.is_none() {
+            // The wrong answers don't touch this, and no death tears it from the answer. So it is the best place to hide what the product does itself.
+            if n.product[r.step] && !r.next.is_empty() {
+                let names = std.text.join([n.slot_called(g.slot) for g in r.next], ", ")
+                grant(mut granted, place, both("this changes outside, because of the answer, and the product doesn't write it: $names", "şunlar dışarıda, cevap yüzünden değişir, ürün yazmaz: $names"), step)
+            }
+            continue
+        }
+        let e = n.plan.flows[r.flow].entries[r.entry]
         if e.together is .Some(why) { grant(mut granted, place, both("a death never comes between the answer and the write, because: $why", "cevap ile yazma arasına ölüm giremez, çünkü: $why"), step) }
         if e.first == .Some(.Answer) { grant(mut granted, place, both("the code answers first and writes after that", "kod önce cevap verir, sonra yazar"), step) }
         if e.first == .Some(.Write) { grant(mut granted, place, both("the code writes first and answers after that", "kod önce yazar, sonra cevap verir"), step) }
     }
+    for c in n.cases { grant(mut granted, place_of_source(n.plan.cases[c.id].source), both("tried only alone, at the start, and in no order with the other steps", "yalnız en başta, tek başına denendi; öteki adımlarla hiçbir sırada denenmedi"), n.step_called(c.step)) }
+    // A criterion that never makes anything happen can be right. It can also be the cheapest way to have an entry for its sentence.
+    for c in 0..n.criteria.len() {
+        let rules = [r.id for r in n.rules if r.criterion == .Some(c)]
+        if rules.is_empty() || rules.any({ r => !n.rules[r].is_quiet() }) { continue }
+        for r in rules { grant(mut granted, place_of_source(n.rules[r].source), both("the data says only that nothing happens", "veri yalnız hiçbir şey olmadığını söylüyor"), n.step_called(n.rules[r].step)) }
+    }
+    for (step, line) in look.silent {
+        grant(mut granted, place_of_source(n.plan.lines[line].source), both("the notes count this step, but it has no answer, so no death comes between what they count and the write", "notlar bu adımı sayıyor ama adımın cevabı yok, yani sayılan şey ile yazma arasına ölüm denenmedi"), n.step_called(step))
+    }
     let moments: Vec<Joined> = [Joined { rules: [r.id], facts: [g.slot for g in r.next] } for r in n.rules if r.next.len() > 1]
-    moments.append_cloned(joined)
+    moments.append_cloned(look.joined)
     for j in moments {
         let names = std.text.join([n.slot_called(f) for f in j.facts], ", ")
         let numbers = std.text.join(once([n.rules[r].source.number.clone() for r in j.rules]), " + ")
         let lines = std.text.join(once(["${n.rules[r].source.line}" for r in j.rules]), ", ")
         grant(mut granted, both("$numbers (line $lines)", "$numbers (satır $lines)"), both("$names are written in one moment, all or nothing", "$names tek anda yazılır, ya hepsi ya hiçbiri"), n.step_called(n.rules[j.rules[0]].step))
     }
-    let all: Vec<Sentence> = []
-    if n.plan.dies is .Cannot(why) { all.push(both("the process never dies: $why", "süreç hiç ölmez: $why")) }
-    for g in granted { let steps = std.text.join(["\"$s\"" for s in g.steps], ", "); all.push(both("${g.place.en}, $steps: ${g.what.en}", "${g.place.tr}, $steps: ${g.what.tr}")) }
-    all
+    granted
 }
 priv fn once(all: Vec<str>) -> Vec<str> { let found: Vec<str> = []; for x in all { if !found.contains(x) { found.push(x.clone()) } }; found }

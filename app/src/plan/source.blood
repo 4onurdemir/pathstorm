@@ -52,17 +52,34 @@ priv fn source_mistakes(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
         wrong.push(if there { placed("$place.source", "line ${s.line} of ${p.doc} doesn't name \"${s.number}\"; ${hint.en}", "${p.doc} dosyasının ${s.line}. satırında \"${s.number}\" geçmiyor; ${hint.tr}") }
             else { placed("$place.source", "${p.doc} has no line ${s.line}; ${hint.en}", "${p.doc} dosyasında ${s.line}. satır yok; ${hint.tr}") })
     }
+    // An entry that quotes one sentence in the flow of another one would hide that nobody misses its own sentence.
+    for f in 0..p.flows.len() { for i in 0..p.flows[f].entries.len() { check_owner("flows[$f].entries[$i].source", p.flows[f].entries[i].source, p.flows[f].criterion, mut wrong) } }
+    for i in 0..p.cases.len() { check_owner("cases[$i].source", p.cases[i].source, p.cases[i].criterion, mut wrong) }
+    for i in 0..p.promises.len() { check_owner("promises[$i].source", p.promises[i].source, p.promises[i].promise, mut wrong) }
     wrong
 }
+priv fn check_owner(place: str, s: Source, owner: str, mut wrong: Vec<Sentence>) {
+    if prefix_of(owner) != "" && prefix_of(s.number) != "" && owner != s.number { wrong.push(placed(place, "${s.number} stands under $owner; give it a place of its own", "${s.number}, $owner altında duruyor; ona kendi yerini ver")) }
+}
 
-/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...` or `| **AC2** | ...`, and where the sentence itself begins.
+/// The capital letters in front of the digits of a number such as `AC1` or `U-12`. Empty: it is no such number.
+priv fn prefix_of(number: str) -> str {
+    let letters = std.text.skip_bytes(number, 0, { b => std.text.is_ascii_upper(b) })
+    let digits = if letters < number.len() && number.byte(letters) == '-' { letters + 1 } else { letters }
+    if letters == 0 || letters > 4 || digits >= number.len() || !std.text.is_ascii_digit(number.byte(digits)) { "" } else { number[0..letters].clone() }
+}
+/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...`, `| **AC2** | ...` or `- AC3: ...`, and where the sentence itself begins.
 priv fn numbered(line: str) -> Option<(str, u64)> {
-    let at: u64 = 0
     // Signs of a list, a quote, a heading or a table, and the number of a list.
-    while at < line.len() && " \t>#|*_+-.)0123456789".contains(line[at..at + (if is_word_byte(line.byte(at)) && line.byte(at) >= 0x80 { 0 } else { 1 })]) && line.byte(at) < 0x80 { at += 1 }
-    if at < 2 || line[at - 2..at] != "**" && line[at - 2..at] != "__" { return .None }
+    let at = std.text.skip_bytes(line, 0, { b => b < 0x80 && " \t>#|*_+-.)0123456789".contains(std.text.from_scalar(b.to_u32())) })
+    let bold = at >= 2 && (line[at - 2..at] == "**" || line[at - 2..at] == "__")
+    // Without bold letters only an AC or a P in a list counts. Many other things begin with a capital letter and a digit.
+    let prefix = prefix_of(line[at..line.len()])
+    if !bold && (line[0..at].clone().trim() == "" || prefix != "AC" && prefix != "P") { return .None }
     let begins = at
-    if line[at..line.len()].starts_with("AC") { at += 2 } else if line[at..line.len()].starts_with("P") { at += 1 } else { return .None }
+    if prefix == "" { return .None }
+    at += prefix.len()
+    if line.byte(at) == '-' { at += 1 }
     let digits = at
     while at < line.len() && (std.text.is_ascii_digit(line.byte(at)) || at > digits && line.byte(at) == '.' && at + 1 < line.len() && std.text.is_ascii_digit(line.byte(at + 1))) { at += 1 }
     if at == digits { return .None }
@@ -71,17 +88,30 @@ priv fn numbered(line: str) -> Option<(str, u64)> {
     if at < line.len() && is_word_byte(line.byte(at)) { return .None }
     .Some((line[begins..at].clone(), at))
 }
-/// The numbered sentences that nothing in the data comes from.
+/// The numbered sentences that nobody tries. An AC needs an entry or a single case, and a P a promise: that a step or a note names it says nothing about it.
+/// Other numbers, such as U1, count if the data uses their letters, or if the plan has more than one of them. A lone **S3** is no sentence.
 priv fn unplaced(p: PlanFile, doc: PlanDoc) -> Vec<Source> {
-    let used = [s.1.number.clone() for s in sources_in(p)]
+    let rules: Vec<str> = [c.source.number.clone() for c in p.cases]
+    for f in p.flows { for e in f.entries { rules.push(e.source.number.clone()) } }
+    let promises = [x.source.number.clone() for x in p.promises]
+    let anywhere = [s.1.number.clone() for s in sources_in(p)]
     let lines = doc.text.lines()
     let found: Vec<Source> = []
     let code = false
     for i in 0..lines.len() {
         if lines[i].trim().starts_with("```") { code = !code }
         if code { continue }
-        if numbered(lines[i]) is .Some((number, _)) && !used.contains(number) { found.push(Source { number: number.clone(), line: i + 1 }) }
+        if numbered(lines[i]) is .Some((number, _)) { found.push(Source { number: number.clone(), line: i + 1 }) }
     }
+    let known = [s.number.clone() for s in found]
+    found.retain({ s =>
+        let prefix = prefix_of(s.number)
+        match prefix {
+            "AC" => !rules.contains(s.number),
+            "P" => !promises.contains(s.number),
+            _ => !anywhere.contains(s.number) && (anywhere.any({ n => prefix_of(n) == prefix }) || known.any({ n => n != s.number && prefix_of(n) == prefix })),
+        }
+    })
     found
 }
 

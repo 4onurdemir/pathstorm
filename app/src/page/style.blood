@@ -35,6 +35,9 @@ section > p { color: var(--slate); margin-top: .3rem; }
 .steps ul { margin-top: .1rem; color: var(--slate); font-size: .95rem; }
 .raw { font: .78rem/1.45 var(--mono); color: var(--slate); margin-top: .15rem; }
 summary { cursor: pointer; font-weight: 650; }
+details + details { margin-top: .5rem; }
+p + details { margin-top: .7rem; font-size: .97rem; }
+p ~ details > summary { font-weight: 500; }
 .plain { margin-top: .6rem; }
 .plain li { position: relative; padding-left: 1.1rem; }
 .plain li + li { margin-top: .3rem; }

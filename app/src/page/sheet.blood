@@ -18,6 +18,8 @@ pub enum Block {
     List { title: str, items: Vec<str> },
     /// Only the title, until the reader opens it.
     Folded { title: str, items: Vec<str> },
+    /// Sentences of the plan, each with what was tried for it. Only the sentence, until the reader opens it.
+    Sentences { title: str, lead: str, all: Vec<(str, Vec<str>)> },
     /// Lines a program wrote, as they are.
     Lines { title: str, lines: Vec<str> },
 }

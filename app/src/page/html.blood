@@ -51,13 +51,21 @@ fn list_html(title: str, items: Vec<str>, none: str) -> str {
     out
 }
 
+/// Only the title, until somebody opens it. It needs no script.
+fn folded(title: str, items: Vec<str>) -> str { "<details><summary>${escaped(title)}</summary>\n<ul class=\"plain\">${std.text.join(["<li>${escaped(i)}</li>\n" for i in items], "")}</ul></details>\n" }
 /// One paragraph for each line.
 fn lead_html(lead: str) -> str { std.text.join(["<p>${escaped(l)}</p>\n" for l in lead.lines() if !l.is_empty()], "") }
 
 fn block_html(b: Block) -> str {
     match b {
         .List { title, items } => list_html(title, items, ""),
-        .Folded { title, items } => "<section><details><summary>${escaped(title)}</summary>\n<ul class=\"plain\">${std.text.join(["<li>${escaped(i)}</li>\n" for i in items], "")}</ul></details></section>\n",
+        .Folded { title, items } => "<section>${folded(title, items)}</section>\n",
+        .Sentences { title, lead, all } => {
+            let out = "<section><h2>${escaped(title)}</h2>\n${lead_html(lead)}"
+            for (sentence, items) in all { out.push(folded(sentence, items)) }
+            out.push("</section>\n")
+            out
+        }
         .Lines { title, lines } => "<section><h2>${escaped(title)}</h2>\n<pre>${escaped(std.text.join(lines, "\n"))}</pre></section>\n",
         .Steps { title, lead, steps } => {
             // Without a single step the heading would promise something that is not there.

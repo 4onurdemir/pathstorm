@@ -135,6 +135,9 @@ test "plan quotes the sentence of each promise, and not only its number and its 
             let tried = plan_try("${pay_once()}/plan.json", false, lang)
             assert tried.code == OK
             assert tried.text.contains("“The customer never pays twice for one order.”")
+            // The page gets the data below each sentence, and the words for the names.
+            let json = std.json.Value.parse(tried.json)?
+            assert list_in(json, "tried").len() == 7 && list_in(json, "words").len() > 10
             assert tried.text.contains("“In the end, an order that the customer paid for is never left unpaid.”")
         }
     }

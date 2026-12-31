@@ -32,7 +32,7 @@ pub fn commands() -> Vec<Command> {
         Command {
             name: "plan", takes: "plan.json"
             flags: [
-                Flag { name: "long", en: "look much further before it gives up, and list every wrong answer that no promise forbids", tr: "vazgeçmeden önce çok daha uzağa bak ve hiçbir sözün yasaklamadığı yanlış cevapların hepsini yaz" },
+                Flag { name: "long", en: "look much further before it gives up, list every wrong answer that no promise forbids, and read the data back below each sentence of the plan", tr: "vazgeçmeden önce çok daha uzağa bak, hiçbir sözün yasaklamadığı yanlış cevapların hepsini yaz ve veriyi planın her cümlesinin altında geri oku" },
                 Flag { name: "status", en: "only say whether the last result still belongs to the plan of today", tr: "yalnız son sonucun bugünkü plana ait olup olmadığını söyle" },
                 Flag { name: "init", en: "write a plan to start from", tr: "başlangıç için bir plan yaz" },
             ]

@@ -25,8 +25,8 @@ test "the example holds: the bank knows the key, the request is saved, and a wor
         assert r.word == .Holds
         assert r.situations == 19
         assert r.findings.is_empty() && r.doubts.is_empty()
-        // Four entries write two facts in one moment, and nobody checked that.
-        assert r.assumed.len() == 4
+        // What a death loses, what others do, AC3 without a promise, the words, the bank, and four entries that write two facts in one moment.
+        assert r.assumed.len() == 9
         assert text(r, pay()?, .Tr)?.starts_with("TUTUYOR: ")
     }
 }
@@ -122,7 +122,7 @@ test "a sentence of the plan that nothing in the data comes from is a reason" {
         p.steps.truncate(6)
         p.words = []
         let r = tried(p)?
-        assert r.doubts.any({ d => d.en == "nothing in the data comes from AC4 (line 12), so nobody tried this sentence" })
+        assert r.doubts.any({ d => d.en == "no rule and no promise in the data comes from AC4 (line 12), so nobody tried this sentence" })
     }
 }
 test "a product that does nothing never holds" {

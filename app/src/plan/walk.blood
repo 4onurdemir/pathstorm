@@ -185,6 +185,8 @@ pub struct Look {
     priv stuck_steps: Vec<u64> = []
     priv stuck_lines: Vec<u64> = []
     priv joined: Vec<Joined> = []
+    /// A silent step of the product that changes facts in a process that can die, and a line of the notes that writes there.
+    priv silent: Vec<(u64, u64)> = []
 }
 pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
     let l = Look { used: [false for _ in n.rules] }
@@ -197,7 +199,12 @@ pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
             if place == .Cut && !l.stuck_steps.contains(step) && !w.tables[table].stops_others(n, now) { l.stuck_steps.push(step) }
             if place is .To(_) { w.look_at_step(n, id, step, table, now, mut l) }
             let .Goes(d) = w.deed(n, table, w.facts_of[id]) else { continue }
-            if place is .To(_) { w.stuck_at(n, id, step, d.reply, mut l) }
+            if place is .To(_) {
+                w.stuck_at(n, id, step, d.reply, mut l)
+                if n.forgets.is_some() && n.product[step] && w.replies.at(d.reply)[0] == SILENT && d.after != w.facts_of[id] {
+                    for line in w.writers(n, id, step, d.reply) { if !l.silent.contains((step, line)) { l.silent.push((step, line)) } }
+                }
+            }
             if w.to(n, table, id, 2) is .To(_) { w.stuck_at(n, id, step, SILENT, mut l) }
         }
     }

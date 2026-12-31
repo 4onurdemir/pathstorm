@@ -83,7 +83,7 @@ test "a circle and a hole at the start are told, with every reason and everythin
         let shown = plan_text(open, hole, PlanDoc.read(hole, folder("pay")?)?, .En, false)
         assert shown.contains("This can happen right at the start.")
         assert shown.contains("the plan says nothing at all about \"Request comes\". What should follow when it happens?")
-        assert shown.contains("nothing in the data comes from AC1 (line 4)")
+        assert shown.contains("no rule and no promise in the data comes from AC1 (line 4)")
         // Without the words of the plan, the numbers and the lines still stand there.
         assert plan_text(r, p, PlanDoc.of(""), .En, false).starts_with("NEVER ENDS: ")
     }
