@@ -1,0 +1,92 @@
+/// `pathstorm plan --init`: a small plan that can be tried as it is, to be changed into the reader's own.
+namespace pathstorm.cli
+
+fn plan_init(file: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    let data = if file.is_empty() { "plan.json" } else { file.clone() }
+    let doc = if data.ends_with(".json") { "${data[0..data.len() - 5]}.md" } else { "$data.md" }
+    for path in [data.clone(), doc.clone()] {
+        if there(path) { return Outcome { code: USAGE, text: lang.say("$path is there already. Nothing was written.", "$path zaten var. Hiçbir şey yazılmadı.") } }
+    }
+    let doc_name = std.path.file_name(doc) ?? doc.clone()
+    try {
+        std.sys.Fs.make_dir_all(folder_of(data))?
+        std.sys.write_text(doc, lang.say(WORDS_EN, WORDS_TR))?
+        std.sys.write_text(data, PLAN.replace("plan.md", doc_name))?
+    } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+    let json = Writing.new()
+    json.texts("files", [doc.clone(), data.clone()])
+    let text = lang.say(
+        "Written:\n  $doc\n  $data\n\nIt is a small example and can be tried as it is:\n  pathstorm plan $data\nNext: replace the sentences with those of your plan, then the data. Every entry names its sentence and the line it stands on.",
+        "Yazıldı:\n  $doc\n  $data\n\nKüçük bir örnek, olduğu gibi denenebilir:\n  pathstorm plan $data\nSırada: cümleleri kendi planınınkilerle değiştir, sonra veriyi. Her kayıt, geldiği cümleyi ve satırını yazar."
+    )
+    Outcome { code: OK, text, json: json.done() }
+}
+
+/// Both languages have the same sentence on the same line: the data points at lines.
+const WORDS_EN: str = """
+# Paying for an order
+
+- **AC1** Given an open order, when the customer pays, then we first write down that the payment was asked for, and answer "one moment".
+- **AC2** Given a payment that was asked for, when our worker runs, then it asks the bank with the number of the order as the key, and only then writes down that the order is paid. With the same key the bank takes the money only once.
+- **AC3** Given an order that is asked for or paid, when the customer pays again, then nothing changes, and the answer is "it is on its way".
+- **AC4** Given an order without a payment that was asked for, when our worker runs, then nothing happens.
+- **P1** An order never says that it is paid while the bank has taken no money.
+- **P2** In the end no payment is left that was asked for and never finished.
+- **P3** The bank never takes the money twice.
+"""
+const WORDS_TR: str = """
+# Bir siparişin ödenmesi
+
+- **AC1** Açık bir sipariş varken müşteri öderse, önce ödemenin istendiğini yazarız ve "bir dakika" deriz.
+- **AC2** İstenmiş bir ödeme varken işçimiz çalışırsa, bankaya anahtar olarak sipariş numarasıyla sorar, ancak ondan sonra siparişin ödendiğini yazar. Aynı anahtarla banka parayı yalnız bir kez çeker.
+- **AC3** Ödemesi istenmiş ya da ödenmiş bir sipariş varken müşteri yeniden öderse, hiçbir şey değişmez ve cevap "yolda" olur.
+- **AC4** İstenmiş bir ödemesi olmayan sipariş varken işçimiz çalışırsa, hiçbir şey olmaz.
+- **P1** Banka para çekmemişken bir sipariş hiçbir zaman ödendi demez.
+- **P2** Sonunda, istenip de bitmemiş bir ödeme kalmaz.
+- **P3** Banka parayı hiçbir zaman iki kez çekmez.
+"""
+
+const PLAN: str = r#"{
+  "name": "paying-for-an-order",
+  "doc": "plan.md",
+  "types": {
+    "facts": {
+      "order": { "values": ["Open", "Asked", "Paid"], "start": "Open" },
+      "bank": { "values": ["Nothing", "Taken"], "start": "Nothing" }
+    },
+    "notes": { "taken": { "values": ["Never", "Once", "Twice"], "start": "Never" } },
+    "answers": { "Nothing": {}, "OneMoment": {}, "OnItsWay": {}, "BankAsked": { "with_key": [false, true] } }
+  },
+  "dies": { "forgets": [] },
+  "steps": [
+    { "name": "CustomerPays", "by": "Others", "answers": ["OneMoment", "OnItsWay"], "source": { "number": "AC1", "line": 3 } },
+    { "name": "WorkerRuns", "by": "Product", "answers": ["BankAsked"], "source": { "number": "AC2", "line": 4 } }
+  ],
+  "flows": [
+    { "criterion": "AC1", "promises": ["P1"], "entries": [
+      { "step": "CustomerPays", "status": { "order": "Open" }, "response": "OneMoment", "next": { "order": "Asked" }, "source": { "number": "AC1", "line": 3 } }
+    ] },
+    { "criterion": "AC2", "promises": ["P2", "P3"], "entries": [
+      { "step": "WorkerRuns", "status": { "order": "Asked" }, "response": { "BankAsked": { "with_key": true } }, "next": { "order": "Paid" }, "first": "answer", "source": { "number": "AC2", "line": 4 } }
+    ] },
+    { "criterion": "AC3", "entries": [
+      { "step": "CustomerPays", "status": { "order": ["Asked", "Paid"] }, "response": "OnItsWay", "source": { "number": "AC3", "line": 5 } }
+    ] },
+    { "criterion": "AC4", "entries": [
+      { "step": "WorkerRuns", "status": { "order": ["Open", "Paid"] }, "response": "Nothing", "source": { "number": "AC4", "line": 6 } }
+    ] }
+  ],
+  "others": [
+    { "step": "WorkerRuns", "status": { "order": "Asked" }, "next": { "bank": "Taken" }, "source": { "number": "AC2", "line": 4 } }
+  ],
+  "notes": [
+    { "steps": ["WorkerRuns"], "status": { "bank": "Nothing" }, "response": { "BankAsked": {} }, "next": { "taken": { "after": "taken" } }, "source": { "number": "P3", "line": 9 } },
+    { "steps": ["WorkerRuns"], "status": { "bank": "Taken" }, "response": { "BankAsked": { "with_key": false } }, "next": { "taken": { "after": "taken" } }, "source": { "number": "P3", "line": 9 } }
+  ],
+  "promises": [
+    { "promise": "P1", "when": "Always", "never": { "order": "Paid", "bank": "Nothing" }, "source": { "number": "P1", "line": 7 } },
+    { "promise": "P2", "when": "InTheEnd", "never": { "order": "Asked" }, "source": { "number": "P2", "line": 8 } },
+    { "promise": "P3", "when": "Always", "never": { "taken": "Twice" }, "source": { "number": "P3", "line": 9 } }
+  ]
+}
+"#

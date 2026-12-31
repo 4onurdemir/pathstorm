@@ -1,0 +1,103 @@
+/// The list of commands: what each one takes. The command line, its help and the tools for agents are all made from it.
+namespace pathstorm.cli
+
+/// `value` is empty for a flag that is only there or not there. `a|b`: one of these.
+pub struct Flag { pub name: str, pub value: str = "", pub en: str, pub tr: str }
+
+pub struct Command {
+    pub name: str
+    /// The word after the command; empty: none.
+    pub takes: str = ""
+    pub flags: Vec<Flag> = []
+    pub en: str
+    pub tr: str
+    /// More for --help.
+    pub more_en: str = ""
+    pub more_tr: str = ""
+    /// Offered to agents as a tool.
+    pub tool: bool = false
+    pub only_reads: bool = false
+}
+
+pub fn commands() -> Vec<Command> {
+    [
+        Command {
+            name: "pick", takes: "answers.json"
+            en: "Before the work starts: is one of these tools needed, and which one? Without answers it prints six questions, with answers it decides by fixed rules."
+            tr: "İşe başlamadan: bu araçlardan biri gerekli mi, hangisi? Cevapsız çağrılınca altı soruyu yazar, cevaplarla sabit kurallara göre karar verir."
+            more_en: "answers.json: the answers, or - to read them from standard input.\nIt answers PLAN, FOLLOW, HOLDS, TABLE (an ordinary test with a table of cases), NONE, or MORE (an answer is missing)."
+            more_tr: "answers.json: cevaplar; - yazılırsa standart girdiden okunur.\nCevabı: PLAN, FOLLOW, HOLDS, TABLO (durum tablosuyla düz test), HİÇBİRİ ya da EKSİK (bir cevap eksik)."
+            tool: true, only_reads: true
+        },
+        Command {
+            name: "plan", takes: "plan.json"
+            flags: [
+                Flag { name: "long", en: "look much further before it gives up", tr: "vazgeçmeden önce çok daha uzağa bak" },
+                Flag { name: "status", en: "only say whether the last result still belongs to the plan of today", tr: "yalnız son sonucun bugünkü plana ait olup olmadığını söyle" },
+                Flag { name: "init", en: "write a plan to start from", tr: "başlangıç için bir plan yaz" },
+            ]
+            en: "Does the plan keep its own promises? Tries every order of its steps, before there is any code."
+            tr: "Plan kendi verdiği sözleri tutuyor mu? Daha kod yokken, adımların bütün sıralarını dener."
+            tool: true
+        },
+        Command {
+            name: "follow", takes: "follow.json"
+            flags: [
+                Flag { name: "only", value: "a,b", en: "only these ways, while you work on them; never SAME", tr: "yalnız bu yollar, üstlerinde çalışırken; sonuç hiçbir zaman AYNI olmaz" },
+                Flag { name: "status", en: "only say whether the last result still belongs to the files of today", tr: "yalnız son sonucun bugünkü dosyalara ait olup olmadığını söyle" },
+                Flag { name: "init", value: "node|php|python", en: "write a driver and its settings to start from", tr: "başlangıç için bir sürücü ve ayar dosyası yaz" },
+            ]
+            en: "Does the real code do what the plan says? Plays the moves of the plan on the code and compares after each one."
+            tr: "Gerçek kod planın dediğini yapıyor mu? Planın hareketlerini kodda oynatır, her adımdan sonra karşılaştırır."
+            tool: true
+        },
+        Command {
+            name: "holds", takes: "settings.json"
+            flags: [
+                Flag { name: "only", value: "a,b", en: "only these orders, while you work on them; never HELD", tr: "yalnız bu sıralar, üstlerinde çalışırken; sonuç hiçbir zaman TUTTU olmaz" },
+                Flag { name: "init", value: "php|typescript|python", en: "write a test and its settings to start from", tr: "başlangıç için bir test ve ayar dosyası yaz" },
+            ]
+            en: "Did the fix hold? Runs your test on the old and the new code: the order that broke it, then its neighbours."
+            tr: "Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra komşu sıralar."
+            tool: true
+        },
+        Command {
+            name: "open", takes: "result"
+            en: "Write a result as one page and show it in the browser. Without a name: the newest one."
+            tr: "Bir sonucu tek sayfa olarak yazar ve tarayıcıda gösterir. Ad yazılmazsa en yenisini."
+            more_en: "result: the name that plan, follow or holds printed, or a file with the output of --json.\nWith PATHSTORM_NO_WINDOW set it only prints where the page is."
+            more_tr: "result: plan, follow ya da holds komutunun yazdığı ad, ya da --json çıktısını içeren bir dosya.\nPATHSTORM_NO_WINDOW tanımlıysa yalnız sayfanın yerini yazar."
+            tool: true
+        },
+        Command {
+            name: "language", takes: "code"
+            flags: [Flag { name: "this-project", en: "for this project only", tr: "yalnız bu proje için" }]
+            en: "Show the language of everything a person reads, or change it: language tr."
+            tr: "İnsanın okuduğu her şeyin dilini gösterir ya da değiştirir: language tr."
+        },
+        Command {
+            name: "doctor"
+            en: "Find what is missing on this computer and say how to repair it."
+            tr: "Bu bilgisayarda eksik olanı bulur, nasıl giderileceğini yazar."
+        },
+        Command {
+            name: "mcp"
+            en: "Offer these commands to coding agents, over standard input and output."
+            tr: "Bu komutları kodlama ajanlarına standart girdi ve çıktı üstünden sunar."
+        },
+    ]
+}
+
+/// Every command takes these.
+pub fn common_flags() -> Vec<Flag> {
+    [
+        Flag { name: "json", en: "print one JSON object instead of words", tr: "sözler yerine tek bir JSON nesnesi yaz" },
+        Flag { name: "lang", value: "tr|en", en: "the language of this answer", tr: "bu cevabın dili" },
+        Flag { name: "help", en: "this text", tr: "bu yazı" },
+    ]
+}
+
+pub fn command_named(name: str) -> Option<Command> {
+    for c in move commands() { if c.name == name { return .Some(c) } }
+    .None
+}

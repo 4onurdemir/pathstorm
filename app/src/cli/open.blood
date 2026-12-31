@@ -1,0 +1,47 @@
+/// `pathstorm open [result]`: one HTML file beside the result, shown in the browser.
+namespace pathstorm.cli
+
+pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let stored = try { load_result(project, name)? } catch {
+        NoResult.Unreadable(path) => { return Outcome { code: BROKEN, text: NoResult.Unreadable(path).text(lang) } },
+        n => { return Outcome { code: USAGE, text: n.text(lang) } },
+    }
+    let .Some(sheet) = pathstorm.page.sheet_of(stored, lang) else {
+        return Outcome { code: BROKEN, text: lang.say("${stored.id} was made by another version. Run it again.", "${stored.id} başka bir sürümün sonucu. Yeniden çalıştır.") }
+    }
+    let html = pathstorm.page.page(sheet)
+    let dir = results_dir(project)
+    let path = std.path.join(dir, "${stored.id}.html")
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let ignore = std.path.join(dir, ".gitignore")
+        if !there(ignore) { std.sys.write_text(ignore, "*\n")? }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(html))?
+    } catch { std.sys.IoError { kind, .. } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+
+    let json = Writing.new()
+    json.text("result", stored.id)
+    json.text("page", path)
+    let quiet = std.sys.Env.var_non_empty("PATHSTORM_NO_WINDOW").is_some()
+    let shown = !quiet && show(path)
+    json.raw("shown", if shown { "true" } else { "false" })
+    let text = lang.say("Page: $path", "Sayfa: $path")
+    if !shown && !quiet { text.push(lang.say("\nThe browser could not be started. Open this file yourself.", "\nTarayıcı açılamadı. Bu dosyayı kendin aç.")) }
+    Outcome { code: OK, text, json: json.done() }
+}
+
+/// Asks the system to show the file with whatever it uses for pages.
+fn show(path: str) -> bool needs { std.sys.Process } {
+    let cmd = match std.os.target() {
+        .MacOs => std.sys.command("open"),
+        .Windows => std.sys.command("explorer.exe"),
+        _ => std.sys.command("xdg-open"),
+    }
+    std.sys.arg(mut cmd, path)
+    std.sys.timeout(mut cmd, 15000000000)
+    try {
+        let done = std.sys.Process.run_status(cmd)?
+        // explorer.exe ends with 1 even when all went well.
+        done.status == .Code { code: 0 } || std.os.target() is .Windows
+    } catch { std.sys.IoError { .. } => false }
+}

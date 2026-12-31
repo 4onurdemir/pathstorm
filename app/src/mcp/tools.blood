@@ -1,0 +1,102 @@
+/// The tools an agent sees, made from the list of commands, and the way from a call back to the words of a command line.
+namespace pathstorm.mcp
+
+/// "plan.json" on the command line is "plan" here.
+fn word_name(c: pathstorm.cli.Command) -> str { c.takes.replace(".json", "") }
+
+fn property(kind: str, about: str, one_of: Vec<str>) -> str {
+    let out = pathstorm.cli.Writing.new()
+    out.text("type", kind)
+    if !one_of.is_empty() { out.texts("enum", one_of) }
+    if !about.is_empty() { out.text("description", about) }
+    out.done()
+}
+
+fn word_about(c: pathstorm.cli.Command) -> str {
+    match c.name {
+        "pick" => "The answers, as an object. Leave it out to get the questions and the form of the answers.",
+        "open" => "The name that plan, follow or holds gave its result. Leave it out for the newest one.",
+        _ => "Path of ${c.takes}. May be left out together with init.",
+    }
+}
+
+fn tool_json(c: pathstorm.cli.Command) -> str {
+    let properties = pathstorm.cli.Writing.new()
+    properties.raw(word_name(c), property(if c.name == "pick" { "object" } else { "string" }, word_about(c), []))
+    for f in c.flags {
+        properties.raw(f.name, property(if f.value.is_empty() { "boolean" } else { "string" }, f.en, if f.value.contains("|") { f.value.split("|") } else { [] }))
+    }
+    properties.raw("project", property("string", "Project folder, as an absolute path. Left out: the folder the server was started in.", []))
+    properties.raw("lang", property("string", "Language of the answer. Left out: the one the user chose.", ["en", "tr"]))
+    let slow = c.name == "plan" || c.name == "follow" || c.name == "holds"
+    // An agent that never waits has to know that an answer can come later.
+    let about = if slow { "${c.en} May answer STILL RUNNING with a number for \"more\"." } else { c.en }
+    described(c.name, about, properties.done(), [], c.only_reads)
+}
+
+fn described(name: str, about: str, properties: str, required: Vec<str>, only_reads: bool) -> str {
+    let schema = pathstorm.cli.Writing.new()
+    schema.text("type", "object")
+    schema.raw("properties", properties)
+    if !required.is_empty() { schema.texts("required", required) }
+    schema.raw("additionalProperties", "false")
+    let out = pathstorm.cli.Writing.new()
+    out.text("name", name)
+    out.text("description", about)
+    out.raw("inputSchema", schema.done())
+    out.raw("annotations", "{\"readOnlyHint\":${if only_reads { "true" } else { "false" }},\"destructiveHint\":false,\"openWorldHint\":false}")
+    out.done()
+}
+
+pub fn tools_json() -> str {
+    let all = [tool_json(c) for c in pathstorm.cli.commands() if c.tool]
+    let more = pathstorm.cli.Writing.new()
+    more.raw("id", property("string", "the number from the earlier answer", []))
+    more.raw("offset", property("number", "where to go on in a long answer; the earlier answer names it", []))
+    all.push(described("more", "Wait for a command that is still running, or read the rest of a long answer.", more.done(), ["id"], true))
+    pathstorm.cli.array(all)
+}
+
+/// A call that cannot be made: what is wrong with it, for the agent.
+@derive(Eq, Show)
+pub struct BadCall { pub text: str }
+
+/// What is to be started. `answers` go into a file, because a command line takes only a file.
+pub struct Call { pub args: Vec<str>, pub folder: str, pub answers: Option<str> }
+
+pub fn call_of(name: str, given: std.json.Value) -> Option<Call> fails { BadCall } {
+    let found = pathstorm.cli.command_named(name)
+    let .Some(c) = found else { return .None }
+    if !c.tool { return .None }
+    let call = Call { args: [name.clone()], folder: "", answers: .None }
+    let word = ""
+    for (key, value) in pathstorm.cli.members_of(given) {
+        // Nothing given is the same as left out.
+        if value.is_null() { continue }
+        if key == word_name(c) && c.name == "pick" {
+            if !value.is_object() { fail BadCall { text: "\"answers\" has to be an object. Call pick without it to see the form." } }
+            call.answers = .Some(value.encode())
+            continue
+        }
+        if key == word_name(c) { word = text_of(key, value)?; continue }
+        if key == "project" { call.folder = text_of(key, value)?; continue }
+        if key == "lang" { call.args.push("--lang=${text_of(key, value)?}"); continue }
+        let .Some(flag) = c.flags.find({ f => f.name == key }) else { fail BadCall { text: "unknown argument: $key" } }
+        if flag.value.is_empty() {
+            let .Some(on) = value.as_bool() else { fail BadCall { text: "\"$key\" has to be true or false" } }
+            if on { call.args.push("--$key") }
+            continue
+        }
+        // A list may come as a list.
+        let text = if value.is_array() { std.text.join([pathstorm.cli.plain(x) for x in pathstorm.cli.items_of(value)], ",") } else { text_of(key, value)? }
+        call.args.push("--$key=$text")
+    }
+    // Behind "--" nothing is a flag any more, whatever it looks like.
+    if !word.is_empty() { call.args.push("--"); call.args.push(word) }
+    .Some(call)
+}
+
+fn text_of(key: str, v: std.json.Value) -> str fails { BadCall } {
+    let .Some(text) = v.as_str() else { fail BadCall { text: "\"$key\" has to be a text" } }
+    text
+}

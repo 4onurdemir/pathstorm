@@ -1,0 +1,71 @@
+/// The command surface: the one place where `plan`, `follow` and `holds` are connected to everything around them (the command line, the server
+/// for agents, the result page). The command line reads the words, builds an `Order` and calls `Work.run`; what comes back is printed, kept for
+/// `open` and turned into an exit code. To connect a part, replace its line in `Work.Live` at the end of this file. Nothing else has to change.
+namespace pathstorm.cli
+
+/// Files are given as the user wrote them, from the folder the program was started in.
+@derive(Eq, Show)
+pub enum Job {
+    /// `long`: look much further before giving up. `status`: only say whether the last result still belongs to the files of today.
+    /// `init`: write a plan to start from.
+    Plan { file: str, long: bool, status: bool, init: bool },
+    /// `only`: ids of routes; such a run is never SAME. `init`: node, php or python.
+    Follow { file: str, only: Vec<str>, status: bool, init: Option<str> },
+    /// `only`: ids of orders; such a run is never HELD. `init`: php, typescript or python.
+    Holds { settings: str, only: Vec<str>, init: Option<str> },
+}
+
+@derive(Eq)
+pub struct Order { pub job: Job, pub lang: pathstorm.plan.Lang }
+
+/// What a command answers.
+@derive(Eq, Show)
+pub struct Outcome {
+    /// See the exit codes below.
+    pub code: u8
+    /// The words for people, in the language of the order.
+    pub text: str
+    /// The same as one JSON object, with the names of `src/plan/contract.ts` and `src/follow/contract.ts`: `open` makes its page from it.
+    pub json: str = "{}"
+}
+
+/// The result holds: HOLDS, SAME, HELD, or simply done.
+pub const OK: u8 = 0
+/// Something was found: BREAKS, HOLE, DISAGREE, NEVER ENDS, DIFFERS, DID NOT HOLD.
+pub const FOUND: u8 = 1
+/// Wrong use, or nothing was tried because a file is wrong.
+pub const USAGE: u8 = 2
+/// Not known: UNSURE, UNKNOWN, or an answer is missing.
+pub const UNSURE: u8 = 4
+/// The tool itself failed, or one of its own files is damaged.
+pub const BROKEN: u8 = 5
+/// Something this needs is not on this computer.
+pub const MISSING: u8 = 6
+
+/// Progress goes to standard error (`std.sys.Stdio.eprintln`), one line at a time; the last line is shown to agents who wait.
+/// Never write to standard output here: that is where the answer goes.
+pub service Work {
+    fn run(order: Order) -> Outcome
+}
+
+/// The real thing.
+pub layer Work.Live: Work needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    fn run(order: Order) -> Outcome {
+        match order.job {
+            .Plan { file, long, status, init } => {
+                if init { plan_init(file, order.lang) } else if status { plan_status(file, here(), order.lang) } else { plan_try(file, long, order.lang) }
+            }
+            .Follow { .. } => not_yet("follow", order.lang),
+            .Holds { .. } => not_yet("holds", order.lang),
+        }
+    }
+}
+
+/// The project of the folder the program was started in.
+fn here() -> Project needs { std.sys.Fs, std.sys.Env } { Project.find(".", home_dir()) }
+
+/// For a part that is not connected.
+fn not_yet(name: str, lang: pathstorm.plan.Lang) -> Outcome {
+    let text = lang.say("\"$name\" is not part of this build yet. Nothing was tried.", "\"$name\" bu sürümde henüz yok. Hiçbir şey denenmedi.")
+    Outcome { code: MISSING, text }
+}

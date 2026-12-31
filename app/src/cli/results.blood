@@ -1,0 +1,125 @@
+/// Results of plan, follow and holds, one file each, for `open`. They belong to this computer and may be deleted at any time.
+namespace pathstorm.cli
+
+/// What a stored result says about itself, and the JSON of the part that made it.
+pub struct Stored { pub id: str, pub kind: str, pub file: str, pub at: str, pub code: u64, pub result: std.json.Value }
+
+pub fn results_dir(p: Project) -> str { std.path.join(p.dir(), "results") }
+/// `holds` of 0.4.0 keeps its records here.
+fn older_dir(p: Project) -> str { std.path.join(p.dir(), "holds") }
+
+/// The id of the stored result. `.None` when it could not be written: the answer is still printed then.
+pub fn keep_result(p: Project, kind: str, file: str, o: Outcome) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let at = std.time.format_rfc3339(now)
+    let day = at[0..19].clone().replace("-", "").replace(":", "").replace("T", "-")
+    let dir = results_dir(p)
+    let json = Writing.new()
+    let id = free_id(dir, "$kind-$day")
+    json.raw("schema", "1")
+    json.text("id", id)
+    json.text("kind", kind)
+    json.text("file", file)
+    json.text("path", std.path.resolve(file) ?? file.clone())
+    json.text("at", at)
+    json.count("code", o.code.to_u64())
+    json.raw("result", o.json)
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let ignore = std.path.join(dir, ".gitignore")
+        if !there(ignore) { std.sys.write_text(ignore, "*\n")? }
+        std.sys.Fs.write_atomic(std.path.join(dir, "$id.json"), std.bytes.of_str(json.done()))?
+        .Some(id)
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Two results within one second get different names.
+fn free_id(dir: str, wanted: str) -> str needs { std.sys.Fs } {
+    let id = wanted.clone()
+    for n in 2..100 {
+        if !there(std.path.join(dir, "$id.json")) { return id }
+        id = "$wanted-$n"
+    }
+    id
+}
+
+/// Newest first. The time stands in the name, behind the kind.
+pub fn result_ids(p: Project) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<(str, str)> = []
+    for dir in [results_dir(p), older_dir(p)] {
+        let entries = std.sys.Fs.list(dir) ?? []
+        for e in entries {
+            if !e.name.ends_with(".json") { continue }
+            let id = e.name[0..e.name.len() - 5].clone()
+            let kind = id.split("-")[0].len()
+            let when = id[kind..id.len()].clone()
+            found.push((when, id))
+        }
+    }
+    found.sort_by { (a: (str, str), b: (str, str)) -> Ordering => b.0.cmp(a.0) }
+    [f.1.clone() for f in found]
+}
+
+@derive(Eq, Show)
+pub enum NoResult { NothingYet, NotThere(str), Unreadable(str) }
+
+/// By name, or the newest one. A file with the output of `--json` will do as well.
+pub fn load_result(p: Project, name: Option<str>) -> Stored needs { std.sys.Fs } fails { NoResult } {
+    let ids = result_ids(p)
+    let wanted = if name is .Some(n) { n.clone() } else { ids.get(0) ?? "" }
+    if wanted.is_empty() { fail NoResult.NothingYet }
+    if ids.contains(wanted) {
+        for dir in [results_dir(p), older_dir(p)] {
+            let path = std.path.join(dir, "$wanted.json")
+            if there(path) { return read_result(path, wanted)? }
+        }
+    }
+    if !there(wanted) { fail NoResult.NotThere(wanted) }
+    let base = std.path.file_name(wanted) ?? wanted.clone()
+    let id = if base.ends_with(".json") { base[0..base.len() - 5].clone() } else { base }
+    read_result(wanted, id)?
+}
+
+/// The newest result of this command about this file.
+pub fn last_result(p: Project, kind: str, file: str) -> Option<Stored> needs { std.sys.Fs } {
+    let wanted = std.path.resolve(file) ?? file.clone()
+    for id in result_ids(p) {
+        if !id.starts_with("$kind-") { continue }
+        let path = std.path.join(results_dir(p), "$id.json")
+        let all = std.json.Value.parse(std.sys.Fs.read_text(path) ?? "") ?? std.json.Value.Null
+        if text_in(all, "path") != wanted { continue }
+        return try { .Some(read_result(path, id)?) } catch { NoResult.NothingYet | NoResult.NotThere(_) | NoResult.Unreadable(_) => .None }
+    }
+    .None
+}
+
+fn read_result(path: str, id: str) -> Stored needs { std.sys.Fs } fails { NoResult } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let all = std.json.Value.parse(text) ?? std.json.Value.Null
+    if !all.is_object() { fail NoResult.Unreadable(path.clone()) }
+    let inside = field_in(all, "result")
+    // The record of 0.4.0 has the settings beside the result; the page needs both.
+    let whole = if !inside.is_object() || field_in(all, "settings").is_object() { all.clone() } else { inside }
+    let kind = kind_of(all, whole)
+    if kind.is_empty() { fail NoResult.Unreadable(path.clone()) }
+    let at = text_in(all, "at")
+    Stored { id: id.clone(), kind, file: text_in(all, "file"), at: if at.is_empty() { text_in(all, "finishedAt") } else { at }, code: count_in(all, "code") ?? 0, result: whole }
+}
+
+/// The names in a result say which command made it.
+fn kind_of(all: std.json.Value, result: std.json.Value) -> str {
+    let kind = text_in(all, "kind")
+    if kind == "plan" || kind == "follow" || kind == "holds" { return kind }
+    if field_in(result, "findings").is_array() { return "plan" }
+    if field_in(result, "differences").is_array() { return "follow" }
+    if field_in(result, "breaking").is_object() || field_in(field_in(result, "result"), "breaking").is_object() { return "holds" }
+    ""
+}
+
+pub fn NoResult.text(n: NoResult, lang: pathstorm.plan.Lang) -> str {
+    match n {
+        .NothingYet => lang.say("There is no result yet. Run plan, follow or holds first.", "Henüz bir sonuç yok. Önce plan, follow ya da holds çalıştır."),
+        .NotThere(name) => lang.say("There is no result \"$name\".", "\"$name\" diye bir sonuç yok."),
+        .Unreadable(path) => lang.say("$path holds no result of plan, follow or holds.", "$path içinde plan, follow ya da holds sonucu yok."),
+    }
+}

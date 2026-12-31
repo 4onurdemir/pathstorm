@@ -1,0 +1,7 @@
+/// Two shorthands for the languages of the contract.
+namespace pathstorm.plan
+
+/// The sentence in this language.
+pub fn Lang.say(l: Lang, en: str, tr: str) -> str { match l { .En => en.clone(), .Tr => tr.clone() } }
+/// The language of the tool's own sentences for a code such as "tr", "tr-TR" or "de".
+pub fn Lang.of(code: str) -> Lang { if code == "tr" || code.starts_with("tr-") { .Tr } else { .En } }

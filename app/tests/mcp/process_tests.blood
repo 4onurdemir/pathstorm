@@ -1,0 +1,173 @@
+/// The server as an agent meets it: the real program, asked over its standard input, answering on its standard output.
+namespace pathstorm.mcp
+
+/// The program under test: PATHSTORM_BIN, or a fresh build of this package.
+fn program(dir: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    if std.sys.Env.var_non_empty("PATHSTORM_BIN") is .Some(path) { return path }
+    let out = "$dir/pathstorm"
+    let cmd = std.sys.command("blood")
+    for a in ["build", "--dev", "-o", out.clone()] { std.sys.arg(mut cmd, a) }
+    std.sys.in_dir(mut cmd, if pathstorm.cli.there("package.blood") { "." } else { "app" })
+    let _ = std.sys.Process.run(cmd)?
+    out
+}
+
+/// A running server and what it has said that nobody has read yet.
+struct Talk { child: std.sys.IoChild, heard: std.bytes.Bytes }
+
+fn Talk.start(path: str, home: str, folder: str) -> Talk needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command(path)
+    std.sys.arg(mut cmd, "mcp")
+    std.sys.in_dir(mut cmd, folder)
+    cmd.env = .Some(["HOME=$home", "LANG=C", "PATHSTORM_NO_WINDOW=1", "PATHSTORM_WAIT_MS=200", "TMPDIR=$home", "PATH=${std.sys.Env.var("PATH") ?? ""}"])
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    Talk { child: std.sys.spawn_io(cmd, options)?, heard: std.bytes.Bytes.new() }
+}
+
+/// Every line of the server has to be one JSON object of the protocol.
+fn Talk.next(mut t: Talk) -> std.json.Value {
+    for _ in 0..200 {
+        let text = t.heard.to_str() ?? ""
+        let at = text.find("\n") catch { NotFound { .. } => std.u64.MAX }
+        if at != std.u64.MAX {
+            t.heard = std.bytes.Bytes.new()
+            t.heard.push_str(text[at + 1..text.len()])
+            let line = std.json.Value.parse(text[0..at]) ?? .Null
+            assert pathstorm.cli.text_in(line, "jsonrpc") == "2.0"
+            return line
+        }
+        let _ = t.child.read_stdout_within(mut t.heard, 100000000) ?? 0
+    }
+    .Null
+}
+
+fn Talk.send(mut t: Talk, line: str) fails { std.sys.IoError } { t.child.write_all(std.bytes.of_str("$line\n"))? }
+fn Talk.ask(mut t: Talk, line: str) -> std.json.Value fails { std.sys.IoError } { t.send(line)?; t.next() }
+fn Talk.call(mut t: Talk, tool: str, args: str) -> str fails { std.sys.IoError } {
+    said(t.ask("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$args}}")?)
+}
+
+/// The text of a tool's answer, with "!" in front when the call failed.
+fn said(m: std.json.Value) -> str {
+    let result = pathstorm.cli.field_in(m, "result")
+    let first = pathstorm.cli.list_in(result, "content").get(0) ?? .Null
+    "${if pathstorm.cli.yes_in(result, "isError") { "!" } else { "" }}${pathstorm.cli.text_in(first, "text")}"
+}
+fn code_of(m: std.json.Value) -> str { pathstorm.cli.plain(pathstorm.cli.field_in(pathstorm.cli.field_in(m, "error"), "code")) }
+
+/// A plan with more situations than anybody looks at, so it takes a while.
+fn big_plan(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = "\"source\":{\"number\":\"AC1\",\"line\":1}"
+    let n = [i for i in 0..8]
+    let facts = std.text.join(["\"f$i\":{\"values\":[0,1,2,3,4,5,6],\"start\":0}" for i in n], ",")
+    let steps = std.text.join(["{\"name\":\"Grow$i\",\"by\":\"Others\",$from}" for i in n], ",")
+    let grow = std.text.join(["{\"step\":\"Grow$i\",\"next\":{\"f$i\":{\"after\":\"f$i\"}},$from}" for i in n], ",")
+    let never = std.text.join(["\"f$i\":6" for i in n], ",")
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.write_text("$folder/plan.md", "- **AC1** Everything grows.\n- **P1** Never all of them.\n")?
+    std.sys.write_text("$folder/plan.json", "{\"name\":\"big\",\"doc\":\"plan.md\",\"types\":{\"facts\":{$facts},\"notes\":{},\"answers\":{\"Nothing\":{},\"Ok\":{}}},\"dies\":{\"forgets\":[]},\"steps\":[$steps,{\"name\":\"Work\",\"by\":\"Product\",\"answers\":[\"Ok\"],$from}],\"flows\":[{\"criterion\":\"AC1\",\"entries\":[{\"step\":\"Work\",\"response\":\"Ok\",$from}]}],\"others\":[$grow],\"promises\":[{\"promise\":\"P1\",\"when\":\"Always\",\"never\":{$never},\"source\":{\"number\":\"P1\",\"line\":2}}]}")?
+}
+
+/// Everything but the end. `dir`: where the projects "work" and "big" are.
+fn converse(mut t: Talk, dir: str) needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError } {
+    let work = "$dir/work"
+    // Broken input is answered and forgotten.
+    assert code_of(t.ask("{bad")?) == "-32700"
+    let hello = pathstorm.cli.field_in(t.ask("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")?, "result")
+    assert pathstorm.cli.text_in(hello, "protocolVersion") == "2025-03-26"
+    assert pathstorm.cli.text_in(pathstorm.cli.field_in(hello, "serverInfo"), "version") == pathstorm.cli.VERSION
+    // Notifications, answers and empty lines get no answer: the next thing we hear is the ping, with its id as it was.
+    t.send("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\n\r\n{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}")?
+    assert pathstorm.cli.text_in(t.ask("{\"jsonrpc\":\"2.0\",\"id\":\"p-1\",\"method\":\"ping\"}")?, "id") == "p-1"
+    for (line, code) in [
+        ("[]", "-32600"), ("7", "-32600"), ("{\"id\":1}", "-32600"), ("{\"id\":1,\"method\":5}", "-32600"), ("{\"id\":1,\"method\":\"resources/list\"}", "-32601"),
+        ("{\"id\":1,\"method\":\"tools/call\"}", "-32602"), ("{\"id\":1,\"method\":\"tools/call\",\"params\":[1]}", "-32602"), ("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"doctor\"}}", "-32602"),
+        ("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"zip\"}}", "-32602"), ("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"plan\",\"arguments\":[]}}", "-32602"),
+    ] { assert "$line ${code_of(t.ask(line)?)}" == "$line $code" }
+    t.child.write_all([123, 34, 255, 254, 10])?
+    assert code_of(t.next()) == "-32700"
+    assert code_of(t.ask(std.text.repeat("x", 9000000))?) == "-32700"
+
+    let tools = pathstorm.cli.list_in(pathstorm.cli.field_in(t.ask("{\"id\":2,\"method\":\"tools/list\"}")?, "result"), "tools")
+    assert std.text.join([pathstorm.cli.text_in(x, "name") for x in tools], " ") == "pick plan follow holds open more"
+    for x in tools { assert pathstorm.cli.text_in(pathstorm.cli.field_in(x, "inputSchema"), "type") == "object" }
+
+    // Missing, wrong and unknown fields are told to the agent, and nothing falls over.
+    for (tool, args, says) in [
+        ("plan", "{}", "pathstorm plan"), ("plan", "{\"plan\":5}", "has to be a text"), ("plan", "{\"plan\":\"p\",\"fast\":true}", "unknown argument: fast"), ("plan", "{\"plan\":\"p\",\"long\":\"yes\"}", "true or false"),
+        ("plan", "{\"plan\":\"none.json\"}", "Nothing was tried"), ("plan", "{\"plan\":\"p\",\"project\":\"work\"}", "absolute path"), ("plan", "{\"plan\":\"p\",\"project\":\"/none/at/all\"}", "absolute path"),
+        ("plan", "{\"plan\":\"p\",\"lang\":\"xx\"}", "cannot be"), ("follow", "{\"follow\":\"none.json\"}", ""), ("holds", "{\"settings\":\"none.json\"}", ""), ("holds", "{\"init\":\"cobol\"}", "cannot be"),
+        ("open", "{\"result\":\"nothing\"}", "There is no result"), ("pick", "{\"answers\":\"fix\"}", "has to be an object"), ("more", "{}", "no answer with this number"), ("more", "{\"id\":\"999\"}", "no answer with this number"),
+    ] {
+        let text = t.call(tool, args)?
+        assert "$tool $args ${text.starts_with("!") && text.contains(says)}" == "$tool $args true"
+    }
+    // A file that looks like a flag is a file.
+    assert t.call("plan", "{\"plan\":\"--init\"}")?.contains("--init cannot be used")
+    assert !pathstorm.cli.there("$work/plan.json")
+
+    assert t.call("pick", "{}")?.contains("[order]")
+    assert t.call("pick", "{\"answers\":{\"work\":{}},\"lang\":\"tr\"}")?.starts_with("[exit 4] EKSİK")
+    assert t.call("plan", "{\"init\":true}")?.starts_with("[exit 0] Written")
+    assert t.call("plan", "{\"plan\":\"plan.json\"}")?.starts_with("[exit 0]")
+    assert t.call("plan", "{\"plan\":\"plan.json\",\"status\":true,\"long\":false,\"init\":null}")?.starts_with("[exit 0]")
+    let page = t.call("open", "{}")?
+    assert page.contains("$work/.pathstorm/results/plan-") || page.contains("/work/.pathstorm/results/plan-")
+    assert pathstorm.cli.there(page.split("Page: ")[1])
+
+    // A slow command gets a number, the server goes on talking, and the end comes with "more".
+    let slow = t.call("plan", "{\"plan\":\"plan.json\",\"project\":\"$dir/big\"}")?
+    assert slow.starts_with("STILL RUNNING")
+    let id = slow.split("id \"")[1].split("\"")[0]
+    assert pathstorm.cli.text_in(t.ask("{\"id\":\"still-here\",\"method\":\"ping\"}")?, "id") == "still-here"
+    let end = slow
+    for _ in 0..300 { if end.starts_with("STILL RUNNING") { end = t.call("more", "{\"id\":\"$id\"}")? } }
+    assert end.starts_with("[exit 4]")
+    assert t.call("more", "{\"id\":$id,\"offset\":100000000}")?.starts_with("[exit") == false
+
+    // A call that is taken back ends its command.
+    t.send("{\"id\":70,\"method\":\"tools/call\",\"params\":{\"name\":\"plan\",\"arguments\":{\"plan\":\"plan.json\",\"long\":true,\"project\":\"$dir/big\"}}}")?
+    t.send("{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":70}}")?
+    let next = (std.num.parse_u64(id) ?? 0) + 1
+    assert t.call("more", "{\"id\":\"$next\"}")?.contains("stopped before")
+}
+
+/// Is no command of this program left?
+fn nothing_runs(path: str) -> bool needs { std.sys.Process } {
+    let look = std.sys.command("pgrep")
+    for a in ["-f", "$path plan"] { std.sys.arg(mut look, a) }
+    try { std.sys.Process.run_status(look)?.stdout == "" } catch { std.sys.IoError { .. } => false }
+}
+
+test "a whole conversation with the real program" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-mcp") { dir =>
+        let path = program(dir)?
+        let home = "$dir/home"
+        let work = "$dir/work"
+        std.sys.Fs.make_dir_all(home)?
+        std.sys.Fs.make_dir_all("$work/.git")?
+        big_plan("$dir/big")?
+        std.sys.Fs.make_dir_all("$dir/big/.git")?
+        let t = Talk.start(path, home, work)?
+        let talked = try converse(mut t, dir)
+
+        // The agent goes away while something runs: the server ends, its command with it, and nothing stays behind.
+        let asked = try t.send("{\"id\":80,\"method\":\"tools/call\",\"params\":{\"name\":\"plan\",\"arguments\":{\"plan\":\"plan.json\",\"long\":true,\"project\":\"$dir/big\"}}}")
+        let Talk { child, .. } = move t
+        let over = std.sys.IoChild.close(move child)?
+        talked?
+        asked?
+        assert over.status == .Code { code: 0 } && over.stderr == ""
+        assert nothing_runs(path)
+
+        // Told to end from outside, it takes its command along as well.
+        let u = Talk.start(path, home, work)?
+        let began = u.call("plan", "{\"plan\":\"plan.json\",\"long\":true,\"project\":\"$dir/big\"}") ?? ""
+        let there = !nothing_runs(path)
+        let told = try std.sys.Process.kill(u.child.pid().to_u64(), 15)
+        let last = std.sys.IoChild.wait(move u.child)?
+        assert began.starts_with("STILL RUNNING") && there && told.is_ok() && last == .Code { code: 0 }
+        assert nothing_runs(path)
+        for e in std.sys.Fs.list(home)? { assert !e.name.starts_with("pathstorm-") }
+    }? }
+}

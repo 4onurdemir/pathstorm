@@ -1,0 +1,42 @@
+/// The texts of --help, made from the list of commands.
+namespace pathstorm.cli
+
+fn exits(lang: pathstorm.plan.Lang) -> str {
+    lang.say(
+        "Exit codes: 0 it holds, or simply done; 1 something was found; 2 wrong use, nothing was tried; 4 not known; 5 the tool or one of its files is damaged; 6 something is missing here.",
+        "Çıkış kodları: 0 tutuyor ya da iş yapıldı; 1 bir şey bulundu; 2 yanlış kullanım, hiçbir şey denenmedi; 4 bilinmiyor; 5 araç ya da bir dosyası bozuk; 6 burada bir şey eksik."
+    )
+}
+
+/// All commands, one line each.
+pub fn overview(lang: pathstorm.plan.Lang) -> str {
+    let out = "pathstorm <${lang.say("command", "komut")}> [--json] [--lang tr|en] [--help]\n\n"
+    for c in move commands() {
+        out.push("  ")
+        std.text.push_pad_end(mut out, c.name, 10, std.text.Char(32))
+        out.push(lang.say(c.en, c.tr))
+        out.push("\n")
+    }
+    out.push("\n")
+    out.push(lang.say(
+        "A new thing with states and rules: pick, plan, write the code, follow. A bug that depends on order or timing: pick, repair it, holds.\n",
+        "Durumu ve kuralı olan yeni bir iş: pick, plan, kodu yaz, follow. Sıraya ya da zamana bağlı bir hata: pick, onar, holds.\n"
+    ))
+    out.push(exits(lang))
+    out
+}
+
+pub fn help_for(c: Command, lang: pathstorm.plan.Lang) -> str {
+    let out = "pathstorm ${c.name}"
+    if !c.takes.is_empty() { out.push(" [${c.takes}]") }
+    let flags = [f.clone() for f in c.flags]
+    for f in move common_flags() { flags.push(f) }
+    for f in flags { out.push(" [${written(f)}]") }
+    out.push("\n\n${lang.say(c.en, c.tr)}\n\n")
+    for f in flags { out.push("  ${written(f)}: ${lang.say(f.en, f.tr)}\n") }
+    if !c.more_en.is_empty() { out.push("\n${lang.say(c.more_en, c.more_tr)}\n") }
+    out.push("\n${exits(lang)}")
+    out
+}
+
+fn written(f: Flag) -> str { if f.value.is_empty() { "--${f.name}" } else { "--${f.name} ${f.value}" } }

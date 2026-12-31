@@ -1,0 +1,96 @@
+/// The loop around the server: one task reads lines, the other one answers.
+namespace pathstorm.mcp
+
+/// Longer than any sensible message. The rest of such a line is thrown away, and the next line counts again.
+const LONGEST_LINE: u64 = 8000000
+/// How often running commands are looked at.
+const GLANCE: u64 = 15000000
+/// With nothing to do, only a signal is waited for besides the next line.
+const IDLE: u64 = 500000000
+/// After the last line, quick commands may still end: a script sends its questions and closes the door.
+const FAREWELL: u64 = 2000000000
+
+pub fn serve() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Signals, std.tasks.Tasks } {
+    let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("pathstorm cannot find its own program"); return pathstorm.cli.BROKEN } }
+    let folder = std.path.join(std.sys.temp_dir(), "pathstorm-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+    std.sys.Fs.create_dir_mode(folder, 448) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("$folder: ${kind.message()}"); return pathstorm.cli.BROKEN } }
+    // Opened before the reader starts, so that every thread leaves these signals to us.
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln(kind.message()); return pathstorm.cli.BROKEN } }
+    let server = Server.new(program, folder, patience())
+    let lines = std.sync.Channel.new<Vec<u8>>(64)
+    scope {
+        let sink = lines.sink()
+        let reader = fork { read_lines(sink) }
+        let heard = answer_all(mut server, lines, signals)
+        Server.close(move server)
+        std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$folder: ${kind.message()}") }
+        // The reader would wait for the next line for ever.
+        if !heard { std.sys.Process.exit(0) }
+        reader.join_ok()
+        std.sync.Sink.release(move sink)
+    }
+    std.sync.Channel.release(move lines)
+    std.sys.SignalWatcher.close(move signals) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln(kind.message()) }
+    0
+}
+
+/// The waiting time can be set for agents that give up earlier than most.
+fn patience() -> Patience needs { std.sys.Env } {
+    let ms = std.num.parse_u64(std.sys.Env.var("PATHSTORM_WAIT_MS") ?? "") ?? 40000
+    Patience { wait: std.num.clamp<u64>(ms, 50, 600000) * 1000000 }
+}
+
+/// `false`: nobody reads the answers any more, or the server was told to end.
+fn answer_all(mut server: Server, lines: std.sync.Channel<Vec<u8>>, signals: std.sys.SignalWatcher) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Signals } {
+    let open = true
+    let end: u64 = 0
+    while open || server.is_busy() && std.sys.Clock.now() < end {
+        if (std.sys.Signals.try_recv(signals) ?? .None).is_some() { return false }
+        let out: Vec<str> = []
+        if open {
+            match lines.recv_timeout(if server.is_busy() { GLANCE } else { IDLE }) {
+                .Ok(line) => { out = server.receive(line) }
+                .Err(.Timeout) => {}
+                .Err(.Closed) => {
+                    open = false
+                    end = std.sys.Clock.now() + FAREWELL
+                }
+            }
+        } else { std.sys.Clock.sleep(std.time.millis(10)) }
+        for a in server.due() { out.push(a.clone()) }
+        for a in out { if !say(a) { return false } }
+    }
+    true
+}
+
+fn say(answer: str) -> bool needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out_no_sigpipe("$answer\n")?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Everything from standard input, line by line, until its end.
+fn read_lines(sink: std.sync.Sink<Vec<u8>>) needs { std.sys.Stdio } {
+    let rest: Vec<u8> = []
+    let too_long = false
+    while true {
+        let chunk = std.bytes.Bytes.with_capacity(65536)
+        let n = std.sys.Stdio.read_in(mut chunk) catch { std.sys.IoError { .. } => 0 }
+        for b in chunk.view_of() {
+            if b != 10 {
+                if rest.len() < LONGEST_LINE { rest.push(b) } else { too_long = true }
+                continue
+            }
+            hand_over(sink, std.mem.take(mut rest), too_long)
+            too_long = false
+        }
+        if n == 0 { break }
+    }
+    hand_over(sink, move rest, too_long)
+    sink.close()
+}
+
+fn hand_over(sink: std.sync.Sink<Vec<u8>>, move line: Vec<u8>, too_long: bool) {
+    // Cut in the middle it is no JSON any more, and the agent hears just that.
+    if too_long { line.truncate(1) }
+    if line.is_empty() || line.len() == 1 && line[0] == 13 { return }
+    let _ = sink.send(move line)
+}

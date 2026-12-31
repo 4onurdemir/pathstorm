@@ -1,0 +1,148 @@
+/// Reads the answers of an agent. An answer that only looks like one is a problem, and all problems are named at once.
+namespace pathstorm.pick
+
+pub struct Given { pub answers: Answers, pub problems: Vec<Problem>, pub paths: Vec<str>, pub plan: str = "" }
+
+@derive(Eq, Show)
+pub enum Problem {
+    NotJson,
+    Missing(str),
+    BadWord { key: str, one_of: str },
+    /// No reason, or a word that is none.
+    NoWhy(str),
+    /// The same reason was given for two questions.
+    SameWhy { first: str, second: str },
+    NoPlace(str),
+    /// The sentence says what is wrong with it.
+    BadPlace { key: str, text: str },
+    NoReason,
+    Overlaps(u64),
+    /// One rule of the database cannot hold back what goes out.
+    GoesOut(str),
+    NoPlanFile(str),
+}
+
+pub const WORKS: str = "new|rewrite|written|fix|change"
+pub const NO_ORDERS: str = "read-only|never-overlaps|independent-data|same-result|one-rule|guarded"
+
+pub fn read_answers(text: str, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang) -> Given needs { std.sys.Fs } {
+    let v = std.json.Value.parse(text) ?? std.json.Value.Null
+    let problems: Vec<Problem> = []
+    let empty = Answers { work: .New, order: .Unsure, no_order: .None, harm: .Unsure, guard: .Unsure, table: .Unsure, read_again: false, plan_holds: false }
+    if !v.is_object() { return Given { answers: empty, problems: [.NotJson], paths: [] } }
+
+    let work = work_of(v, mut problems)
+    let has_code = work != .Some(.New)
+    let reasons: Vec<(str, str)> = []
+    why_of(v, "work", mut problems, mut reasons)
+    if work == .Some(.Written) {
+        let plan = pathstorm.cli.text_in(pathstorm.cli.field_in(v, "work"), "plan")
+        if plan.is_empty() || !pathstorm.cli.there(plan) { problems.push(.NoPlanFile(plan.clone())) }
+        let holds = plan_held(project, plan)
+        return Given { answers: Answers { work: .Written, plan_holds: holds, ..empty }, problems, paths: [], plan }
+    }
+    // New work has no code to point at; a place that is given is looked at all the same.
+    if has_code { places_of(pathstorm.cli.field_in(v, "work"), "work", true, project, lang, mut problems) }
+
+    let paths = paths_of(v, has_code, project, lang, mut problems, mut reasons)
+    let order = reply_of(v, "order", has_code, project, lang, mut problems, mut reasons)
+    let harm = reply_of(v, "harm", has_code, project, lang, mut problems, mut reasons)
+    let guard = reply_of(v, "guard", has_code, project, lang, mut problems, mut reasons)
+    let table = reply_of(v, "table", has_code, project, lang, mut problems, mut reasons)
+    let no_order = if order == .No { no_order_of(v, paths, mut problems) } else { Option<NoOrder>.None }
+    let again = pathstorm.cli.yes_in(v, "readAgain")
+    Given {
+        answers: Answers { work: work ?? .New, order, no_order, harm, guard, table, read_again: again, plan_holds: false }
+        problems
+        paths: [p.name.clone() for p in paths]
+    }
+}
+
+fn work_of(v: std.json.Value, mut problems: Vec<Problem>) -> Option<Work> {
+    let at = pathstorm.cli.field_in(v, "work")
+    if !at.is_object() { problems.push(.Missing("work")); return .None }
+    match pathstorm.cli.text_in(at, "answer") {
+        "new" => .Some(.New), "rewrite" => .Some(.Rewrite), "written" => .Some(.Written), "fix" => .Some(.Fix), "change" => .Some(.Change),
+        _ => { problems.push(.BadWord { key: "work", one_of: WORKS }); .None },
+    }
+}
+
+/// One answer of yes, no or unsure, with its reason and its places.
+fn reply_of(v: std.json.Value, key: str, has_code: bool, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang, mut problems: Vec<Problem>, mut reasons: Vec<(str, str)>) -> Reply needs { std.sys.Fs } {
+    let at = pathstorm.cli.field_in(v, key)
+    if !at.is_object() { problems.push(.Missing(key.clone())); return .Unsure }
+    let reply: Reply = match pathstorm.cli.text_in(at, "answer") {
+        "yes" => .Yes, "no" => .No, "unsure" => .Unsure,
+        _ => { problems.push(.BadWord { key: key.clone(), one_of: "yes|no|unsure" }); .Unsure },
+    }
+    why_of(v, key, mut problems, mut reasons)
+    places_of(at, key, has_code, project, lang, mut problems)
+    reply
+}
+
+/// A reason has to say something, and something of its own.
+fn why_of(v: std.json.Value, key: str, mut problems: Vec<Problem>, mut reasons: Vec<(str, str)>) {
+    let at = pathstorm.cli.field_in(v, key)
+    if !at.is_object() { return }
+    let why = std.text.lower(std.text.trim(pathstorm.cli.text_in(at, "why")))
+    if why.len() < 12 || (std.text.split_whitespace(why).len() < 3 && std.text.is_ascii(why)) { problems.push(.NoWhy(key.clone())); return }
+    for r in reasons { if r.1 == why { problems.push(.SameWhy { first: r.0.clone(), second: key.clone() }); return } }
+    reasons.push((key.clone(), why))
+}
+
+fn places_of(at: std.json.Value, key: str, needed: bool, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang, mut problems: Vec<Problem>) needs { std.sys.Fs } {
+    let places = pathstorm.cli.list_in(at, "places")
+    if places.is_empty() && needed { problems.push(.NoPlace(key.clone())) }
+    for p in places {
+        if project.place_problem(pathstorm.cli.plain(p), lang) is .Some(text) { problems.push(.BadPlace { key: key.clone(), text }) }
+    }
+}
+
+struct Path { name: str, goes_out: bool }
+
+/// Everything that writes the same data or acts outside: web, API, queue, scheduled job, script, a payment, a mail.
+fn paths_of(v: std.json.Value, has_code: bool, project: pathstorm.cli.Project, lang: pathstorm.plan.Lang, mut problems: Vec<Problem>, mut reasons: Vec<(str, str)>) -> Vec<Path> needs { std.sys.Fs } {
+    let at = pathstorm.cli.field_in(v, "paths")
+    if !at.is_object() { problems.push(.Missing("paths")); return [] }
+    // How the agent looked for them; an empty list needs it most.
+    why_of(v, "paths", mut problems, mut reasons)
+    let out: Vec<Path> = []
+    for p in pathstorm.cli.list_in(at, "list") {
+        let name = pathstorm.cli.text_in(p, "name")
+        if name.is_empty() { problems.push(.Missing("paths: name")); continue }
+        places_of(p, "paths: $name", has_code, project, lang, mut problems)
+        out.push(Path { name, goes_out: pathstorm.cli.yes_in(p, "goesOut") })
+    }
+    out
+}
+
+/// The reason for "the order does not matter", as far as it can be believed.
+fn no_order_of(v: std.json.Value, paths: Vec<Path>, mut problems: Vec<Problem>) -> Option<NoOrder> {
+    let at = pathstorm.cli.field_in(v, "order")
+    let reason: NoOrder = match pathstorm.cli.text_in(at, "reason") {
+        "read-only" => .ReadOnly, "never-overlaps" => .NeverOverlaps, "independent-data" => .IndependentData,
+        "same-result" => .SameResult, "one-rule" => .OneRule, "guarded" => .Guarded,
+        _ => { problems.push(.NoReason); return .None },
+    }
+    if reason == .ReadOnly || reason == .Guarded { return .Some(reason) }
+    // A lock under another name is still a lock.
+    if speaks_of_lock(pathstorm.cli.text_in(at, "why")) { return .Some(.Guarded) }
+    if reason == .NeverOverlaps && paths.len() > 1 { problems.push(.Overlaps(paths.len())) }
+    if reason == .OneRule { for p in paths { if p.goes_out { problems.push(.GoesOut(p.name.clone())) } } }
+    .Some(reason)
+}
+
+fn speaks_of_lock(why: str) -> bool {
+    let text = std.text.lower(why)
+    if text.contains("for update") { return true }
+    for word in std.text.split_whitespace(text) {
+        let bare = std.text.trim_bytes(word) { b => !std.text.is_ascii_alnum(b) }
+        for start in ["lock", "mutex", "transaction", "semaphore", "kilit", "kilid"] { if bare.starts_with(start) { return true } }
+    }
+    false
+}
+
+/// Was the last kept result of this plan HOLDS? `follow` looks again whether it is still the same plan.
+fn plan_held(project: pathstorm.cli.Project, plan: str) -> bool needs { std.sys.Fs } {
+    if pathstorm.cli.last_result(project, "plan", plan) is .Some(last) { last.code == 0 } else { false }
+}

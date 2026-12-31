@@ -1,0 +1,79 @@
+/// What is missing on this computer, each with the way to repair it.
+namespace pathstorm.cli
+
+struct Finding { name: str, good: bool, needed: bool, text: str, repair: str }
+
+/// `pathstorm doctor`: only what the tool cannot work without makes it fail.
+pub fn doctor(project: Project, home: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env } {
+    let found: Vec<Finding> = [language_finding(project, home, lang), folder_finding(project, lang), git_finding(lang)]
+    for f in drivers(lang) { found.push(f.clone()) }
+    let lines: Vec<str> = ["pathstorm $VERSION"]
+    let items: Vec<str> = []
+    let missing = false
+    for f in found {
+        lines.push("${if f.good { "+" } else if f.needed { "!" } else { "-" }} ${f.text}")
+        if !f.good {
+            lines.push("    ${f.repair}")
+            if f.needed { missing = true }
+        }
+        let item = Writing.new()
+        item.text("name", f.name)
+        item.raw("ok", if f.good { "true" } else { "false" })
+        item.raw("needed", if f.needed { "true" } else { "false" })
+        item.text("text", f.text)
+        if !f.good { item.text("repair", f.repair) }
+        items.push(item.done())
+    }
+    let json = Writing.new()
+    json.text("version", VERSION)
+    json.raw("checks", array(items))
+    Outcome { code: if missing { MISSING } else { OK }, text: std.text.join(lines, "\n"), json: json.done() }
+}
+
+fn language_finding(project: Project, home: str, lang: pathstorm.plan.Lang) -> Finding needs { std.sys.Fs } {
+    let repair = lang.say("Ask the user, then: pathstorm language <code>", "Kullanıcıya sor, sonra: pathstorm language <kod>")
+    for path in [project_settings(project), user_settings(home)] {
+        let code = try { language_in(path)? } catch {
+            Damaged { path } => { return Finding { name: "language", good: false, needed: true, text: lang.say("$path names no language", "$path bir dil adı içermiyor"), repair } }
+        }
+        if code is .Some(c) {
+            let name = language_name(c)
+            return Finding { name: "language", good: true, needed: true, text: lang.say("language: $name", "dil: $name"), repair: "" }
+        }
+    }
+    Finding { name: "language", good: false, needed: true, text: lang.say("no language is chosen yet", "henüz dil seçilmedi"), repair }
+}
+
+/// Results are kept in the project, so its folder must take files.
+fn folder_finding(project: Project, lang: pathstorm.plan.Lang) -> Finding needs { std.sys.Fs } {
+    let trial = std.path.join(project.root, ".pathstorm-trial")
+    let good = try {
+        std.sys.write_text(trial, "")?
+        std.sys.Fs.remove(trial)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    Finding {
+        name: "folder", good, needed: true
+        text: if good { lang.say("project folder: ${project.root}", "proje klasörü: ${project.root}") } else { lang.say("nothing can be written into ${project.root}", "${project.root} içine yazılamıyor") }
+        repair: lang.say("Start pathstorm in a folder that belongs to you", "pathstorm'u sana ait bir klasörde başlat")
+    }
+}
+
+fn git_finding(lang: pathstorm.plan.Lang) -> Finding needs { std.sys.Env, std.sys.Fs } {
+    tool("git", "git", lang.say("only needed when the old code is a commit", "yalnız eski kod bir commit olarak verilince gerekir"), lang)
+}
+
+/// The languages a driver or a test can be written in. None of them is needed by the tool itself.
+fn drivers(lang: pathstorm.plan.Lang) -> Vec<Finding> needs { std.sys.Env, std.sys.Fs } {
+    let why = lang.say("only needed for projects written in it", "yalnız bu dille yazılmış projelerde gerekir")
+    [tool(p, p, why, lang) for p in ["node", "php", "python3"]]
+}
+
+fn tool(name: str, program: str, why: str, lang: pathstorm.plan.Lang) -> Finding needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.which(program, .AllowScripts) is .Some(path) { return Finding { name: name.clone(), good: true, needed: false, text: "$name: $path", repair: "" } }
+    Finding {
+        name: name.clone(), good: false, needed: false
+        text: lang.say("$name was not found; $why", "$name bulunamadı; $why")
+        repair: lang.say("Install $name if you need it", "Gerekiyorsa $name kur")
+    }
+}
