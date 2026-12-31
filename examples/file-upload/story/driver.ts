@@ -1,5 +1,5 @@
 /** Calls the real upload code for the proof. It reports what the database says and never what the map expects. */
-import { rmSync, mkdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { drive } from './pathstorm.ts'
 
@@ -18,8 +18,9 @@ await drive({
     await pool.query('DELETE FROM uploads')
     await pool.query('DELETE FROM seen_as_finished')
     await pool.query("REPLACE INTO quota VALUES ('u', 0)")
-    rmSync('disk', { recursive: true, force: true })
     mkdirSync('disk', { recursive: true })
+    // The folder stays: another process may be starting in it.
+    for (const file of readdirSync('disk')) rmSync(`disk/${file}`, { force: true })
   },
   observe: async () => ({
     'quota used': await number('SELECT used AS n FROM quota'),

@@ -1,4 +1,4 @@
-import { rmSync, mkdirSync } from 'node:fs'
+import { readdirSync, rmSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { drive } from './pathstorm.ts'
 
@@ -41,8 +41,8 @@ await drive({
     await pool.query('CREATE TABLE IF NOT EXISTS uploads (seq INT AUTO_INCREMENT UNIQUE, id VARCHAR(9) PRIMARY KEY, user VARCHAR(9), status VARCHAR(20), started DATETIME DEFAULT CURRENT_TIMESTAMP)')
     await pool.query('DELETE FROM uploads')
     await pool.query("REPLACE INTO quota VALUES ('u', 0)")
-    rmSync('disk', { recursive: true, force: true })
-    mkdirSync('disk', { recursive: true }) // another process may be starting
+    // The folder stays: another process may be starting in it.
+    for (const file of readdirSync('disk')) rmSync(`disk/${file}`, { force: true })
   },
   observe: async () => {
     const [[quota]] = await pool.query("SELECT used FROM quota WHERE user = 'u'")
