@@ -75,4 +75,15 @@ test "names that the plan does not have are refused" {
         assert mistakes.contains("notCompared.token: the plan has no such fact") && mistakes.contains("notPlayed.Chargse: the plan has no such move")
     }
 }
-test "a driver that is gone before it is killed: its end is no kill" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { seconds: 2, ..liar("leaves-when-idle") }, .Some(.Unknown), "The process could not be killed at \"Dies\"")? } }
+test "a driver that is gone before it is killed: its end is no kill" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("lie")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), liar("leaves-when-idle"))?
+        // Only the way that is nothing but a death: looking for the family takes longer than the driver stays.
+        let death = [r.clone() for r in pay_ways().routes if r.turns.len() == 1 && r.turns[0].move_.step == pathstorm.plan.DIES]
+        let r = run_exam(tmp.path(), pathstorm.plan.Routes { routes: death, moves: 1, cut: false }, .Holds)?
+        assert r.word == .Unknown && r.kills == 0 && doubts_text(r).contains("The process could not be killed at \"Dies\"")
+    }
+}
+test "a driver that closes its output and stays" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("shuts-up") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }

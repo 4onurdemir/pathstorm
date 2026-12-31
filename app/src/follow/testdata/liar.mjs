@@ -35,6 +35,7 @@ if (mode === 'serves') {
   await new Promise((r) => connect(port, '127.0.0.1', r))
   appendFileSync('ports', `${port}\n`); appendFileSync('seen', `${process.env.PATHSTORM_TMP}\n`)
 }
+if (mode === 'shuts-up') process.stdout.destroy()
 if (mode === 'edits-the-plan') appendFileSync('plan.md', '- AC9: something new\n')
 // Ctrl+C at the tool, in the middle of a question.
 if (mode === 'interrupts') process.kill(process.ppid, 'SIGINT')
@@ -45,7 +46,7 @@ if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 3 & exit 0'], { 
 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, do: what, step, stop } = JSON.parse(line)
-  if (mode === 'silent' || mode === 'interrupts') continue
+  if (mode === 'silent' || mode === 'shuts-up' || mode === 'interrupts') continue
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
   if (what !== 'step') { if (what === 'start') { starts++; save(START); if (mode === 'leaves-when-idle') setTimeout(() => process.exit(0), 8) } say({ id, status: told(load()) }); continue }

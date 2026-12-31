@@ -100,6 +100,8 @@ pub fn Driver.ask(mut d: Driver, question: str, at: str, seconds: u64) -> std.js
         if !d.hear(std.num.min(left, 50 * MS)) {
             // The last lines may still be on their way when the end is noticed.
             if d.ended(200) is .Some(how) { if d.reply(true) is .Some(v) { return v }; fail Trouble { doubt: .Ended { at: at.clone(), how } } }
+            // It may have closed its output and still run: then nobody waits above.
+            std.sys.Clock.sleep(std.time.millis(1))
         }
     }
     fail Interrupted {}
