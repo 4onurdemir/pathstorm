@@ -35,9 +35,15 @@ export function formatScenarios(set: ScenarioSet, doc: MapDoc, w: ScenarioWords,
 /** What was reached and, above all, what was not. */
 export function coverageText(set: ScenarioSet, doc: MapDoc, w: ScenarioWords): string[] {
   const c = set.coverage, label = (id: string) => doc.steps.find((s) => s.id === id)?.label ?? id
+  const guard = (id: string) => doc.safeguards.find((s) => s.id === id)?.label ?? doc.assumptions.find((a) => a.id === id)?.text ?? id
   return [
     w.coverage(set.scenarios.length, c.covered, c.targets, w.level[c.level]),
     ...(c.uncovered ? [w.uncovered(c.uncovered, c.missing.slice(0, 5).join(', '))] : []),
+    ...(c.guards ? [
+      w.guards(c.guards.covered, c.guards.targets), ...(c.guards.missing.length ? [w.guardsMissing(c.guards.missing.join(', '))] : []),
+      ...(c.guards.harmless.length ? [w.harmless(c.guards.harmless.map((id) => `"${guard(id)}" [${id}]`).join('; '))] : []),
+      ...c.guards.unexamined.map((u) => w.unexamined(guard(u.id), u.reason)),
+    ] : []),
     ...(c.afterBreak ? [w.afterBreak(c.afterBreak)] : []),
     ...(c.neverPossible.length ? [w.neverPossible(c.neverPossible.map(label).join('; '))] : []),
     w.onlyOrder,

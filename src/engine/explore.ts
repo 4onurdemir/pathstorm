@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { AfterFix, Exploration, Finding, Gate, MapDoc, PathStep, Result, RunEvent, Verdict } from '../contract.ts'
 import { names } from '../names.ts'
-import { wordless } from '../words.ts'
+import { stuckRule, wordless } from '../words.ts'
 import { compileMap } from './compile.ts'
 import { badAllowed, decide, idProblems, neverRan, toPath, type Evidence } from './gates.ts'
 import { currentEngine, isKnownEngine } from './version.ts'
@@ -275,15 +275,9 @@ async function findCrash(play: Play, fixes: string[], message: string): Promise<
   return { ...run.trail, message: run.message }
 }
 
-/** The one rule no map writes down, so the tool has to say it. */
-const STUCK: Record<string, [harm: string, expected: string]> = {
-  en: ['Somebody waits for ever.', 'Work that was started can always be finished.'],
-  tr: ['Biri sonsuza kadar bekler.', 'Başlayan her iş bitebilmeli.'],
-}
-
 /** One possible bug per broken rule, plus one for stuck work. The agent writes the sentences for people. */
 function findingsOf(doc: MapDoc, explorations: Exploration[]): Finding[] {
-  const stuck = STUCK[doc.language.split(/[-_]/)[0].toLowerCase()] ?? STUCK.en
+  const stuck = stuckRule(doc)
   const out: Finding[] = [], had = new Set<string>()
   for (const e of explorations) {
     if (e.verdict !== 'POSSIBLE_BUG') continue
@@ -367,12 +361,12 @@ export async function checkMap(mapDir: string, engine = currentEngine): Promise<
 }
 
 /** Writes nothing and judges nothing: every transition, for replaying the map on real code. */
-export async function exportTransitions(mapDir: string, opts: { fixes?: string[]; maxStates?: number; engine?: string } = {}): Promise<string[]> {
+export async function exportTransitions(mapDir: string, opts: { fixes?: string[]; /** Safeguards and assumptions switched off. */ off?: string[]; maxStates?: number; engine?: string } = {}): Promise<string[]> {
   const map = await loadMap(mapDir)
   const compiled = await compileMap(map.source, opts.engine)
   if (!compiled.ok) throw new Error(`map.blood does not compile:\n${compiled.error}`)
   const limit = opts.maxStates ?? EXPORT_LIMIT
-  const run = await runProgram(compiled.program, map.doc, { fixes: opts.fixes, maxStates: limit, exportUpTo: limit })
+  const run = await runProgram(compiled.program, map.doc, { fixes: opts.fixes, off: opts.off, maxStates: limit, exportUpTo: limit })
   if (run.ending !== 'finished' || !run.summary?.complete) throw new Error(`the map could not be exported: ${run.message || `more than ${limit} states`}`)
   return transitionLines(run, map.hash)
 }

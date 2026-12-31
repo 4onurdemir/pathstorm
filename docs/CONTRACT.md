@@ -115,12 +115,14 @@ type Result = {
 `NO_BUG_PATH` needs all of: exploration finished, control rule caught, every rule held and tested (a rule with a confirmed `cannotBreak` is listed apart; at least one other rule must be able to fail), every step changed state or has `offReason`, no bound hit silently, stuck check meaningful.
 
 ## transitions.ndjson (engine export, read by bind)
-`{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed, an accepted line may carry `breaks:[rule]` and `when:[rule]` for the state `to` (read by `scenarios`) · `{type:'end',transitions}`.
+`{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed, an accepted line may carry `breaks:[rule]` and `when:[rule]` for the state `to`, and `done:true` if no work is open there (the head has `done` for the start); read by `scenarios` · `{type:'end',transitions}`.
 
 ## Test scenarios (`scenarios --format json`, one JSON object per line)
-`{id,title,layers:['order'],steps:[{step,actor,text,result:'accepted'|'refused'}],values:[],expected:[{text,from:'rule'|'decision-needed',rule?}],why,severity:'high'|'medium'|'low',covers:[target]}`
-What to expect comes from the rules. What the map does today is never given as a rule: where no rule speaks, `from` is `decision-needed`. `result` is what the map does with the step today.
+`{id,title,layers:['order'],steps:[{step,actor,text,result:'accepted'|'refused'}],values:[],expected:[{text,from:'rule'|'decision-needed',rule?}],why,severity:'high'|'medium'|'low',covers:[target],guards?:[id]}`
+What to expect comes from the rules. What the map does today is never given as a rule: where no rule speaks, `from` is `decision-needed`. `result` is what the map, with every protection in place, does with the step today.
 A target is up to one, two or three steps in a row (`a>b`, by `--level`), a last step that has just stopped being possible (`a>!b`), or steps that end by breaking a rule (`a>b#rule`).
+`guards` names the safeguards and assumptions a scenario tests. Switched off alone, each of them lets exactly these steps break the rules under `expected`; with all of them on, the steps marked `refused` do not happen, and `expected` says in words which steps must not happen or must have no effect. Such a scenario is always `high`; its targets are `~guard#rule`. `rule: "stuck"` is the rule no map writes down: work that was started can always be finished.
+With `--json`, `coverage.guards` holds `{targets,covered,missing,harmless,unexamined:[{id,reason}]}`; `harmless`: without it no further rule breaks, so no scenario can show that it is missing.
 
 ## Local server, besides `/api/runs`
 `GET /api/settings` -> `{language}`: the chosen language, also one the tool has no sentences in.

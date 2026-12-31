@@ -10,13 +10,14 @@
  * same `from` and `step` mean the map allows any of those results. A refused line may carry
  * `"bound":"name"`: there the map ran out of room, which says nothing about the code, so it is not
  * replayed. An accepted line may name the rules broken in `to` (`"breaks":["paid_once"]`) and the
- * conditional rules whose condition holds there (`"when":[…]`). The replay ignores both; the test
- * scenarios are chosen by them.
+ * conditional rules whose condition holds there (`"when":[…]`), and say that no work is open there
+ * (`"done":true`; for the start it stands in the head). The replay ignores these; the test scenarios
+ * are chosen by them.
  */
 import { canonical, CannotCompare, type State, type Value } from './types.ts'
 
 export type Transition = { from: State; step: string; accepted: boolean; to: State; bound?: string }
-export type Head = { schema: 1; mapHash: string; start: State; steps: string[]; hidden?: string[] }
+export type Head = { schema: 1; mapHash: string; start: State; steps: string[]; hidden?: string[]; /** Whether no work is open at the start. */ done?: boolean }
 export type Expected = { accepted: boolean; to: string; bound?: string }
 export type TransitionMap = {
   head: Head
@@ -27,8 +28,8 @@ export type TransitionMap = {
   /** Lines that can be replayed, and lines that only say where the map ends. */
   transitions: number
   atBound: number
-  /** Per state key: rules broken there, and conditional rules whose condition holds there. Only states that have any. */
-  marks?: Map<string, { breaks: string[]; when: string[] }>
+  /** Per state key: rules broken there, and conditional rules whose condition holds there. `done`: no work is open. Only states that have any of these. */
+  marks?: Map<string, { breaks: string[]; when: string[]; done: boolean }>
 }
 
 const isState = (v: unknown): v is State => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -64,7 +65,7 @@ export function parseTransitions(text: string | readonly string[]): TransitionMa
     if (!isState(from) || !isState(to) || typeof step !== 'string' || typeof accepted !== 'boolean') return fail(at, 'needs from, step, accepted and to')
     if (!head.steps.includes(step)) fail(at, `step "${step}" is not in the head line`)
     const a = keep(from), b = keep(to), ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
-    if (row.breaks || row.when) map.marks!.set(b, { breaks: ids(row.breaks), when: ids(row.when) })
+    if (row.breaks || row.when || row.done) map.marks!.set(b, { breaks: ids(row.breaks), when: ids(row.when), done: row.done === true })
     if (!accepted && a !== b) fail(at, 'a refused step must leave the state as it was')
     if (bound !== undefined && (accepted || typeof bound !== 'string')) fail(at, 'only a refused step can be at a bound')
     if (bound === undefined) map.transitions++; else map.atBound++

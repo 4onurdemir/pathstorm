@@ -48,6 +48,8 @@ test('the export is readable by the binding part and holds refused steps', async
   assert.ok(Array.isArray(lines) && lines.every((l) => !l.includes('\n')))
   assert.deepEqual(parseTransitions(lines.join('\n')), map)
   assert.deepEqual(map.head.steps, ['pay', 'ship', 'again'])
+  // Nothing is paid yet, so the work is open.
+  assert.equal(map.head.done, false)
   assert.deepEqual(map.head.start, { paid: 0, shipped: false, asked: 0 })
   assert.equal(map.states.size, 5)
   // Five states, three steps. One of the fifteen lines is not a refusal of the code but a full bound.

@@ -1,14 +1,14 @@
 /** Test scenarios: checked against a second, plain count of the targets and against the map program itself. */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { before, test } from 'node:test'
 import { parseTransitions, type TransitionMap } from '../../src/bind/transitions.ts'
 import type { MapDoc } from '../../src/contract.ts'
 import { compileMap } from '../../src/engine/compile.ts'
 import { exportTransitions, loadMap } from '../../src/engine/index.ts'
 import { runProgram } from '../../src/engine/program.ts'
-import { FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Level, type Scenario } from '../../src/scenarios/index.ts'
+import { FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Scenario, type Variant } from '../../src/scenarios/index.ts'
 import { agreed, project } from '../cli/helpers.ts'
 
 const root = join(import.meta.dirname, '../..'), words = scenarioWords.tr
@@ -140,5 +140,64 @@ test('the command waits for the ok, knows its words and needs none for an untouc
   const lines = (await b.cli('scenarios', 'double-charge', '--format', 'json', '--count', '3')).out.split('\n')
   assert.equal(lines.map((l) => JSON.parse(l)).length, 3)
   assert.match(b.log.join('\n'), /Not covered: \d+/)
-  assert.match((await b.cli('scenarios', 'double-charge')).out, /\| S1 \| high \|[\s\S]*Covered: 27 of 27 targets/)
+  assert.match((await b.cli('scenarios', 'double-charge')).out, /\| S1 \| high \|[\s\S]*Covered: 27 of 27 targets\.\nProtections and assumptions, each switched off alone: 3 of 3/)
+})
+
+/** More maps to check this way: folders in PATHSTORM_TEST_MAPS, separated by colons. */
+const guarded = [...['file-upload', 'double-charge'].map((n) => join(root, 'examples', n)), join(root, 'engine/template'), ...(process.env.PATHSTORM_TEST_MAPS?.split(':') ?? [])]
+for (const dir of guarded) {
+  test(`${basename(dir)}: without its protection every guard scenario breaks the rule in the map program, with it none does`, async (t) => {
+    const { doc, source } = await loadMap(dir), compiled = await compileMap(source)
+    assert.ok(compiled.ok)
+    const guards = [...doc.safeguards.filter((s) => !s.planned), ...doc.assumptions].map((g) => g.id), full = parseTransitions(await exportTransitions(dir))
+    const without: Variant[] = []
+    for (const id of guards) without.push({ id, map: parseTransitions(await exportTransitions(dir, { off: [id] })) })
+    const set = makeScenarios(full, doc, words, { without }), mine = set.scenarios.filter((s) => s.guards), about = set.coverage.guards!
+    t.diagnostic(`${mine.length} guard scenarios of ${set.scenarios.length}, ${about.targets} targets, harmless: ${about.harmless.join(', ') || 'none'}`)
+    assert.deepEqual([about.missing, about.unexamined], [[], []])
+    assert.deepEqual([...new Set([...mine.flatMap((s) => s.guards!), ...about.harmless])].sort(), [...guards].sort())
+    assert.ok(mine.every((s) => s.severity === 'high'))
+    assert.equal(new Set(mine.map((s) => pathOf(s).join())).size, mine.length)
+    const play = (off: string[], ways: { key: string; steps: string[] }[]) => runProgram(compiled.program, doc, { off, mode: 'examples', replays: ways.map((w) => ({ ...w, root: 0 })) })
+    /** From where these steps lead, can the work still end? Asked of the program's own states, not of the exported map. */
+    const canEnd = async (off: string[], steps: string[]) => {
+      const { states, declared } = await runProgram(compiled.program, doc, { off, exportUpTo: 50_000 }), byId = new Map(states.map((s) => [s.id, s]))
+      let at = states.find((s) => s.parent === null)!
+      for (const step of steps) at = byId.get(at.moves[declared!.steps.indexOf(step)] as number)!
+      const seen = new Set([at.id])
+      for (const id of seen) { const s = byId.get(id)!; if (s.done) return true; for (const m of s.moves) if (typeof m === 'string') return true; else if (m !== null) seen.add(m) }
+      return false
+    }
+    const steps = (s: Scenario) => s.steps.map((x) => x.step), taken = (s: Scenario) => s.steps.filter((x) => x.result === 'accepted').map((x) => x.step)
+    const rulesOf = (s: Scenario) => [...new Set(s.expected.map((e) => e.rule!))].sort()
+    for (const id of guards) {
+      const own = mine.filter((s) => s.guards!.includes(id)), run = await play([id], own.map((s) => ({ key: s.id, steps: steps(s) })))
+      for (const s of own) {
+        const r = run.replays.get(s.id)!
+        assert.deepEqual([r.played, r.full, r.bad.toSorted()], [s.steps.length, null, rulesOf(s).filter((x) => x !== 'stuck')], `${s.id} without ${id}`)
+        assert.equal(await canEnd([id], steps(s)), !rulesOf(s).includes('stuck'), `${s.id} without ${id}`)
+      }
+    }
+    // With everything in place: the accepted steps run and break nothing, and each refused one is refused where it stands.
+    const kept = mine.filter((s) => taken(s).length), sound = await play([], kept.map((s) => ({ key: s.id, steps: taken(s) })))
+    for (const s of kept) {
+      const r = sound.replays.get(s.id)!
+      assert.deepEqual([r.played, r.bad], [taken(s).length, []], s.id)
+      if (rulesOf(s).includes('stuck')) assert.equal(await canEnd([], taken(s)), true, s.id)
+    }
+    const refusals = mine.flatMap((s) => s.steps.flatMap((x, i) => (x.result === 'refused' ? [{ key: `${s.id}-${i}`, steps: [...s.steps.slice(0, i).filter((y) => y.result === 'accepted').map((y) => y.step), x.step] }] : [])))
+    const stopped = await play([], refusals)
+    for (const r of refusals) assert.deepEqual([stopped.replays.get(r.key)!.played, stopped.replays.get(r.key)!.full], [r.steps.length - 1, null], r.key)
+    // A refused step is never left to look as if it had to happen.
+    for (const s of mine) for (const [i, x] of s.steps.entries()) if (x.result === 'refused') assert.ok(s.expected.at(-1)!.text.includes(`${i + 1}. ${x.text}`))
+  })
+}
+
+test('a protection that cannot be examined is named, and a count says which protections it leaves out', async () => {
+  const dir = join(root, 'examples/double-charge'), { map, doc } = maps.get('double-charge')!
+  const without: Variant[] = [{ id: 'cancel_checks', map: parseTransitions(await exportTransitions(dir, { off: ['cancel_checks'] })) }, { id: 'done_is_free', reason: 'too large' }]
+  const all = makeScenarios(map, doc, words, { without }), one = makeScenarios(map, doc, words, { without, count: 1 })
+  assert.deepEqual(all.coverage.guards!.unexamined, [{ id: 'done_is_free', reason: 'too large' }])
+  assert.deepEqual([one.scenarios[0]!.guards, one.coverage.guards!.missing], [undefined, ['~cancel_checks#cancelled_is_free']])
+  assert.deepEqual(one.scenarios, all.scenarios.slice(0, 1))
 })

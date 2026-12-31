@@ -20,3 +20,11 @@ export function wordless(doc: MapDoc, states: StateView[]): string[] {
   }
   return [...out].sort()
 }
+
+/** The one rule no map writes down, so the tool has to say it. */
+const STUCK: Record<string, [harm: string, expected: string]> = {
+  en: ['Somebody waits for ever.', 'Work that was started can always be finished.'],
+  tr: ['Biri sonsuza kadar bekler.', 'Başlayan her iş bitebilmeli.'],
+}
+/** In the language of the map. */
+export const stuckRule = (doc: MapDoc) => STUCK[doc.language.split(/[-_]/)[0]!.toLowerCase()] ?? STUCK.en!

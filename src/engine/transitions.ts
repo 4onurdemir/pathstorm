@@ -8,23 +8,25 @@ const canonical = (s: StateView) => JSON.stringify(Object.keys(s).sort().map((k)
  * One line per shown state, step and result, in the format src/bind/transitions.ts reads. A line with
  * `bound` was not refused by the code's logic; the map ran out of room there, so it must not be replayed.
  * An accepted line names the rules broken in the state it leads to (`breaks`) and the conditional rules whose
- * condition holds there (`when`), if there are any; states that look the same share what they name.
+ * condition holds there (`when`), if there are any, and says so if all work is finished there (`done`); states
+ * that look the same share what they name.
  * The lines stay apart: joined, a large map is longer than a string can be.
  */
 export function transitionLines(run: ProgramRun, mapHash: string): string[] {
   const declared = run.declared!, byId = new Map(run.states.map((s) => [s.id, s]))
   const roots = run.states.filter((s) => s.parent === null)
   if (roots.length !== 1) throw new Error(`replaying on real code needs exactly one start state, this map has ${roots.length}. Keep one and make the others reachable from it by a step`)
-  type Row = { from: StateView; step: string; accepted: boolean; to: StateView; bound?: string; breaks?: string[]; when?: string[] }
+  type Row = { from: StateView; step: string; accepted: boolean; to: StateView; bound?: string; breaks?: string[]; when?: string[]; done?: true }
   const rows = new Map<string, Map<string, Row>>()
-  const marks = new Map<string, { breaks: Set<string>; when: Set<string> }>()
+  const marks = new Map<string, { breaks: Set<string>; when: Set<string>; done: boolean }>()
   for (const s of run.states) {
-    const key = canonical(s.state), m = marks.get(key) ?? { breaks: new Set(), when: new Set() }
+    const key = canonical(s.state), m = marks.get(key) ?? { breaks: new Set(), when: new Set(), done: false }
     marks.set(key, m)
     for (const id of s.bad) m.breaks.add(id)
     for (const id of s.when) m.when.add(id)
+    if (s.done) m.done = true
   }
-  const named = (to: StateView) => { const m = marks.get(canonical(to))!; return { ...(m.breaks.size ? { breaks: [...m.breaks] } : {}), ...(m.when.size ? { when: [...m.when] } : {}) } }
+  const named = (to: StateView) => { const m = marks.get(canonical(to))!; return { ...(m.breaks.size ? { breaks: [...m.breaks] } : {}), ...(m.when.size ? { when: [...m.when] } : {}), ...(m.done ? { done: true as const } : {}) } }
   for (const s of run.states) {
     s.moves.forEach((move, i) => {
       const step = declared.steps[i], key = `${canonical(s.state)} ${step}`
@@ -44,7 +46,7 @@ export function transitionLines(run: ProgramRun, mapHash: string): string[] {
     }
     for (const row of list) lines.push(JSON.stringify(row))
   }
-  const head = { type: 'head', schema: 1, mapHash, start: roots[0].state, steps: declared.steps, hidden: declared.hidden }
+  const head = { type: 'head', schema: 1, mapHash, start: roots[0].state, steps: declared.steps, hidden: declared.hidden, done: roots[0].done }
   lines[0] = JSON.stringify(head)
   lines.push(JSON.stringify({ type: 'end', transitions: lines.length - 1 }))
   return lines

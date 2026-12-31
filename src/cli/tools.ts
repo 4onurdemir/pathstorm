@@ -11,7 +11,7 @@ export type SelfCheck = { name: string; got: string; ok: boolean }
 export type EnginePart = {
   checkMap(dir: string): Promise<{ ok: boolean; mapHash: string; problems: string[]; notes: string[]; /** Names and values without words in map.json. */ wordless?: string[] }>
   exploreMap(dir: string, opts: ExploreCall): Promise<Result>
-  exportTransitions(dir: string, opts?: { fixes?: string[] }): Promise<string | readonly string[]>
+  exportTransitions(dir: string, opts?: { fixes?: string[]; off?: string[] }): Promise<string | readonly string[]>
   readRun(dir: string): Promise<RunOnDisk>
   newRunId(): string
   selftest(): Promise<{ ok: boolean; checks: SelfCheck[] }>
