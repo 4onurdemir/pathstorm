@@ -148,9 +148,10 @@ export function sideText(w: HoldsWords, s: Side): string {
 export function holdsText(r: HoldsResult, s: HoldsSettings, lang: 'en' | 'tr', again: string): string {
   const w = holdsWords[lang], kind = (k: string) => { const [a, b] = k.split(':'); return `${k} (${w.kinds[a as keyof typeof w.kinds]}${b ? ` @ ${[...s.writes, ...s.writers].find((p) => p.id === b)?.at ?? b}` : ''})` }
   const say = (x: Reason) => (w.reasons[x.key] as (...a: (string | number)[]) => string)(...x.parts, ...(x.why ? [sideText(w, x.why)] : []))
+  const before = r.neighbours.filter((t) => t.new.kind === 'stuck-before')
   const troubled = [r.breaking.old, r.breaking.new, ...r.neighbours.map((t) => t.new)].find((x) => x.output)
   return [
-    w.verdict[r.verdict], `${w.rule}: ${s.mustNotHappen}`, '',
+    w.verdict[r.verdict], `${w.rule}: ${s.mustNotHappen}`, ...(before.length ? [w.still(before.map((t) => t.order.id).join(', '))] : []), '',
     ...(r.shortest ? [`${w.shortest}: ${r.shortest.order.id}`, ...r.shortest.order.steps.map((x, i) => `  ${i + 1}. ${x}`), `  ${sideText(w, r.shortest.new)}`, ...(r.shortest.old && r.shortest.order !== r.breaking.order ? [`  ${w.onOld(sideText(w, r.shortest.old))}`] : []), `  ${w.seen}:`, ...r.shortest.new.lines.map((l) => `    ${l}`), `  ${w.again}: ${again} --only ${r.shortest.order.id}`, ''] : []),
     ...(r.reasons.length ? [`${r.verdict === 'unknown' ? w.because : w.alsoOpen}:`, ...r.reasons.map((x) => `- ${say(x)}`), ''] : []),
     `${w.breaking}: ${s.breaking.id}`, `- ${w.old} (${s.old}): ${sideText(w, r.breaking.old)}`, `- ${w.new} (${s.new}): ${sideText(w, r.breaking.new)}`, '',

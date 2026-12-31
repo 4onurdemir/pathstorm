@@ -57,7 +57,7 @@ test('the rule holds but the work is left with nobody: counted against the fix, 
   assert.equal(r.json.verdict, 'not-held'); assert.equal(r.json.shortest.new.kind, 'stuck')
   const before = await holds({ old: 'stuck', new: 'stuck' })
   assert.equal(before.json.neighbours.find((t: { order: Order }) => t.order.id === 'dies-charged').new.kind, 'stuck-before')
-  assert.equal(before.json.verdict, 'unknown')
+  assert.equal(before.json.verdict, 'unknown'); assert.match(await before.text('en'), /\nNOTE: the rule holds, but work is still left with nobody in: dies-charged/)
 })
 
 test('the old code cannot be shown to break: unknown, however green the new code is', async () => {
