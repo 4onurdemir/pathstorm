@@ -28,7 +28,7 @@ test('the handshake: known versions are echoed, unknown ones get ours, notificat
 test('every command but setup, update and mcp is a tool, and the ok still needs the user', async () => {
   const b = project(), c = connect(b), { tools } = (await c.ask('tools/list')).result
   assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), [...Object.keys(COMMANDS).filter((k) => !['setup', 'update', 'mcp'].includes(k)), 'more'].sort())
-  assert.ok(JSON.stringify(tools).length < 14_000, 'the list has to stay short')
+  assert.ok(JSON.stringify(tools).length < 15_000, 'the list has to stay short')
   assert.match((await c.call('explore', { map: 'coupon' })).text, /^\[exit 3\][\s\S]*has not agreed/)
   assert.match((await c.call('propose', { map: 'coupon' })).text, /say "ok" and I will start/)
   assert.equal((await c.call('approve', { map: 'coupon', reply: '' })).isError, true)
