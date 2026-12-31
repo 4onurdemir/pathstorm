@@ -1,0 +1,32 @@
+{
+  "mustNotHappen": "One order is charged twice.",
+  "whyNotOneConstraint": "The money is taken outside our database.",
+  "old": "old",
+  "new": "takeover",
+  "command": "node test/pay.mjs",
+  "carry": ["test"],
+  "data": ["charge"],
+  "writes": [
+    {"id": "charged", "at": "src/pay.mjs:4", "what": "money taken"},
+    {"id": "marked", "at": "src/pay.mjs:5", "what": "marked paid"}
+  ],
+  "writers": [
+    {"id": "checkout", "at": "src/pay.mjs:1", "what": "button"},
+    {"id": "retry-job", "at": "src/pay.mjs:1", "what": "job"}
+  ],
+  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout"},
+  "neighbours": [
+    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
+    {"id": "dies-charged", "steps": ["The money is taken, then it dies", "It starts again"], "kind": "dies", "at": "charged"},
+    {"id": "dies-marked", "steps": ["x"], "kind": "dies", "at": "marked"},
+    {"id": "twice", "steps": ["x"], "kind": "twice"},
+    {"id": "empty", "steps": ["x"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
+    {"id": "flaky", "steps": ["x"], "kind": "twice"},
+    {"id": "always-red", "steps": ["x"], "kind": "twice"},
+    {"id": "exception", "steps": ["x"], "kind": "dies", "at": "charged"}
+  ],
+  "repeats": 2,
+  "timeoutSeconds": 20,
+  "notPossible": {"exhausted": "nothing counts the tries"},
+  "notTried": {"late": "no way to hold the answer yet"}
+}

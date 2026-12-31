@@ -115,3 +115,52 @@ test "mistakes of the caller come back together, with exit code 2, and nothing r
         assert text_at(exam("{\"old\": \"nowhere\"}", [])?, "error").contains("neither a folder nor a commit")
     }
 }
+
+/// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0.
+test "the whole result stays as it was, in both languages and as JSON" {
+    provide { std.sys.Host } {
+        for (lang, kind) in [("en", "result.json"), ("en", "result.en.txt"), ("tr", "result.tr.txt")] {
+            let t = std.r#test.TempDir.with_prefix("golden-")?
+            defer t.close()?
+            shop(t.path(), std.sys.Fs.read_text("tests-holds/golden/holds.json")?)?
+            let r = holds_command(["holds.json"], t.path(), lang)
+            let got = if kind.ends_with(".json") { r.json } else { r.text }
+            let files = std.sys.Fs.list("${t.path()}/.pathstorm/holds")?
+            let id = files[files.len() - 1].name.replace(".json", "")
+            std.r#test.assert_eq(kind, "${got.replace(id, "<ID>")}\n", std.sys.Fs.read_text("tests-holds/golden/$kind")?)
+        }
+    }
+}
+
+priv fn a_side(state: State) -> Side { Side { state, runs: 2, ..nothing() } }
+/// The verdict and the reasons for the shop when its neighbours came to `new`, and the old code broke.
+priv fn weighed(new: Vec<State>, change: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let s = settings_of(shop_with(change)?).0
+    let tried = [ Tried { order: s.neighbours[i].clone(), new: a_side(new[i]), old: .None } for i in 0..new.len() ]
+    let r = weigh(s, Tried { order: s.breaking.clone(), new: a_side(.Holds), old: .Some(a_side(.Broken)) }, tried, [], false)
+    "${r.verdict.name()} ${std.text.join([ x.key() for x in r.reasons ], " ")}"
+}
+test "what counts, what is important, and how much is enough" {
+    provide { std.sys.Host } {
+        assert weighed([.Holds, .Holds, .Holds, .Holds], "{}")? == "held "
+        assert weighed([.Holds, .StuckBefore, .Holds, .Holds], "{}")? == "held "
+        assert weighed([.Holds, .Broken, .Holds, .Holds], "{}")? == "not-held "
+        assert weighed([.Holds, .Empty, .Holds, .Holds], "{}")? == "unknown important"
+        assert weighed([.Holds, .Holds, .Holds, .Hung], "{}")? == "unknown important unclear"
+        assert weighed([.Holds, .Holds, .Holds], "{}")? == "unknown important"
+        assert weighed([.Holds, .Holds, .Holds, .Holds], "{\"sample\": true}")? == "unknown sample"
+        // One of three further kinds is too little, one of two is enough.
+        let more = "\"neighbours\": [{\"id\": \"a\", \"kind\": \"late\", \"at\": \"charged\", \"steps\": [\"x\"]}]"
+        let out = "\"dies:charged\": \"never here\", \"dies:marked\": \"never here\", \"twice\": \"never here\", \"second-writer:retry-job\": \"never here\""
+        assert weighed([.Holds], "{$more, \"notPossible\": {$out, \"expires\": \"never here\"}}")? == "unknown few"
+        assert weighed([.Holds], "{$more, \"notPossible\": {$out, \"expires\": \"never here\", \"leftover\": \"never here\"}}")? == "held "
+    }
+}
+test "the shortest order: broken before stuck, then fewer steps, then fewer events" {
+    let of = an_order(.Twice)
+    let long = Tried { order: Order { steps: ["a", "b"], ..of.clone() }, new: a_side(.Broken), old: .None }
+    let short = Tried { order: of.clone(), new: Side { lines: ["x"], ..a_side(.Broken) }, old: .None }
+    let quiet = Tried { order: of.clone(), new: a_side(.Broken), old: .None }
+    let stuck = Tried { order: of, new: a_side(.Stuck), old: .None }
+    assert shorter(short, long) is .Less && shorter(quiet, short) is .Less && shorter(long, stuck) is .Less
+}

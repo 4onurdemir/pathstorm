@@ -103,8 +103,19 @@ priv fn Reader.once(mut r: Reader, key: str, ids: Vec<str>) {
     for i in 0..ids.len() { if (ids.index_of(ids[i]) ?? i) < i { r.bad.push("$key: \"${ids[i]}\" is there twice") } }
 }
 priv fn Reader.twice(mut r: Reader, breaking: Order, neighbours: Vec<Order>) {
-    let ids: Vec<str> = [breaking.id.clone()]
-    for o in neighbours { if ids.contains(o.id) { r.bad.push("the order \"${o.id}\" is there twice") }; ids.push(o.id.clone()) }
+    let seen: Vec<str> = []
+    if written_id(breaking) is .Some(id) { seen.push(id.clone()) }
+    for o in neighbours {
+        let .Some(id) = written_id(o) else { continue }
+        if seen.contains(id) { r.bad.push("the order \"$id\" is there twice") }
+        seen.push(id)
+    }
+}
+/// The id as the file has it, also when it is none. `.None`: a list or an object, which is never the same as another.
+priv fn written_id(o: Order) -> Option<str> {
+    if !o.written.is_object() { return .Some("") }
+    let .Some(v) = o.written.get_view("id") else { return .Some("undefined") }
+    if v.is_array() || v.is_object() { .None } else { .Some(v.as_str() ?? v.encode()) }
 }
 
 priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: Vec<Place>, writers: Vec<Place>) -> Order {
@@ -124,7 +135,8 @@ priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: V
     let attempts = whole_of(at_key(given, "attempts")) ?? 0
     if kind is .Some(.Exhausted) && attempts <= 0 { r.bad.push("$place.attempts: how many tries does the code allow?") }
     let hold = r.hold(given, place)
-    Order { id, kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, written: given.clone() }
+    // The test is told the id as it is written.
+    Order { id: at_key(given, "id").as_str() ?? "", kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, written: given.clone() }
 }
 priv fn names(all: Vec<Place>, id: Option<str>) -> bool { id is .Some(x) && all.any { p => p.id == x } }
 /// Empty if one of them is not a text.

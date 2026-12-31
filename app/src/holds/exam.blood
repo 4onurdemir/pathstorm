@@ -20,7 +20,8 @@ pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, wat
     ids.push(s.breaking.id.clone())
     if only is .Some(some) { ids = known(s, some)? }
 
-    let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() if !OURS.any({ o => o == v.0 }) ]
+    let own_db = s.mysql.is_some()
+    let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() if !OURS.any({ o => o == v.0 }) && !(own_db && v.0.starts_with("PATHSTORM_DB_")) ]
     let x = Exam { settings: s.clone(), lang, old, new, work: work.clone(), env, count: 0, db: Vec.new_linear<pathstorm.holds.mysql.Database>() }
     defer x.close()
     if s.mysql is .Some(schema) { x.db.push(pathstorm.holds.mysql.Database.start(if schema.is_empty() { "" } else { anchor(root, schema) }, "$work/my", watch)?) }
