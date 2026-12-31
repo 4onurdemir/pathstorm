@@ -88,7 +88,7 @@ Every id must appear in both files. Ids: letters, digits, `_`, `-`.
 - `fields`: words for what `show` prints. `map.blood` keeps short names and values, and here they get their meaning. Numbers, yes and no need no words. `check` lists what is missing.
 
   ```json
-  "fields": { "A": { "label": "Upload A", "values": { "Ready": "finished", "Expired": "removed as abandoned" } }, "quota used": { "label": "Quota used" } }
+  "fields": { "A": { "label": "Letter A", "values": { "Queued": "waiting to be sent", "Sent": "sent" } }, "stamps left": { "label": "Stamps left" } }
   ```
 - `language`: the one the user chose (`pathstorm language`). All texts of the file are in it; ids are not.
 - `bounds`: `value`, and in `why` the event this number makes possible.

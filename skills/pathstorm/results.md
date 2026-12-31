@@ -38,7 +38,7 @@ Read two or three whole paths yourself before you trust a verdict. If a path mak
 Use `report` for the facts and the coverage; do not describe the coverage from memory. You add your own words with `report <run> --words <file>`: for each finding its id, `summary`, `actual`, `expected`, the status and where it came from, and `pendingDecisions`. The harm comes from the rule in map.json; give your own only if this case differs. A contradiction you found while reading goes in here too, with the origin `reading`. Only `prove` can set "confirmed", and "accepted" needs the user's own words in `userReply`.
 
 ```json
-{ "findings": [{ "id": "F1", "summary": "A user can lose a file they were just told is saved.", "actual": "The cleanup job read its list before the upload finished and deletes the file anyway.", "expected": "A finished upload is left alone.", "status": "possible", "origin": "map" }], "pendingDecisions": [] }
+{ "findings": [{ "id": "F1", "summary": "An employee can be paid twice for the same month.", "actual": "Two payroll runs read the same list, and both send the money.", "expected": "Each month is paid once.", "status": "possible", "origin": "map" }], "pendingDecisions": [] }
 ```
 
 - `summary`: one sentence, what goes wrong **for whom**. No step names, no ids, no values.

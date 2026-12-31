@@ -50,14 +50,14 @@ Half-finished requests are where overlap bugs live, and only this run visits the
 
 ```ts
 requests: {
-  upload_a: {                                   // the driver's step that runs the whole request
+  letter_a: {                                   // the driver's step that runs the whole request
     parts: [
-      { step: 'a_begin', until: { marker: 'disk.write' } },
-      { step: 'a_write', until: { before: "set status = 'ready'" } },
+      { step: 'a_begin', until: { marker: 'printer.start' } },
+      { step: 'a_write', until: { before: "set status = 'sent'" } },
       { step: 'a_finish' },                     // the last part runs to the answer
     ],
     dies: 'a_dies',                             // the process is killed where it is held
-    when: { A: { anyOf: ['None', 'Cancelled'] } },
+    when: { A: { anyOf: ['None', 'Queued'] } },
   },
 },
 byHand: ['a_ages'],          // the driver does it: time passes, a person edits a row
