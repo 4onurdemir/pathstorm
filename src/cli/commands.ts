@@ -10,6 +10,7 @@ import { noteText } from '../report/reasons.ts'
 import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Variant } from '../scenarios/index.ts'
 import { parseTransitions } from '../bind/transitions.ts'
 import { makeQuestions, questionsNote, questionsText as openQuestionsText, questionWords } from '../questions/index.ts'
+import { briefText, makeBrief } from '../scenarios/brief.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
 import { withLock } from './lock.ts'
@@ -189,18 +190,20 @@ function nextStep(t: Text, id: string, run: FullRun): string {
   return verdicts.every((v) => v === 'NO_BUG_PATH') ? t.nextClean(id, run.runId) : t.nextRepair
 }
 
-/** Orders worth testing, from the map of the code as it is. They show which rules can break, so they wait for the ok like every result. */
+/** What the engine found, in short, for the agent; the other formats write whole scenarios. The orders show which rules can break, so they wait for the ok like every result. */
 export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), one = <T extends string>(name: string, all: readonly T[], or: T): T => {
     const v = args[name] ?? or
     if (!all.includes(v as T)) throw new Stop(s.t.oneOf(`--${name}`, all.join(', ')))
     return v as T
   }
-  const level = one('level', LEVELS, 'step'), format = one('format', FORMATS, 'table'), count = args.count === undefined ? undefined : Number(args.count)
+  const level = one('level', LEVELS, 'step'), format = one('format', ['brief', ...FORMATS], args.ideas === undefined && args.top === undefined ? 'brief' : 'table'), count = args.count === undefined ? undefined : Number(args.count)
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
   const topCount = args.top === undefined ? 10 : Number(args.top)
   if (!(Number.isInteger(topCount) && topCount > 0)) throw new Stop(s.t.wholeNumber('--top'))
-  const { id, map } = await load(s, args), file = str(args.ideas)
+  const { id, map } = await load(s, args), file = str(args.ideas), rule = str(args.rule)
+  if (rule !== undefined && ![...map.doc.rules.map((r) => r.id), 'stuck'].includes(rule)) throw new Stop(s.t.oneOf('--rule', [...map.doc.rules.map((r) => r.id), 'stuck'].join(', ')))
+  if (format === 'brief' ? file !== undefined || args.top !== undefined : rule !== undefined) throw new Stop(s.t.briefOnly)
   let ideas: Idea[] | undefined
   if (file !== undefined) {
     const path = resolve(ctx.cwd, file)
@@ -209,16 +212,18 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   }
   // An example that ships with the tool was explored without an ok; its unchanged map needs none here either.
   if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
-  const w = scenarioWords[s.lang], { set, merged } = await withFrozen(map, async (dir) => {
+  const w = scenarioWords[s.lang], { set, merged, brief } = await withFrozen(map, async (dir) => {
     const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
     for (const guard of [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions]) {
       // A looser map can be too large, or show too little. That is said in the result and does not end the command.
       try { without.push({ id: guard.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [guard.id] })) }) } catch (e) { without.push({ id: guard.id, reason: (e as Error).message }) }
     }
+    if (format === 'brief') return { brief: makeBrief(full, map.doc, w, without, { level, rule, count }) }
     // With ideas the limit is for the merged list.
     const set = makeScenarios(full, map.doc, w, { level, without, ...(ideas ? {} : { count }) })
     return { set, merged: ideas && mergeIdeas(ideas, set, full, map.doc, w, without, count) }
   })
+  if (format === 'brief' || !set) return { code: EXIT.ok, text: briefText(brief!, w), data: { map: id, mapHash: map.hash, ...brief } }
   const list = merged ? formatEntries(merged, map.doc, w, format) : formatScenarios(set, map.doc, w, format), about = merged ? mergedText(merged, map.doc, w) : coverageText(set, map.doc, w)
   const top = topRows(merged?.entries ?? set.scenarios.map(entryOf), map.doc, w, topCount)
   // A file for another program holds the scenarios only; what is not covered is said beside it.

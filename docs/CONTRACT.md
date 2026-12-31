@@ -117,6 +117,10 @@ type Result = {
 ## transitions.ndjson (engine export, read by bind)
 `{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed, an accepted line may carry `breaks:[rule]` and `when:[rule]` for the state `to`, and `done:true` if no work is open there (the head has `done` for the start); read by `scenarios` · `{type:'end',transitions}`.
 
+## Orders in short (`scenarios --json`, `--format brief`, the default)
+`{map,mapHash,breaks:[{rule,order:[step],leaves:State}],without:[{missing:guard,rule,order,leaves}],undecided?:[{order}],more:{breaks,without,undecided},harmless:[guard],unexamined:[{id,reason}],neverPossible:[step],notCovered:[text]}`
+For the agent. `leaves` is what `show` gives at the end and did not give at the start, for `without` on the map with that protection off. At most `--count` (10) in each part, every rule in turn, the shortest first; `more` says how many were left out. With `--rule` there is no `undecided`. The formats below are asked for with `--format`; `--ideas` and `--top` mean `table`.
+
 ## Test scenarios (`scenarios --format json`, one JSON object per line)
 `{id,title,layers:['order'],steps:[{step,actor,text,result:'accepted'|'refused'}],values:[],expected:[{text,from:'rule'|'decision-needed',rule?}],why,severity:'high'|'medium'|'low',covers:[target],guards?:[id]}`
 What to expect comes from the rules. What the map does today is never given as a rule: where no rule speaks, `from` is `decision-needed`. `result` is what the map, with every protection in place, does with the step today.

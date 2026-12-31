@@ -1,0 +1,367 @@
+{
+  "schema": 1,
+  "id": "retry",
+  "title": "Aynı saati ikinci kez deneyen müşteri",
+  "goal": "İki denemede de çekilen her para ya randevuya dönüşür ya geri döner.",
+  "language": "tr",
+  "actors": [
+    {
+      "id": "c",
+      "label": "Müşteri",
+      "kind": "person"
+    },
+    {
+      "id": "bank",
+      "label": "Ödeme şirketi",
+      "kind": "external"
+    },
+    {
+      "id": "timer",
+      "label": "Zamanlanmış iş",
+      "kind": "job"
+    },
+    {
+      "id": "server",
+      "label": "Sunucu",
+      "kind": "service"
+    }
+  ],
+  "steps": [
+    {
+      "id": "holds",
+      "label": "Müşteri saati tutar",
+      "actor": "c",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "pays",
+      "label": "Müşteri kartını girip öder",
+      "actor": "c",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "cancels",
+      "label": "Müşteri iptal eder",
+      "actor": "c",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "hold_ends",
+      "label": "10 dakika dolar, saat bırakılır",
+      "actor": "timer",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "charge_1",
+      "label": "İlk kapora çekilir",
+      "actor": "bank",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "charge_2",
+      "label": "İkinci kapora çekilir",
+      "actor": "bank",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "notice_1",
+      "label": "İlk ödemenin bildirimi gelir",
+      "actor": "bank",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "notice_2",
+      "label": "İkinci ödemenin bildirimi gelir",
+      "actor": "bank",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "refund_1",
+      "label": "İlk kapora iade edilir",
+      "actor": "server",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ],
+      "repairs": false
+    },
+    {
+      "id": "refund_2",
+      "label": "İkinci kapora iade edilir",
+      "actor": "server",
+      "kind": "normal",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ],
+      "repairs": false
+    },
+    {
+      "id": "notice_1_again",
+      "label": "İlk bildirim yeniden yollanır",
+      "actor": "bank",
+      "kind": "fault",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ],
+      "offReason": "Bildirimin yinelenmediği varsayıldı."
+    }
+  ],
+  "rules": [
+    {
+      "id": "money_used",
+      "text": "Çekilen her para ya bir randevunundur ya geri döner.",
+      "harm": "Müşteri iki kez öder, tek randevusu olur.",
+      "when": "Ödeme bildirildiyse",
+      "source": [
+        {
+          "kind": "user",
+          "quote": "Parası çekilen müşterinin ya randevusu olur ya parası geri döner. İade en çok bir kez yapılır.",
+          "ref": {
+            "file": "brief.md",
+            "line": 10
+          }
+        }
+      ],
+      "allowed": [
+        "holds",
+        "pays",
+        "charge_1",
+        "notice_1"
+      ],
+      "forbidden": [
+        "holds",
+        "pays",
+        "charge_1",
+        "hold_ends",
+        "holds",
+        "pays",
+        "charge_2",
+        "notice_1",
+        "notice_2"
+      ]
+    },
+    {
+      "id": "refund_once",
+      "text": "Bir ödeme en çok bir kez iade edilir.",
+      "harm": "Dükkân aynı kaporayı iki kez öder.",
+      "when": "İade yapıldıysa",
+      "source": [
+        {
+          "kind": "user",
+          "quote": "Parası çekilen müşterinin ya randevusu olur ya parası geri döner. İade en çok bir kez yapılır.",
+          "ref": {
+            "file": "brief.md",
+            "line": 10
+          }
+        }
+      ],
+      "allowed": [
+        "holds",
+        "pays",
+        "charge_1",
+        "notice_1",
+        "cancels",
+        "refund_1"
+      ],
+      "forbidden": [
+        "holds",
+        "pays",
+        "charge_1",
+        "notice_1",
+        "cancels",
+        "refund_1",
+        "notice_1_again",
+        "notice_1",
+        "refund_1"
+      ]
+    },
+    {
+      "id": "booking_is_paid",
+      "text": "İadesi yapılan ödemeyle randevu kalmaz.",
+      "harm": "Müşteri parasını geri aldığı randevuya gelir.",
+      "when": "Randevu varsa",
+      "source": [
+        {
+          "kind": "user",
+          "quote": "Parası çekilen müşterinin ya randevusu olur ya parası geri döner. İade en çok bir kez yapılır.",
+          "ref": {
+            "file": "brief.md",
+            "line": 10
+          }
+        }
+      ],
+      "allowed": [
+        "holds",
+        "pays",
+        "charge_1",
+        "notice_1"
+      ],
+      "forbidden": [
+        "holds",
+        "pays",
+        "charge_1",
+        "notice_1",
+        "cancels",
+        "refund_1",
+        "notice_1_again",
+        "holds",
+        "notice_1"
+      ]
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "once",
+      "label": "Her ödemenin bildirimi bir kez işlenir",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ],
+      "planned": true
+    },
+    {
+      "id": "other_payment",
+      "label": "Randevu başka ödemeyle kesinleştiyse bu ödeme iade edilir",
+      "refs": [
+        {
+          "file": "brief.md",
+          "line": 5
+        }
+      ],
+      "planned": true
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "no_repeats",
+      "text": "Ödeme şirketi aynı bildirimi iki kez yollamaz."
+    }
+  ],
+  "bounds": [
+    {
+      "id": "faults",
+      "label": "Yinelenen bildirim",
+      "value": 1,
+      "why": "Bir yineleme yeter; ikincisi aynı soruyu sorar."
+    }
+  ],
+  "willTry": [
+    "Süresi dolan müşterinin saati yeniden tutmasını denerim."
+  ],
+  "notCovered": [
+    "Başka müşteriler"
+  ],
+  "fields": {
+    "holds attempt": {
+      "label": "tutan deneme"
+    },
+    "booked by payment": {
+      "label": "randevunun ödemesi"
+    },
+    "refunds 1": {
+      "label": "1. ödemenin iadesi"
+    },
+    "refunds 2": {
+      "label": "2. ödemenin iadesi"
+    },
+    "due 1": {
+      "label": "1. iade bekliyor"
+    },
+    "due 2": {
+      "label": "2. iade bekliyor"
+    },
+    "news 1": {
+      "label": "1. bildirim yolda"
+    },
+    "news 2": {
+      "label": "2. bildirim yolda"
+    },
+    "told 1": {
+      "label": "1. bildirim işlendi"
+    },
+    "told 2": {
+      "label": "2. bildirim işlendi"
+    },
+    "tries": {
+      "label": "deneme"
+    },
+    "faults": {
+      "label": "aksilik"
+    },
+    "payment 1": {
+      "label": "1. ödeme",
+      "values": {
+        "None": "yok",
+        "Asked": "kart girildi",
+        "Charged": "çekildi"
+      }
+    },
+    "payment 2": {
+      "label": "2. ödeme",
+      "values": {
+        "None": "yok",
+        "Asked": "kart girildi",
+        "Charged": "çekildi"
+      }
+    }
+  }
+}

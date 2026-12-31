@@ -1,0 +1,127 @@
+namespace map
+// One customer, one hour, two attempts. A payment belongs to an attempt; the server of the design knows only the customer.
+
+@derive(Eq, Hash, Copy, Show)
+pub enum Money { None, Asked, Charged }
+@derive(Eq, Hash, Copy)
+pub struct Pay { pub at: Money, pub news: bool, pub told: bool, pub due: bool, pub refunds: u8 }
+@derive(Eq, Hash, Copy)
+pub struct State { pub hold: u8, pub tries: u8, pub booked: u8, pub p1: Pay, pub p2: Pay, pub faults: u8 }
+@derive(Copy)
+pub struct World { pub once: bool, pub other_payment: bool, pub no_repeats: bool, pub faults: u8 }
+pub fn switches(mut k: kit.Knobs) -> World {
+    World { once: k.planned("once"), other_payment: k.planned("other_payment"), no_repeats: k.assumption("no_repeats"), faults: k.bound("faults") }
+}
+pub fn start(_w: World) -> Vec<State> {
+    let p = Pay { at: .None, news: false, told: false, due: false, refunds: 0 }
+    [State { hold: 0, tries: 0, booked: 0, p1: p, p2: p, faults: 0 }]
+}
+pub fn steps() -> Vec<kit.Step<State, World>> {
+    [
+        kit.step("holds", holds), kit.step("pays", pays), kit.step("cancels", cancels), kit.step("hold_ends", hold_ends),
+        kit.step("charge_1", charge_1), kit.step("charge_2", charge_2), kit.step("notice_1", notice_1), kit.step("notice_2", notice_2),
+        kit.step("refund_1", refund_1), kit.step("refund_2", refund_2), kit.step("notice_1_again", notice_1_again),
+    ]
+}
+fn get(s: State, n: u8) -> Pay { if n == 1 { s.p1 } else { s.p2 } }
+fn put(mut s: State, n: u8, p: Pay) { if n == 1 { s.p1 = p } else { s.p2 = p } }
+
+fn holds(mut s: State, _w: World) -> kit.Did {
+    if s.hold != 0 || s.booked != 0 || s.tries >= 2 { return .No }
+    s.tries += 1
+    s.hold = s.tries
+    .Yes
+}
+fn pays(mut s: State, _w: World) -> kit.Did {
+    if s.hold == 0 { return .No }
+    let p = get(s, s.hold)
+    if p.at != Money.None { return .No }
+    p.at = .Asked
+    put(mut s, s.hold, p)
+    .Yes
+}
+fn hold_ends(mut s: State, _w: World) -> kit.Did {
+    if s.hold == 0 { return .No }
+    s.hold = 0
+    .Yes
+}
+fn charge(mut s: State, n: u8) -> kit.Did {
+    let p = get(s, n)
+    if p.at != Money.Asked { return .No }
+    p.at = .Charged
+    p.news = true
+    put(mut s, n, p)
+    .Yes
+}
+/// "Paid" for this customer: a hold becomes a booking, a booking stays, otherwise the money goes back.
+fn notice(mut s: State, n: u8, w: World) -> kit.Did {
+    let p = get(s, n)
+    if !p.news { return .No }
+    p.news = false
+    let seen = p.told
+    p.told = true
+    if seen && w.once { put(mut s, n, p); return .Yes }
+    if s.hold != 0 { s.booked = n; s.hold = 0 }
+    else if s.booked == 0 { p.due = true }
+    else if s.booked != n && w.other_payment { p.due = true }
+    put(mut s, n, p)
+    .Yes
+}
+fn cancels(mut s: State, _w: World) -> kit.Did {
+    if s.booked == 0 { return .No }
+    let p = get(s, s.booked)
+    p.due = true
+    put(mut s, s.booked, p)
+    s.booked = 0
+    .Yes
+}
+fn refund(mut s: State, n: u8) -> kit.Did {
+    let p = get(s, n)
+    if !p.due { return .No }
+    p.due = false
+    p.refunds += 1
+    put(mut s, n, p)
+    .Yes
+}
+fn charge_1(mut s: State, _w: World) -> kit.Did { charge(mut s, 1) }
+fn charge_2(mut s: State, _w: World) -> kit.Did { charge(mut s, 2) }
+fn notice_1(mut s: State, w: World) -> kit.Did { notice(mut s, 1, w) }
+fn notice_2(mut s: State, w: World) -> kit.Did { notice(mut s, 2, w) }
+fn refund_1(mut s: State, _w: World) -> kit.Did { refund(mut s, 1) }
+fn refund_2(mut s: State, _w: World) -> kit.Did { refund(mut s, 2) }
+fn notice_1_again(mut s: State, w: World) -> kit.Did {
+    if w.no_repeats || !s.p1.told || s.p1.news { return .No }
+    s.p1.news = true
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    .Yes
+}
+fn lost(s: State, n: u8) -> bool { let p = get(s, n); p.told && !p.news && s.booked != n && !p.due && p.refunds == 0 }
+fn free(s: State, n: u8) -> bool { s.booked == n && get(s, n).refunds > 0 }
+pub fn rules() -> Vec<kit.Rule<State>> {
+    [
+        kit.rule_when("money_used", { s => s.p1.told || s.p2.told }, { s => lost(s, 1) || lost(s, 2) }),
+        kit.rule_when("refund_once", { s => s.p1.refunds > 0 || s.p2.refunds > 0 }, { s => s.p1.refunds > 1 || s.p2.refunds > 1 }),
+        kit.rule_when("booking_is_paid", { s => s.booked != 0 }, { s => free(s, 1) || free(s, 2) }),
+    ]
+}
+fn quiet(p: Pay) -> bool { p.at != Money.Asked && !p.news && !p.due }
+pub fn done(s: State) -> bool { s.hold == 0 && quiet(s.p1) && quiet(s.p2) }
+pub fn show(s: State, mut v: kit.View) {
+    v.num("holds attempt", s.hold)
+    v.num("booked by payment", s.booked)
+    v.name("payment 1", s.p1.at)
+    v.name("payment 2", s.p2.at)
+    v.num("refunds 1", s.p1.refunds)
+    v.num("refunds 2", s.p2.refunds)
+    v.flag("due 1", s.p1.due)
+    v.flag("due 2", s.p2.due)
+    v.flag("news 1", s.p1.news)
+    v.flag("news 2", s.p2.news)
+    v.flag("told 1", s.p1.told)
+    v.flag("told 2", s.p2.told)
+    v.num("tries", s.tries)
+    v.hide("tries")
+    v.num("faults", s.faults)
+    v.hide("faults")
+}

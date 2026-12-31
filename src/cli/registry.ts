@@ -73,11 +73,12 @@ export const COMMANDS: Record<string, Command> = {
     flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
-    takes: ['map'], en: 'Test scenarios from the map: orders of steps worth a test, those that break a rule first. Needs the user\'s ok.', tr: 'Haritadan test senaryoları: denemeye değer sıralar, önce kural bozanlar. Kullanıcının "tamam"ı gerekir.',
+    takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
     flags: {
-      level: text('step|pair|triple', 'cover every step (default), every two or every three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
-      count: text('<n>', 'only the n most valuable ones', 'yalnız en değerli n tanesi'),
-      format: text('table|csv|gherkin|json', 'default: table; json is one scenario per line', 'verilmezse table; json her satırda bir senaryo yazar'),
+      level: text('step|pair|triple', 'cover every step (default), two or three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
+      count: text('<n>', 'at most so many in each part (default 10), or scenarios in all', 'her bölümde en çok bu kadar (verilmezse 10); öteki biçimlerde yalnız en değerli n senaryo'),
+      format: text('brief|table|csv|gherkin|json', 'default: brief; the others write whole scenarios', 'verilmezse brief; ötekiler her sırayı tam bir senaryo olarak yazar, json her satıra bir tane'),
+      rule: text('<id>', 'brief form: only orders that break this rule, or "stuck"', 'kısa biçimde: yalnız bu kuralı ya da "stuck" kuralını bozan sıralar'),
       ideas: text('<file.jsonl>', 'try these ideas on the map as well, one per line: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}', 'bu fikirleri de haritada sına, her satırda bir tane: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}'),
       top: text('<n>', 'how many lines to show first (default: 10)', 'en başta kaç satır gösterilsin (verilmezse 10)'),
     }, mcp: { slow: true, readOnly: true }, run: c.scenarios,

@@ -7,6 +7,8 @@ description: Helps you decide whether a coding task needs model checking and, if
 
 You write a small map of the code. The tool explores every order of steps on that map and judges it.
 
+It is an engine for you, not a source of ideas. Think first. Where you are not sure what overlapping, stopping halfway or repeating does, map that place only, take the answer, and finish the work yourself. The user gets your work, not the output of the tool.
+
 Three things never change:
 
 1. **You write, the tool judges.** Never announce a result the tool did not give. Never work one out in your head and present it as a run.
@@ -40,7 +42,7 @@ A lock or a transaction in the code is not a no. It may cover the wrong part.
 
 Ask again when the picture changes: you choose a design, more steps or writers or a background part turn up, you touch a safeguard, a cache, a retry or a status, a fix keeps failing, or part of "done" rests on "that won't happen".
 
-## 2. Three ways in
+## 2. Four ways in
 
 One sentence from the user is enough. Never hand over a form: find out what you can, write what stays open as an assumption, and let `questions` ask later.
 
@@ -49,8 +51,9 @@ One sentence from the user is enough. Never hand over a form: find out what you 
 | "I am going to build this; what will go wrong?", or you are about to design such behavior | **A. No code yet** |
 | "This is the job, give me the scenarios." "What breaks if X, Y and Z happen at once?" | **B. Scenarios** |
 | "Check this running system." "It fails now and then." | **C. Running system** |
+| "This happened in production. How can it have come about?" | **D. One incident** |
 
-If two fit, B decides what you deliver, A or C where the map comes from. A request is never the ok to the map.
+If two fit, B decides what you deliver, the other one where the map comes from. A request is never the ok to the map.
 
 **A. No code yet.** Here the model saves most: a mistake costs one line.
 1. The design needs lines to point at. Use the project's own plan; if there is none, write what the user said and what you intend into `.pathstorm/design/<map>.md`, one numbered statement per line, marked "user" or "mine". Add later ones at the end, so that the line numbers stay.
@@ -60,16 +63,27 @@ If two fit, B decides what you deliver, A or C where the map comes from. A reque
 5. If the user asked only what can go wrong, tell them now and stop. Otherwise write the code, move the `refs` to the code, `explore` again (no new ok needed) and go on with section 6, step 2.
 
 **B. Scenarios.**
-1. Skip `needed`; the user has asked. If the order of events cannot matter, list ordinary test cases and say that the tool did not make them.
-2. Map only what was named and what touches the same data; the rest goes to `notCovered`. No code: refs as in A. Then `new`, `check`, `propose`, **wait**, `approve`, `explore`.
-3. `scenarios`, then `questions`. Send at most five rows in the form of section 9 and say how many more there are; `--format csv` writes them all. Only an order that breaks a rule on the map as it is counts as a problem. The others are tests: "this goes wrong if the protection is forgotten".
-4. The code exists: a scenario that breaks a rule is only "possible" until `bind` and `prove`. Run them; change no code unless asked.
+1. Write the whole list yourself first, from the job as the user told it: orders, values, rights, security, outside services, what people do. Most of it needs no map, and no map can give it to you.
+2. Go through your list and mark where you **doubt** the order: you cannot say for sure how it ends, or what is expected holds only if nothing comes in between. Things that repeat, arrive late, get cut or are tried a second time deserve a second look. No doubt: no map. Send the list.
+3. Skip `needed`. Make one small map for one doubt: a handful of steps, only the data it is about. Do not map the whole job, and do not try to draw the list from the map. Write the design as it stands, without a protection nobody has mentioned. Write down what you expect. Then `new`, `check`, `propose`, **wait**, `approve`, `explore`. No code: refs as in A.
+4. `scenarios <map>` answers in short: orders that break a rule, orders that break one if a protection or assumption is missing, moments no rule decides. Hold it against your list:
+   - an order you did not have: write it as a scenario of your own, in the user's words;
+   - your scenario ends differently, or a shorter order does the same harm: correct yours;
+   - it only confirms you: change nothing, and do not make the list longer to show that the tool ran.
+5. The user gets **one** list, in your order, with nothing marked as "from the tool". Say "possible" where only the map shows it, until `bind` and `prove`. Run them if the code exists; change no code unless asked. A moment nobody has decided goes under it as a question (section 7).
 
 **C. Running system.**
 1. Choose the place where bugs came up before: fixes in the history, the issue list, repeated repairs of the same lines. Ask only if you find no trace.
 2. Read it and write a failing test for what you suspect; it must fail for the reason you named. In finished code this is often quicker than a map.
 3. Make a map only if the failing order stays unknown, there are too many orders to list, fixes keep failing, or somebody needs to know that a safeguard really holds. It is unnecessary if the order is known, one writer works alone, or a test shows the bug. Say so.
 4. With a map: `needed`, then the table from top to bottom.
+
+**D. One incident.** You know the end and look for the way there.
+1. Collect what the records say: rows, times, logs, what the user saw. Look for a plain cause first (section 1).
+2. Write the **symptom** as a rule that forbids it: "never two charges and one booking". Map the code as it was that day, with every writer of these rows. Do not leave out a step because "that cannot have happened"; make it an assumption with a name.
+3. Skip `needed`; `new`, `check`, `propose`, **wait**, `approve`, `explore`. It stops at one shortest order. `scenarios <map> --rule <symptom> --level pair` gives the other short ones, also those that need an assumption to fail, and what each leaves behind.
+4. Hold every order against the records: does `leaves` fit the rows, and does the order fit the times? Name the record that decides between two orders. If it does not exist, say which log line would have shown it. An order that fits is "possible"; `prove` confirms it.
+5. No order gets there: the map lacks a writer or an event, or the cause is not the order. That is an answer too. Say it, and look there.
 
 | Stage | Command | Read when you get there |
 |---|---|---|
@@ -79,7 +93,7 @@ If two fit, B decides what you deliver, A or C where the map comes from. A reque
 | One message, then **wait** | `pathstorm propose <map>` | section 5 |
 | Record the user's answer | `pathstorm approve <map> --reply "<words>"` | |
 | Explore every order | `pathstorm explore <map>` | [results.md](results.md) |
-| Scenarios, if asked for | `pathstorm scenarios <map>` | way B |
+| The orders in short, for your own work | `pathstorm scenarios <map>` | ways B and D |
 | Decisions nobody has made | `pathstorm questions <map>` | section 7 |
 | Compare with the real code | `pathstorm bind <map> --run <run>` | [real-code.md](real-code.md) |
 | Confirm, fix, check again | `pathstorm prove <finding> --run <run>` | [prove-and-fix.md](prove-and-fix.md) |
@@ -198,7 +212,7 @@ A decision that comes up in the middle of the work:
 
 ## 9. What the user reads
 
-This form is fixed for every message with results, in all three ways:
+This form is fixed for every message with results. Only in way B the list itself is what the user asked for: send all of it, and begin with the first line below.
 
 1. **First line:** is it new, and how many. "New" needs a look at the tests, the issue list and the history; otherwise write "not known whether it is new". Also say if a test exists already. Count known ones apart. If nothing was found: "No order breaks a rule on the map."
 2. **Each one, at most five, most harm first:** what the user experiences; the shortest order as a story of three or four steps; how often, or "not known"; your advice. Say "possible", "confirmed" or "found in the design".

@@ -97,6 +97,7 @@ const en = {
   // scenarios
   oneOf: (flag: string, all: string) => `${flag} must be one of: ${all}`,
   wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
+  briefOnly: '--rule goes with the brief form, --ideas and --top with the other formats',
   noIdeas: (file: string) => `There is no file with ideas at ${file}`,
 
   // bind, prove
@@ -223,6 +224,7 @@ const tr: Text = {
 
   oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
+  briefOnly: '--rule kısa biçimle, --ideas ve --top öteki biçimlerle kullanılır',
   noIdeas: (file) => `Fikir dosyası bulunamadı: ${file}`,
 
   noRunForMap: (id) => `"${id}" haritasının şu anki haliyle bitmiş bir denemesi yok. Önce explore çalıştır.`,

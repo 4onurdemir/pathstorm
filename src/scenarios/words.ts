@@ -44,6 +44,11 @@ const en = {
   neverPossible: (s: string) => `Never possible on this map, so not tested: ${s}.`,
   onlyOrder: 'Only the order of steps is varied. Input values and the environment (limits, rights, outages) are not.',
   notCovered: (s: string) => `The map itself leaves out: ${s}`,
+  brief: {
+    breaks: 'Orders that break a rule on the map as it is:', without: 'Orders that break a rule only if this protection or assumption is missing:', undecided: 'Orders whose last step no rule decides:',
+    leaves: 'leaves behind', none: 'none', more: (n: number) => `${n} more; raise --count to see them.`,
+    how: 'For you, not for the user. Put what is new into your own list or use it to correct a scenario. Values, rights and everything the map leaves out are yours to think of.',
+  },
 }
 export type ScenarioWords = typeof en
 
@@ -90,5 +95,10 @@ const tr: ScenarioWords = {
   neverPossible: (s) => `Bu haritada hiç olamıyor, o yüzden denenmiyor: ${s}.`,
   onlyOrder: 'Yalnız adımların sırası değiştirildi. Girilen değerler ve ortam (sınırlar, yetki, kesinti) denenmedi.',
   notCovered: (s) => `Haritanın kendisinin dışarıda bıraktıkları: ${s}`,
+  brief: {
+    breaks: 'Haritanın bugünkü halinde kural bozan sıralar:', without: 'Yalnız şu önlem ya da varsayım yoksa kural bozan sıralar:', undecided: 'Son adımına hiçbir kuralın karar vermediği sıralar:',
+    leaves: 'geride kalan', none: 'yok', more: (n) => `${n} tane daha var; görmek için --count değerini yükselt.`,
+    how: 'Bu kullanıcıya değil sana. Yeni olanı kendi listene kat ya da yanlış bir senaryonu bununla düzelt. Değerleri, yetkileri ve haritanın dışarıda bıraktıklarını sen düşünürsün.',
+  },
 }
 export const scenarioWords: Record<Lang, ScenarioWords> = { en, tr }
