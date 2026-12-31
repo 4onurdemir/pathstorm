@@ -1,6 +1,6 @@
 /** The ordinary steps a scenario begins with, told as one sentence: where things stand once they are done. */
 import type { MapDoc } from '../contract.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
 import type { Scenario } from './index.ts'
 import type { ScenarioWords } from './words.ts'
 
@@ -19,7 +19,7 @@ export function headOf(steps: { step: string; plain: boolean }[], doc: MapDoc, k
 }
 
 /** Only words of the map: the names it gives to what has changed since the start, or else the steps themselves. */
-export function sayStart(steps: string[], map: TransitionMap, doc: MapDoc, w: ScenarioWords): string {
+export function sayStart(steps: string[], map: ReadMap, doc: MapDoc, w: ScenarioWords): string {
   let at: string | undefined = map.start
   for (const step of steps) {
     const to: { accepted: boolean; to: string }[] = (at === undefined ? undefined : map.next.get(at)?.get(step)) ?? []

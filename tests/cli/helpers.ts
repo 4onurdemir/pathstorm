@@ -44,7 +44,7 @@ export function fakeEngine(script: Script = {}): EnginePart & { explored: string
     explored, script, readRun,
     newRunId: () => `run-${String(++count).padStart(3, '0')}`,
     checkMap: async (dir) => { const m = await loadMap(dir); return { ok: m.problems.length === 0, mapHash: m.hash, problems: m.problems, notes: ['the forbidden example of rule "one_discount" is possible in the map as it is'] } },
-    exportTransitions: async () => '',
+    exportTransitions: async () => '', exportMap: async () => { throw new Error('the fake engine has no map') },
     // Takes every step, except in the rows the script names; the picture is not drawn again.
     walkWays: async (_dir, ways) => ways.map(({ key, steps }) => ({
       key, steps, root: 0, side: 'before' as const, start: { x: 0 }, path: steps.map((s) => ({ step: s, actor: 'a', label: s, state: { x: 1 }, changed: ['x'] })), breaks: [], ends: false,

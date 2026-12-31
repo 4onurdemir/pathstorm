@@ -4,6 +4,9 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+- `scenarios`, `tests` and `questions` no longer run out of memory on large maps. They used to write down every refused step of every state; now they keep only what is possible. A map of 39,000 states and 53 steps needs under 1 GB instead of more than 4.
+- A map that still does not fit gives the shortest order for each broken rule, marked `PARTIAL RESULT` (exit code 4 for `scenarios`), and says how to make it smaller. The limit for these commands is 100,000 states instead of 50,000.
+
 ## 0.3.0
 
 A version to try, not a stable one. Known problem: on a large map `scenarios` and `tests` can run out of memory (seen at about 4 GB); `explore` is not affected. Keep the map small.

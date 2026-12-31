@@ -32,6 +32,10 @@ export type TransitionMap = {
   marks?: Map<string, { breaks: string[]; when: string[]; done: boolean }>
 }
 
+/** What the scenarios, the questions and the recipes ask a map for. The engine can hand this out without writing every refusal down. */
+export type Row = { get(step: string): Expected[] | undefined }
+export type ReadMap = Omit<TransitionMap, 'next'> & { next: ReadonlyMap<string, Row> }
+
 const isState = (v: unknown): v is State => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const parsed = new WeakMap<object, TransitionMap>()

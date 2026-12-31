@@ -1,6 +1,6 @@
 /** Test scenarios from a map: chosen in select.ts, put into words here, written out in format.ts. */
 import type { MapDoc } from '../contract.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
 import { stuckRule } from '../words.ts'
 import { guardWays, type GuardWay, type Variant } from './guards.ts'
 import { selectWays, trouble, type Level, type Way } from './select.ts'
@@ -35,13 +35,13 @@ export type Coverage = {
 }
 export type ScenarioSet = { scenarios: Scenario[]; coverage: Coverage; /** What the map says it leaves out. */ notCovered: string[] }
 
-export function makeScenarios(map: TransitionMap, doc: MapDoc, w: ScenarioWords, o: { level?: Level; count?: number; /** The map with one safeguard or assumption off, for each of them. */ without?: Variant[] } = {}): ScenarioSet {
+export function makeScenarios(map: ReadMap, doc: MapDoc, w: ScenarioWords, o: { level?: Level; count?: number; /** The map with one safeguard or assumption off, for each of them. */ without?: Variant[]; /** The map holds only some ways: what it lacks says nothing. */ partial?: boolean } = {}): ScenarioSet {
   const level = o.level ?? 'step', order = selectWays(map, doc, level), guards = o.without && guardWays(map, doc, o.without)
   // Rules that break today, then each protection, then the rest.
   const all: (Way | GuardWay)[] = [...order.ways.slice(0, order.breaking), ...(guards?.ways ?? []), ...order.ways.slice(order.breaking)]
   const chosen = all.slice(0, o.count), covered = new Set(chosen.flatMap((x) => x.covers)), left = (targets: string[]) => targets.filter((t) => !covered.has(t)), missing = left(order.targets)
   const coverage: Coverage = {
-    level, targets: order.targets.length, covered: order.targets.length - missing.length, uncovered: missing.length, missing, afterBreak: order.afterBreak, neverPossible: order.neverPossible,
+    level, targets: order.targets.length, covered: order.targets.length - missing.length, uncovered: missing.length, missing, afterBreak: order.afterBreak, neverPossible: o.partial ? [] : order.neverPossible,
     ...(guards ? { guards: { targets: guards.targets.length, covered: guards.targets.length - left(guards.targets).length, missing: left(guards.targets), harmless: guards.harmless, unexamined: guards.unexamined } } : {}),
   }
   return { scenarios: chosen.map((way, i) => ('guards' in way ? guardScenario(way, `S${i + 1}`, map, doc, w) : scenarioOf(way, `S${i + 1}`, map, doc, w, level))), coverage, notCovered: doc.notCovered }
@@ -67,13 +67,13 @@ function troubleText(way: Pick<Way, 'steps' | 'refused'>, { about, label }: Spea
 
 /** What the user would go through, in short: the first part of the harm that the map names. */
 const inShort = (rule: { text: string; harm?: string } | undefined) => (rule ? (rule.harm || rule.text).split(/[;.](?:\s|$)/)[0]!.trim() : '')
-const startOf = (steps: { step: string; plain: boolean }[], keep: number, map: TransitionMap, doc: MapDoc, w: ScenarioWords): Pick<Scenario, 'start'> => {
+const startOf = (steps: { step: string; plain: boolean }[], keep: number, map: ReadMap, doc: MapDoc, w: ScenarioWords): Pick<Scenario, 'start'> => {
   const head = headOf(steps, doc, keep)
   return head.length ? { start: { text: sayStart(head, map, doc, w), before: head.join(' > ') } } : {}
 }
 
 /** A test for a protection. It is run on the system that has it, so nothing here may read as if the bug were allowed. */
-function guardScenario(way: GuardWay, id: string, map: TransitionMap, doc: MapDoc, w: ScenarioWords): Scenario {
+function guardScenario(way: GuardWay, id: string, map: ReadMap, doc: MapDoc, w: ScenarioWords): Scenario {
   const say = speaker(doc), rules = say.rules(way.breaks), all = way.steps.map((s) => s.step)
   // A step that comes more than once is named with its turn; numbers would change with the way the steps are shown.
   const without = way.steps.flatMap((s, i) => (s.today === 'accepted' ? [] : [all.indexOf(s.step) < i ? w.turn(say.label(s.step), all.slice(0, i + 1).filter((x) => x === s.step).length) : `"${say.label(s.step)}"`]))
@@ -95,7 +95,7 @@ function guardScenario(way: GuardWay, id: string, map: TransitionMap, doc: MapDo
 }
 
 /** Rules whose condition holds after the last step and did not yet hold after the first `from` steps. */
-function begins(steps: string[], from: number, map: TransitionMap): Set<string> {
+function begins(steps: string[], from: number, map: ReadMap): Set<string> {
   let at = map.start, before: string[] = []
   const when = () => map.marks?.get(at)?.when ?? []
   for (const [i, step] of steps.entries()) {
@@ -107,7 +107,7 @@ function begins(steps: string[], from: number, map: TransitionMap): Set<string> 
   return new Set(when().filter((r) => !before.includes(r)))
 }
 
-function scenarioOf(way: Way, id: string, map: TransitionMap, doc: MapDoc, w: ScenarioWords, level: Level): Scenario {
+function scenarioOf(way: Way, id: string, map: ReadMap, doc: MapDoc, w: ScenarioWords, level: Level): Scenario {
   const say = speaker(doc), { label, row } = say, wrong = troubleText(way, say, w)
   const steps = [...way.steps.map((s) => row(s, 'accepted')), ...(way.refused === undefined ? [] : [row(way.refused, 'refused')])]
   // A rule with a condition says something only where the condition held.
@@ -128,6 +128,7 @@ function scenarioOf(way: Way, id: string, map: TransitionMap, doc: MapDoc, w: Sc
   }
 }
 
+export { mapOfWays } from './part.ts'
 export { LEVELS, type Level } from './select.ts'
 export type { Variant } from './guards.ts'
 export { coverageText, FORMATS, formatScenarios, type Format } from './format.ts'

@@ -7,8 +7,8 @@
  * order. A moment without a rule comes after every broken rule, because its harm is not known.
  */
 import type { MapDoc } from '../contract.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
-import { makeScenarios, scenarioWords, type Scenario, type Variant } from '../scenarios/index.ts'
+import type { ReadMap } from '../bind/transitions.ts'
+import { makeScenarios, scenarioWords, type Scenario, type ScenarioSet, type Variant } from '../scenarios/index.ts'
 import { stuckRule } from '../words.ts'
 import type { QuestionWords } from './words.ts'
 
@@ -34,9 +34,9 @@ export type QuestionSet = {
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 /** `without`: the map with one assumption off, for each of them. */
-export function makeQuestions(map: TransitionMap, doc: MapDoc, w: QuestionWords, without: Variant[], count = SHOWN): QuestionSet {
+export function makeQuestions(map: ReadMap, doc: MapDoc, w: QuestionWords, without: Variant[], count = SHOWN, /** If they are there already, for every step. */ made?: ScenarioSet): QuestionSet {
   // The scenarios' own sentences are not used here, only their steps and rules.
-  const { scenarios, coverage } = makeScenarios(map, doc, scenarioWords.en, { without })
+  const { scenarios, coverage } = made ?? makeScenarios(map, doc, scenarioWords.en, { without })
   const label = (step: string) => flat(doc.steps.find((s) => s.id === step)?.label ?? step), actorOf = (step: string) => doc.actors.find((a) => a.id === doc.steps.find((s) => s.id === step)?.actor)
   const order = (s: Scenario) => s.steps.map((x) => ({ step: x.step, actor: x.actor, text: flat(x.text) })), ids = (s: Scenario) => s.steps.map((x) => x.step)
   const [stuckHarm] = stuckRule(doc), harmOf = (rule: string) => { const r = doc.rules.find((x) => x.id === rule); return flat(r ? r.harm ?? r.text : stuckHarm) }

@@ -2,6 +2,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { totalmem } from 'node:os'
 import type { MapDoc, SampleNode, StateView } from '../contract.ts'
+import { hasRoom } from '../room.ts'
 
 export type RawPath = { /** Which start state, counted without doubles. */ root: number; start: StateView; path: { step: string; state: StateView }[] }
 export type Declared = {
@@ -101,7 +102,15 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
     let trying: { state: number; step: string | null } | null = null
     const halt = (why: Ending) => { stop ??= why; child.kill('SIGKILL') }
 
+    // Each line brings its own copy of every word in it. Thousands of states say the same few words.
+    const said = new Map<string, string>()
+    const shared = (state: StateView): StateView => {
+      for (const k in state) { const v = state[k]; if (typeof v === 'string') { const old = said.get(v); if (old === undefined) said.set(v, v); else state[k] = old } }
+      return state
+    }
+
     const take = (line: string) => {
+      if (stop === 'memory') return
       const m = JSON.parse(line)
       switch (m.t) {
         case 'map': run.declared = m; break
@@ -120,7 +129,10 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
         case 'progress': run.progress = m; opts.onProgress?.({ ...m, layers: finishedLayers(m) }); break
         case 'place': run.places.set(m.kind, m); break
         case 'node': run.nodes.push({ id: m.id, depth: m.depth, parent: m.parent, step: m.step, bad: m.bad }); break
-        case 'state': run.states.push(m); break
+        case 'state':
+          run.states.push({ ...m, state: shared(m.state) })
+          if (run.states.length % 1000 === 0 && !hasRoom()) { run.states = []; halt('memory') }
+          break
         case 'summary': run.summary = m; break
         case 'asking': trying = { state: m.state, step: null }; break
         case 'trying': trying = { state: m.state, step: m.step }; break

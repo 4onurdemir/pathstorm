@@ -5,7 +5,7 @@
  */
 import type { MapDoc, Ref } from '../contract.ts'
 import { roleOf, specOf } from '../bind/stepped.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
 import type { Point } from '../bind/mysqlProxy.ts'
 import type { State } from '../bind/types.ts'
 import type { Scenario } from '../scenarios/index.ts'
@@ -39,7 +39,7 @@ export type Recipe = {
 
 type End = { states: State[]; breaks: string[] }
 /** The first way the map allows for these steps. Null where the map ends or knows more than one result. */
-function follow(map: TransitionMap, steps: string[]): End & { clear: boolean } {
+function follow(map: ReadMap, steps: string[]): End & { clear: boolean } {
   let key = map.start, clear = true
   const states = [map.head.start]
   for (const step of steps) {
@@ -51,7 +51,7 @@ function follow(map: TransitionMap, steps: string[]): End & { clear: boolean } {
   return { states, breaks: map.marks?.get(key)?.breaks ?? [], clear }
 }
 
-export function recipeOf(scenario: Scenario, doc: MapDoc, mapHash: string, today: TransitionMap, repaired: TransitionMap | null, stepped: Stepped | null, lang: Lang): Recipe {
+export function recipeOf(scenario: Scenario, doc: MapDoc, mapHash: string, today: ReadMap, repaired: ReadMap | null, stepped: Stepped | null, lang: Lang): Recipe {
   const w = recipeWords[lang], names = scenario.steps.map((s) => s.step), about = new Map(doc.steps.map((s) => [s.id, s])), hidden = new Set([...today.head.hidden ?? [], ...stepped?.notObserved ?? []])
   const show = (state: State, only?: State): Shown[] => Object.entries(state).filter(([name, v]) => !hidden.has(name) && (!only || only[name] !== v)).map(([name, value]) => ({ name, label: fieldLabel(doc, name), value, text: valueText(doc, name, value as string, w.yesNo) }))
   const kinds = new Map(doc.actors.map((a) => [a.id, a.kind]))

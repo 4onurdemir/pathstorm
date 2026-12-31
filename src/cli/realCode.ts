@@ -7,7 +7,7 @@ import type { FullRun, RaceRow, SavedBinding, SavedProof } from '../report/run.t
 import { withFrozen } from './frozen.ts'
 import { EXIT, readJson, Stop, writeJson, type Project } from './project.ts'
 import { settingsProblems, type QuickResult, type SteppedNews, type SteppedOptions, type SteppedResult } from '../bind/stepped.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
 import { withDatabase as onDatabase } from '../bind/withDatabase.ts'
 import type { Scenario } from '../scenarios/index.ts'
 import { caseOf, runCases, testWords, type CaseResult, type Texts } from '../tests-out/index.ts'
@@ -68,7 +68,7 @@ function withDatabase<T>(p: Project, bind: BindPart, c: Database, work: (db: DbT
 }
 
 /** The scenarios on the real code, with the settings of `bind`. The outcome is not stored with a run: it is about the code of this moment. */
-export async function testRun(p: Project, map: LoadedMap, scenarios: Scenario[], forms: TransitionMap[], path: string, lang: Lang, t: Text, onResult: (r: CaseResult) => void): Promise<{ texts: Texts; results: CaseResult[] }> {
+export async function testRun(p: Project, map: LoadedMap, scenarios: Scenario[], forms: ReadMap[], path: string, lang: Lang, t: Text, onResult: (r: CaseResult) => void): Promise<{ texts: Texts; results: CaseResult[] }> {
   const c = readTestConfig(p, map, path, t), { requests, byHand, nothingToDo, skip, notObserved, patienceMs } = c.stepped!
   const stepped = { requests, byHand, nothingToDo, skip, notObserved, patienceMs }, driver = { ...c.driver, cwd: at(p, c.driver.cwd ?? '.') }
   const cases = scenarios.map((s) => caseOf(s, map.doc, forms, stepped)), texts = { rules: Object.fromEntries(map.doc.rules.map((r) => [r.id, r.text])), steps: Object.fromEntries(map.doc.steps.map((s) => [s.id, s.label])) }

@@ -8,11 +8,12 @@
  * the same rule with these steps, or with some of them, the way says nothing about the protection.
  */
 import type { MapDoc } from '../contract.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
+import { roomKeeper, tidy, TooLarge } from '../room.ts'
 import { graphOf, type Graph } from './select.ts'
 
 /** The map without one protection; without `map`, why it could not be read. */
-export type Variant = { id: string; map: TransitionMap } | { id: string; reason: string }
+export type Variant = { id: string; map: ReadMap } | { id: string; reason: string }
 export type GuardWay = {
   guards: string[]
   /** `today`: what the map with every protection does with the step. `idle`: it takes the step and nothing changes. */
@@ -29,12 +30,16 @@ const TOGETHER = 2
 /** How many ways with needless faults are passed over before a set of faults is given up. */
 const PATIENCE = 200
 
-export function guardWays(full: TransitionMap, doc: MapDoc, variants: Variant[]): GuardWays {
+export function guardWays(full: ReadMap, doc: MapDoc, variants: Variant[]): GuardWays {
   const on = graphOf(full), faults = doc.steps.filter((s) => s.kind === 'fault').map((s) => s.id)
   const out: GuardWays = { ways: [], targets: [], harmless: [], unexamined: [] }, byText = new Map<string, GuardWay>(), first: GuardWay[] = [], more: GuardWay[] = []
   for (const v of variants) {
     if (!('map' in v)) { out.unexamined.push(v); continue }
-    const own = waysOf(on, graphOf(v.map), faults), rules = new Set(own.flatMap((w) => w.breaks))
+    let own: ReturnType<typeof waysOf>
+    // One protection that needs too much memory does not take the others with it.
+    tidy()
+    try { own = waysOf(on, graphOf(v.map), faults) } catch (e) { if (!(e instanceof TooLarge)) throw e; out.unexamined.push({ id: v.id, reason: e.message }); continue }
+    const rules = new Set(own.flatMap((w) => w.breaks))
     if (own.length === 0) out.harmless.push(v.id)
     out.targets.push(...[...rules].map((r) => targetOf(v.id, r)))
     own.sort((a, b) => a.steps.length - b.steps.length)
@@ -53,15 +58,15 @@ export function guardWays(full: TransitionMap, doc: MapDoc, variants: Variant[])
 const targetOf = (guard: string, rule: string) => `~${guard}#${rule}`
 
 function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards' | 'covers'>[] {
-  const lookOn = indexed(on), lookOff = indexed(off), possible = new Set([...off.edges.values()].flatMap((list) => list.map((e) => e.step)))
+  const look = roomKeeper('comparing the map with and without it'), possible = new Set([...off.edges.values()].flatMap((list) => list.map((e) => e.step)))
   // Keys of states are long; two short numbers name a pair.
   const numberOff = numbered(off), numberOn = numbered(on), isFault = new Set(faults)
   const usable = faults.filter((f) => possible.has(f)), start: Pair = { off: off.start, on: on.start }
   /** One step in both maps, or null where the full map ran out of room and cannot say what happens. */
   const move = (at: Pair, step: string): { on: string; today: Today; unclear: boolean } | null => {
-    if (on.refused.get(at.on)!.has(step)) return { on: at.on, today: 'refused', unclear: false }
-    const e = lookOn.get(at.on)!.get(step)
-    return e ? { on: e[0]!.to, today: e[0]!.to === at.on ? 'idle' : 'accepted', unclear: e[0]!.unclear } : null
+    const e = on.edges.get(at.on)!.find((x) => x.step === step)
+    if (!e && on.refuses(at.on, step)) return { on: at.on, today: 'refused', unclear: false }
+    return e ? { on: e.to, today: e.to === at.on ? 'idle' : 'accepted', unclear: e.unclear } : null
   }
   /** Rules broken without the protection and kept with it. */
   const broken = (at: Pair) => { const kept = on.breaks(at.on); return off.breaks(at.off).filter((r) => !kept.includes(r)) }
@@ -69,6 +74,7 @@ function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards
   const nameOf = (used: number, at: Pair) => (numberOff.get(at.off)! * numberOn.size + numberOn.get(at.on)!) * (1 << TOGETHER) + used
   /** All pairs of states, nearest first, with every fault outside `set` left out. Calls `hit` where a rule starts to be broken; `true` ends the walk. */
   const walk = (set: string[] | null, hit: (rule: string, end: Node) => boolean) => {
+    tidy(400e6)
     const allowed = new Set(set ?? usable), all = set ? (1 << set.length) - 1 : 0, root: Node = { ...start, used: 0, before: null, step: '', today: 'accepted', unclear: false }
     const seen = new Set([nameOf(root.used, root)]), queue = [root]
     for (const at of queue) for (const edge of off.edges.get(at.off)!) {
@@ -79,7 +85,7 @@ function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards
       const bit = set ? set.indexOf(edge.step) : -1, used = bit < 0 ? at.used : at.used | (1 << bit), key = nameOf(used, { off: edge.to, on: there.on })
       const node: Node = { off: edge.to, on: there.on, used, before: at, step: edge.step, today: there.today, unclear: at.unclear || edge.unclear || there.unclear }
       if (used === all) { const old = broken(at); for (const rule of broken(node)) if (!old.includes(rule) && hit(rule, node)) return }
-      if (!seen.has(key)) { seen.add(key); queue.push(node) }
+      if (!seen.has(key)) { look(); seen.add(key); queue.push(node) }
     }
   }
   const pathOf = (end: Node) => { const out: Node[] = []; for (let n: Node = end; n.before; n = n.before) out.unshift(n); return out }
@@ -90,7 +96,8 @@ function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards
     for (const { step } of path) {
       if (step === fault) continue
       const next = new Map(states)
-      for (const at of states.values()) for (const e of lookOff.get(at.off)!.get(step) ?? []) {
+      for (const at of states.values()) for (const e of off.edges.get(at.off)!) {
+        if (e.step !== step) continue
         const there = move(at, step)
         if (!there) continue
         const to = { off: e.to, on: there.on }
@@ -105,7 +112,7 @@ function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards
   /** Can the full map break the rule with some of these steps, in this order? */
   const brokenToday = (path: Node[], rule: string) => {
     const states = new Set([on.start])
-    for (const { step } of path) for (const at of [...states]) for (const e of lookOn.get(at)!.get(step) ?? []) { if (on.breaks(e.to).includes(rule)) return true; states.add(e.to) }
+    for (const { step } of path) for (const at of [...states]) for (const e of on.edges.get(at)!) { if (e.step !== step) continue; if (on.breaks(e.to).includes(rule)) return true; states.add(e.to) }
     return false
   }
 
@@ -144,11 +151,6 @@ function waysOf(on: Graph, off: Graph, faults: string[]): Omit<GuardWay, 'guards
 }
 
 const numbered = (g: Graph) => new Map([...g.edges.keys()].map((key, i) => [key, i]))
-const indexed = (g: Graph) => new Map([...g.edges].map(([key, list]) => {
-  const row = new Map<string, typeof list>()
-  for (const e of list) row.set(e.step, [...(row.get(e.step) ?? []), e])
-  return [key, row] as const
-}))
 
 /** The empty set first, then every single one, then larger ones. */
 function subsets(of: string[], size: number): string[][] {

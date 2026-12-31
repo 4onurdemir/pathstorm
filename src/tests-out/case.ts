@@ -8,7 +8,7 @@
  */
 import type { MapDoc } from '../contract.ts'
 import { roleOf, specOf, type SteppedOptions } from '../bind/stepped.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
 import { canonical, type State } from '../bind/types.ts'
 import type { Scenario } from '../scenarios/index.ts'
 import { graphOf } from '../scenarios/select.ts'
@@ -29,7 +29,7 @@ export type Case = {
 }
 export type Texts = { rules: Record<string, string>; steps: Record<string, string> }
 
-export function caseOf(scenario: Scenario, doc: MapDoc, forms: TransitionMap[], stepped: Stepped): Case {
+export function caseOf(scenario: Scenario, doc: MapDoc, forms: ReadMap[], stepped: Stepped): Case {
   const names = scenario.steps.map((s) => s.step), parts = names.flatMap((step) => {
     const role = roleOf(step, stepped)
     return role.kind === 'part' ? specOf(role.request, stepped).parts.map((p) => p.step) : []

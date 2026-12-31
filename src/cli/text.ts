@@ -129,6 +129,9 @@ const en = {
   nextRepair: 'Next: repair what the reason names, then check and explore again.',
 
   // scenarios
+  tooLarge: (states?: number) => (states ? `more than ${states} states` : 'it does not fit into the memory'),
+  partReading: 'The map is too large to be read whole. Taking the shortest orders from its exploration instead.',
+  questionsTooLarge: (why: string, id: string) => `The map is too large for this list (${why}). Copy the map folder under a new id, make the copy smaller and ask that one: leave out actors, steps and shown values this question does not need, or lower a bound. The orders that break a rule are still there: ${bin} scenarios ${id}`,
   oneOf: (flag: string, all: string) => `${flag} must be one of: ${all}`,
   wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
   briefOnly: '--rule goes with the brief form only',
@@ -298,6 +301,9 @@ const tr: Text = {
   nextClean: (map, run) => `Sıradaki: haritayı gerçek kodla karşılaştır (${bin} bind ${map} --run ${run}). Sonra rapor.`,
   nextRepair: 'Sıradaki: nedende yazanı düzelt, sonra yeniden check ve explore çalıştır.',
 
+  tooLarge: (states) => (states ? `${states} durumdan fazla` : 'belleğe sığmıyor'),
+  partReading: 'Harita bütünüyle okunamayacak kadar büyük. Onun yerine keşfin bulduğu en kısa sıralar alınıyor.',
+  questionsTooLarge: (why, id) => `Harita bu liste için fazla büyük (${why}). Harita klasörünü yeni bir adla kopyala, kopyayı küçült ve ona sor: bu soruya gerekmeyen aktörleri, adımları ve gösterilen değerleri çıkar ya da bir sınırı düşür. Kural bozan sıralar yine alınabilir: ${bin} scenarios ${id}`,
   oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
   briefOnly: '--rule yalnız kısa biçimle kullanılır',

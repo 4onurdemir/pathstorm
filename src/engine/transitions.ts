@@ -1,8 +1,16 @@
 /** Everything a map allows and refuses, for replaying it on real code and for comparing two variants. */
 import type { MapDoc, StateView } from '../contract.ts'
+import { roomKeeper } from '../room.ts'
 import type { ProgramRun } from './program.ts'
 
-const canonical = (s: StateView) => JSON.stringify(Object.keys(s).sort().map((k) => [k, s[k]]))
+export const canonical = (s: StateView) => JSON.stringify(Object.keys(s).sort().map((k) => [k, s[k]]))
+
+export function oneRoot(run: ProgramRun): ProgramRun['states'][number] {
+  const roots = run.states.filter((s) => s.parent === null)
+  if (roots.length !== 1) throw new Error(`replaying on real code needs exactly one start state, this map has ${roots.length}. Keep one and make the others reachable from it by a step`)
+  return roots[0]!
+}
+export const hiddenDifference = (state: StateView, step: string) => new Error(`show() hides a difference: in ${JSON.stringify(state)} step "${step}" is sometimes possible and sometimes not. Show the field that decides it.`)
 
 /**
  * One line per shown state, step and result, in the format src/bind/transitions.ts reads. A line with
@@ -13,13 +21,13 @@ const canonical = (s: StateView) => JSON.stringify(Object.keys(s).sort().map((k)
  * The lines stay apart: joined, a large map is longer than a string can be.
  */
 export function transitionLines(run: ProgramRun, mapHash: string): string[] {
-  const declared = run.declared!, byId = new Map(run.states.map((s) => [s.id, s]))
-  const roots = run.states.filter((s) => s.parent === null)
-  if (roots.length !== 1) throw new Error(`replaying on real code needs exactly one start state, this map has ${roots.length}. Keep one and make the others reachable from it by a step`)
+  const look = roomKeeper('the list of all transitions of this map'), declared = run.declared!, byId = new Map(run.states.map((s) => [s.id, s]))
+  const root = oneRoot(run)
   type Row = { from: StateView; step: string; accepted: boolean; to: StateView; bound?: string; breaks?: string[]; when?: string[]; done?: true }
   const rows = new Map<string, Map<string, Row>>()
   const marks = new Map<string, { breaks: Set<string>; when: Set<string>; done: boolean }>()
   for (const s of run.states) {
+    look()
     const key = canonical(s.state), m = marks.get(key) ?? { breaks: new Set(), when: new Set(), done: false }
     marks.set(key, m)
     for (const id of s.bad) m.breaks.add(id)
@@ -35,18 +43,17 @@ export function transitionLines(run: ProgramRun, mapHash: string): string[] {
       const group = rows.get(key) ?? new Map<string, Row>()
       group.set(`${row.accepted} ${row.bound ?? ''} ${canonical(row.to)}`, row)
       rows.set(key, group)
+      look()
     })
   }
   const lines = ['']
   for (const group of rows.values()) {
     let list = [...group.values()]
     if (list.some((r) => !r.bound)) list = list.filter((r) => !r.bound)
-    if (list.some((r) => r.accepted) && list.some((r) => !r.accepted)) {
-      throw new Error(`show() hides a difference: in ${JSON.stringify(list[0].from)} step "${list[0].step}" is sometimes possible and sometimes not. Show the field that decides it.`)
-    }
-    for (const row of list) lines.push(JSON.stringify(row))
+    if (list.some((r) => r.accepted) && list.some((r) => !r.accepted)) throw hiddenDifference(list[0].from, list[0].step)
+    for (const row of list) { lines.push(JSON.stringify(row)); look() }
   }
-  const head = { type: 'head', schema: 1, mapHash, start: roots[0].state, steps: declared.steps, hidden: declared.hidden, done: roots[0].done }
+  const head = { type: 'head', schema: 1, mapHash, start: root.state, steps: declared.steps, hidden: declared.hidden, done: root.done }
   lines[0] = JSON.stringify(head)
   lines.push(JSON.stringify({ type: 'end', transitions: lines.length - 1 }))
   return lines

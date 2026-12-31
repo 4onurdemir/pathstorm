@@ -14,7 +14,8 @@
  * A scenario ends where a rule breaks. What the map can do only after that is counted (`afterBreak`), not tried.
  */
 import type { MapDoc } from '../contract.ts'
-import type { TransitionMap } from '../bind/transitions.ts'
+import type { ReadMap } from '../bind/transitions.ts'
+import { roomKeeper } from '../room.ts'
 
 export const LEVELS = ['step', 'pair', 'triple'] as const
 export type Level = typeof LEVELS[number]
@@ -22,7 +23,10 @@ export type Level = typeof LEVELS[number]
 export type Edge = { step: string; to: string; unclear: boolean }
 export type Graph = {
   start: string
-  edges: Map<string, Edge[]>; refused: Map<string, Set<string>>
+  edges: Map<string, Edge[]>
+  /** Steps the map refuses in a state, in the order the map lists them. Worked out when asked: kept, they would be nearly the whole map. */
+  refused(key: string): string[]
+  refuses(key: string, step: string): boolean
   /** Rules broken in a state, `stuck` among them where the work can never be finished any more. */
   breaks(key: string): string[]
   when(key: string): string[]
@@ -40,23 +44,26 @@ export type Way = {
   unclear: boolean
   covers: string[]
 }
-export function graphOf(map: TransitionMap): Graph {
-  const edges = new Map<string, Edge[]>(), refused = new Map<string, Set<string>>(), back = new Map<string, string[]>(), full: string[] = []
+export function graphOf(map: ReadMap): Graph {
+  const edges = new Map<string, Edge[]>(), back = new Map<string, string[]>(), full: string[] = []
+  const look = roomKeeper('the list of steps of this map')
   for (const [key, row] of map.next) {
-    const go: Edge[] = [], no = new Set<string>()
+    look()
+    const go: Edge[] = []
     for (const step of map.head.steps) {
       const results = row.get(step) ?? []
-      for (const r of results) if (r.accepted) go.push({ step, to: r.to, unclear: results.length > 1 }); else if (r.bound === undefined) no.add(step); else full.push(key)
+      for (const r of results) if (r.accepted) go.push({ step, to: r.to, unclear: results.length > 1 }); else if (r.bound !== undefined) full.push(key)
     }
-    edges.set(key, go); refused.set(key, no)
+    edges.set(key, go.slice())
     for (const e of go) { const list = back.get(e.to); if (list) list.push(key); else back.set(e.to, [key]) }
   }
   // Walked backwards from finished work. Where the map ran out of room it cannot say that the work is stuck.
   const hopeful = new Set([...full, ...(map.head.done ? [map.start] : []), ...[...map.marks ?? []].filter(([, m]) => m.done).map(([key]) => key)])
   for (const key of hopeful) for (const from of back.get(key) ?? []) hopeful.add(from)
-  const says = map.head.done !== undefined
+  const says = map.head.done !== undefined, refuses = (key: string, step: string) => { const r = map.next.get(key)!.get(step)?.[0]; return r !== undefined && !r.accepted && r.bound === undefined }
   return {
-    start: map.start, edges, refused, when: (key) => map.marks?.get(key)?.when ?? [],
+    start: map.start, edges, when: (key) => map.marks?.get(key)?.when ?? [],
+    refuses, refused: (key) => map.head.steps.filter((step) => refuses(key, step)),
     breaks: (key) => { const rules = map.marks?.get(key)?.breaks ?? []; return says && !hopeful.has(key) ? [...rules, 'stuck'] : rules },
   }
 }
@@ -80,7 +87,7 @@ export function targetsOf(way: Pick<Way, 'steps' | 'refused' | 'breaks'>, size: 
   return [...out]
 }
 
-export function selectWays(map: TransitionMap, doc: MapDoc, level: Level): { ways: Way[]; /** How many of the first ways are the shortest to a broken rule. */ breaking: number; targets: string[]; afterBreak: number; neverPossible: string[] } {
+export function selectWays(map: ReadMap, doc: MapDoc, level: Level): { ways: Way[]; /** How many of the first ways are the shortest to a broken rule. */ breaking: number; targets: string[]; afterBreak: number; neverPossible: string[] } {
   const size = LEVELS.indexOf(level) + 1, about = new Map(doc.steps.map((s) => [s.id, s]))
   const { edges, refused, breaks: breaksAt, when: whenAt } = graphOf(map)
 
@@ -109,7 +116,7 @@ export function selectWays(map: TransitionMap, doc: MapDoc, level: Level): { way
         const stops = !pastBreaks && bad.length > 0
         see(start, now, undefined, stops ? bad.map((r) => `${ids}#${r}`) : [ids])
         if (stops) continue
-        for (const step of refused.get(edge.to)!) {
+        for (const step of refused(edge.to)) {
           if (!lateOrAgain(before, edge, step)) continue
           const targets = [...(now.length === 1 ? [`!${step}`] : []), ...(now.length < size ? [`${ids}>!${step}`] : [])]
           if (targets.length) see(start, now, step, targets)

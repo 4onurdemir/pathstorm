@@ -1,5 +1,5 @@
 export { compileMap } from './compile.ts'
-export { checkMap, exploreMap, exportTransitions, isApproved, newRunId, NotApproved, readStamp, type CheckReport, type ExploreOptions } from './explore.ts'
+export { checkMap, exploreMap, exportMap, exportTransitions, isApproved, newRunId, NotApproved, readStamp, type CheckReport, type ExploreOptions } from './explore.ts'
 export { hashOf, loadMap, problemsOf, type LoadedMap } from './mapFile.ts'
 export { readRun, type RunOnDisk } from './readRun.ts'
 export { drawWays, walkWays, type Drawn, type Walk } from './walk.ts'

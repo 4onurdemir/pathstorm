@@ -31,6 +31,7 @@ const en = {
   neverPossible: (s: string) => `Never possible on this map, so not tested: ${s}.`,
   onlyOrder: 'Only the order of steps is varied. Input values and the environment (limits, rights, outages) are not.',
   notCovered: (s: string) => `The map itself leaves out: ${s}`,
+  partial: (why: string) => `PARTIAL RESULT. The map is too large for the full list (${why}). Here is only the shortest order for each rule the exploration found broken. Missing are all other orders, those that need a protection or assumption to fail, and the moments no rule decides; do not conclude anything from their absence.\nFor the full list copy the map folder under a new id, make the copy smaller and ask that one: leave out actors, steps and shown values this question does not need, lower a bound, or split it in two. "explore" handles the map as it is.`,
   brief: {
     breaks: 'Orders that break a rule on the map as it is:', without: 'Orders that break a rule only if this protection or assumption is missing:', undecided: 'Orders whose last step no rule decides:',
     leaves: 'leaves behind', none: 'none', more: (n: number) => `${n} more; raise --count to see them.`,
@@ -69,6 +70,7 @@ const tr: ScenarioWords = {
   neverPossible: (s) => `Bu haritada hiç olamıyor, o yüzden denenmiyor: ${s}.`,
   onlyOrder: 'Yalnız adımların sırası değiştirildi. Girilen değerler ve ortam (sınırlar, yetki, kesinti) denenmedi.',
   notCovered: (s) => `Haritanın kendisinin dışarıda bıraktıkları: ${s}`,
+  partial: (why) => `KISMİ SONUÇ. Harita tam liste için fazla büyük (${why}). Burada yalnız keşfin bozulmuş bulduğu her kural için en kısa sıra var. Öteki sıralar, bir önlem ya da varsayım tutmayınca kural bozanlar ve hiçbir kuralın karar vermediği anlar eksik; yokluklarından sonuç çıkarma.\nTam liste için harita klasörünü yeni bir adla kopyala, kopyayı küçült ve ona sor: bu soruya gerekmeyen aktörleri, adımları ve gösterilen değerleri çıkar, bir sınırı düşür ya da haritayı ikiye böl. "explore" haritayı bu haliyle inceleyebiliyor.`,
   brief: {
     breaks: 'Haritanın bugünkü halinde kural bozan sıralar:', without: 'Yalnız şu önlem ya da varsayım yoksa kural bozan sıralar:', undecided: 'Son adımına hiçbir kuralın karar vermediği sıralar:',
     leaves: 'geride kalan', none: 'yok', more: (n) => `${n} tane daha var; görmek için --count değerini yükselt.`,

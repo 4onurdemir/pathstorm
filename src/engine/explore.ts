@@ -12,6 +12,9 @@ import { badAllowed, decide, idProblems, neverRan, toPath, type Evidence } from 
 import { currentEngine, isKnownEngine } from './version.ts'
 import { loadMap, type LoadedMap } from './mapFile.ts'
 import { BYTES_PER_STATE, defaultMemoryBytes, runProgram, type ProgramRun, type ReplayRun, type Request } from './program.ts'
+import type { ReadMap } from '../bind/transitions.ts'
+import { tidy, TooLarge } from '../room.ts'
+import { transitionMap } from './transitionMap.ts'
 import { compareVariants, transitionLines } from './transitions.ts'
 
 export type ExploreOptions = {
@@ -51,6 +54,8 @@ export async function isApproved(map: LoadedMap): Promise<boolean> {
 }
 
 const EXPORT_LIMIT = 50_000
+/** Read as a map a state takes about 2 KB; its lines, one per step, can be a hundred. */
+const READ_LIMIT = 100_000
 
 export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Promise<Result> {
   const map = await loadMap(mapDir)
@@ -366,12 +371,25 @@ export async function checkMap(mapDir: string, engine = currentEngine): Promise<
 }
 
 /** Writes nothing and judges nothing: every transition, for replaying the map on real code. */
-export async function exportTransitions(mapDir: string, opts: { fixes?: string[]; /** Safeguards and assumptions switched off. */ off?: string[]; maxStates?: number; engine?: string } = {}): Promise<string[]> {
+export const exportTransitions = async (mapDir: string, opts: ExportOptions = {}): Promise<string[]> => { const { run, hash } = await everyState(mapDir, opts); return transitionLines(run, hash) }
+
+/** The same as a map in memory, many times smaller than its lines. */
+export const exportMap = async (mapDir: string, opts: ExportOptions = {}): Promise<ReadMap> => {
+  const { run, hash } = await everyState(mapDir, { maxStates: READ_LIMIT, ...opts }), map = transitionMap(run, hash)
+  run.states = []
+  tidy()
+  return map
+}
+
+type ExportOptions = { fixes?: string[]; /** Safeguards and assumptions switched off. */ off?: string[]; maxStates?: number; engine?: string }
+async function everyState(mapDir: string, opts: ExportOptions): Promise<{ run: ProgramRun; hash: string }> {
   const map = await loadMap(mapDir)
   const compiled = await compileMap(map.source, opts.engine)
   if (!compiled.ok) throw new Error(`map.blood does not compile:\n${compiled.error}`)
   const limit = opts.maxStates ?? EXPORT_LIMIT
   const run = await runProgram(compiled.program, map.doc, { fixes: opts.fixes, off: opts.off, maxStates: limit, exportUpTo: limit })
-  if (run.ending !== 'finished' || !run.summary?.complete) throw new Error(`the map could not be exported: ${run.message || `more than ${limit} states`}`)
-  return transitionLines(run, map.hash)
+  if (run.ending === 'memory') throw new TooLarge('the map could not be exported: its states do not fit into the memory')
+  if (run.ending === 'finished' && !run.summary?.complete) throw new TooLarge(`the map could not be exported: more than ${limit} states`, limit)
+  if (run.ending !== 'finished') throw new Error(`the map could not be exported: ${run.message}`)
+  return { run, hash: map.hash }
 }

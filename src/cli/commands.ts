@@ -8,8 +8,9 @@ import { reportText, shortText, workNotes } from '../report/text.ts'
 import { saveWork, withWork } from '../report/workStore.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
-import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Level, type Variant } from '../scenarios/index.ts'
-import { parseTransitions, type TransitionMap } from '../bind/transitions.ts'
+import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, mapOfWays, scenarioWords, type Level, type Variant } from '../scenarios/index.ts'
+import type { ReadMap } from '../bind/transitions.ts'
+import { TooLarge } from '../room.ts'
 import { makeQuestions, questionsNote, questionsText as openQuestionsText, questionWords } from '../questions/index.ts'
 import { briefText, makeBrief } from '../scenarios/brief.ts'
 import { basisOf, heavyWords, requireDraft } from './draft.ts'
@@ -223,28 +224,48 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   if (rule !== undefined && ![...map.doc.rules.map((r) => r.id), 'stuck'].includes(rule)) throw new Stop(s.t.oneOf('--rule', [...map.doc.rules.map((r) => r.id), 'stuck'].join(', ')))
   if (format !== 'brief' && rule !== undefined) throw new Stop(s.t.briefOnly)
   const draft = basisOf(s.project, id, map, s.t) === 'draft', w = scenarioWords[s.lang], about = { map: id, mapHash: map.hash, ...(draft ? { draft } : {}) }
-  const { set, brief } = await withFrozen(map, async (dir) => {
-    const { full, without } = await formsOf(s, map, dir)
-    return format === 'brief' ? { brief: makeBrief(full, map.doc, w, without, { level, rule, count }) } : { set: makeScenarios(full, map.doc, w, { level, without, count }) }
+  const { set, brief, partial } = await withFrozen(map, async (dir) => {
+    const { full, without, partial } = await formsOf(ctx, s, id, map, dir)
+    return format === 'brief' ? { partial, brief: makeBrief(full, map.doc, w, without, { level, rule, count, partial }) } : { partial, set: makeScenarios(full, map.doc, w, { level, without, count, partial: partial !== undefined }) }
   })
-  if (format === 'brief' || !set) return { code: EXIT.ok, text: withDraft(s, draft, briefText(brief!, w)), data: { ...about, ...brief } }
+  const code = partial === undefined ? EXIT.ok : EXIT.undecided
+  if (format === 'brief' || !set) return { code, text: withDraft(s, draft, briefText(brief!, w)), data: { ...about, ...brief } }
   // In every scenario, because a CSV or JSON file leaves this place without the words around it.
   if (draft) for (const one of set.scenarios) one.why = `${s.t.draftWhy} ${one.why}`
-  const list = formatScenarios(set, map.doc, w, format), covered = coverageText(set, map.doc, w)
+  const list = formatScenarios(set, map.doc, w, format), covered = [...(partial === undefined ? [] : [partial]), ...coverageText(set, map.doc, w)]
   // A file for another program holds the scenarios only; what is not covered is said beside it.
   if (format !== 'table') for (const line of [...(draft ? [s.t.draft] : []), ...covered]) ctx.log(line)
-  return { code: EXIT.ok, text: format === 'table' ? withDraft(s, draft, [list, '', ...covered].join('\n')) : list, data: { ...about, ...set } }
+  return { code, text: format === 'table' ? withDraft(s, draft, [...(partial === undefined ? [] : [partial, '']), list, '', ...coverageText(set, map.doc, w)].join('\n')) : list, data: { ...about, ...(partial === undefined ? {} : { partial }), ...set } }
 }
 const withDraft = (s: Setup, draft: boolean, text: string) => (draft ? `${s.t.draft}\n\n${text}` : text)
 
-/** The map as it is, and with each protection switched off. */
-async function formsOf(s: Setup, map: LoadedMap, dir: string): Promise<{ full: TransitionMap; without: Variant[] }> {
-  const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
-  for (const guard of [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions]) {
-    // A looser map can be too large, or show too little. That is said in the result and does not end the command.
-    try { without.push({ id: guard.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [guard.id] })) }) } catch (e) { without.push({ id: guard.id, reason: (e as Error).message }) }
+/** The map as it is, and with each protection switched off. A map that is too large comes as its shortest ways to a broken rule, and `partial` says so. */
+async function formsOf(ctx: Ctx, s: Setup, id: string, map: LoadedMap, dir: string): Promise<{ full: ReadMap; without: Variant[]; partial?: string }> {
+  try {
+    const full = await s.engine.exportMap(dir)
+    return { full, without: await looser(s, dir, [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions].map((g) => g.id)) }
+  } catch (e) {
+    if (!(e instanceof TooLarge)) throw e
+    ctx.log(s.t.partReading)
+    return { full: mapOfWays(map.doc, map.hash, await waysOf(ctx, s, id, map, dir)), without: [], partial: scenarioWords[s.lang].partial(s.t.tooLarge(e.states)) }
   }
-  return { full, without }
+}
+/** A looser map can be too large, or show too little. That is said in the result and does not end the command. */
+async function looser(s: Setup, dir: string, ids: string[]): Promise<Variant[]> {
+  const out: Variant[] = []
+  for (const id of ids) try { out.push({ id, map: await s.engine.exportMap(dir, { off: [id] }) }) } catch (e) { out.push({ id, reason: e instanceof TooLarge ? s.t.tooLarge(e.states) : (e as Error).message }) }
+  return out
+}
+/** The map as it is, explored: by an earlier run of exactly this map, or now. */
+async function waysOf(ctx: Ctx, s: Setup, id: string, map: LoadedMap, dir: string): Promise<Exploration> {
+  const today = (r: Result | null) => r?.explorations.find((e) => e.variant === 'before')
+  for (const run of s.project.runs()) {
+    const c = readJson<Context>(join(s.project.runDir(run), 'context.json')), old = c?.mapId === id && c.mapHash === map.hash ? today(readJson<Result>(join(s.project.runDir(run), 'result.json'))) : undefined
+    if (old && (old.verdict === 'POSSIBLE_BUG' || old.verdict === 'NO_BUG_PATH')) return old
+  }
+  const now = today(await s.engine.exploreMap(dir, { runDir: null, runId: s.engine.newRunId(), after: [], tables: false, signal: ctx.signal }))
+  if (!now) throw new Error('the map could not be explored')
+  return now
 }
 
 type SavedRecipes = { mapHash: string; recipes: Recipe[] }
@@ -261,11 +282,14 @@ export async function tests(ctx: Ctx, args: Args): Promise<Outcome> {
   let stepped: Stepped | null = null
   try { stepped = readTestConfig(s.project, map, config, s.t).stepped ?? null } catch (e) { if (args.run || args.config !== undefined || !(e instanceof Stop)) throw e; ctx.log(s.t.testsNoSettings) }
   ctx.log(s.t.testsReading)
-  const { all, full, repaired, forms } = await withFrozen(map, async (dir) => {
-    const { full, without } = await formsOf(s, map, dir), planned = map.doc.safeguards.filter((g) => g.planned).map((g) => g.id), repaired: TransitionMap[] = []
+  const { all, full, repaired, forms, partial } = await withFrozen(map, async (dir) => {
+    const { full, without, partial } = await formsOf(ctx, s, id, map, dir), planned = map.doc.safeguards.filter((g) => g.planned).map((g) => g.id), repaired: ReadMap[] = []
     // All planned repairs together, and for a run also each alone: the code may have only one of them.
-    for (const fixes of [...(planned.length ? [planned] : []), ...(args.run && planned.length > 1 ? planned.map((f) => [f]) : [])]) repaired.push(parseTransitions(await s.engine.exportTransitions(dir, { fixes })))
-    return { all: makeScenarios(full, map.doc, scenarioWords[s.lang], { level, without }).scenarios, full, repaired: repaired[0] ?? null, forms: [full, ...without.flatMap((v) => ('map' in v ? [v.map] : [])), ...repaired] }
+    for (const fixes of [...(planned.length ? [planned] : []), ...(args.run && planned.length > 1 ? planned.map((f) => [f]) : [])]) {
+      // Without the repaired form a recipe only lacks its last line; a run needs every form to judge.
+      try { repaired.push(await s.engine.exportMap(dir, { fixes })) } catch (e) { if (args.run || !(e instanceof TooLarge)) throw e }
+    }
+    return { all: makeScenarios(full, map.doc, scenarioWords[s.lang], { level, without, partial: partial !== undefined }).scenarios, partial, full, repaired: repaired[0] ?? null, forms: [full, ...without.flatMap((v) => ('map' in v ? [v.map] : [])), ...repaired] }
   })
   const unknown = wanted?.filter((x) => !all.some((y) => y.id === x)) ?? []
   if (unknown.length) throw new Stop(s.t.noScenario(unknown.join(', '), all.map((x) => x.id).join(', ')))
@@ -273,12 +297,12 @@ export async function tests(ctx: Ctx, args: Args): Promise<Outcome> {
   if (!args.run) {
     const recipes = all.map((x) => recipeOf(x, map.doc, map.hash, full, repaired, stepped, s.lang)), mine = recipes.filter((x) => chosen.some((y) => y.id === x.id))
     writeJson(recipesFile(s, id), { mapHash: map.hash, recipes } satisfies SavedRecipes)
-    return { code: EXIT.ok, text: withDraft(s, draft, [recipesText(mine), s.t.testsNext(id)].join('\n\n')), data: { ...about, recipes: mine, others: all.length - mine.length } }
+    return { code: EXIT.ok, text: withDraft(s, draft, [...(partial === undefined ? [] : [partial]), recipesText(mine), s.t.testsNext(id)].join('\n\n')), data: { ...about, ...(partial === undefined ? {} : { partial }), recipes: mine, others: all.length - mine.length } }
   }
   const w = testWords[s.lang], { texts: names, results } = await testRun(s.project, map, chosen, forms, config, s.lang, s.t, (r) => ctx.log(`${r.id}  ${w.outcome[r.outcome]}`)), count = (o: string) => results.filter((r) => r.outcome === o).length
   return {
-    code: count('failed') ? EXIT.found : count('uncertain') + count('not-built') ? EXIT.undecided : EXIT.ok, data: { ...about, results },
-    text: [...(draft ? [s.t.draft] : []), ...results.map((r) => resultLines(r, names, w).join('\n')), s.t.testsCount(count('passed'), count('failed'), count('uncertain'), count('not-built'), all.length - results.length)].join('\n\n'),
+    code: count('failed') ? EXIT.found : count('uncertain') + count('not-built') ? EXIT.undecided : EXIT.ok, data: { ...about, ...(partial === undefined ? {} : { partial }), results },
+    text: [...(draft ? [s.t.draft] : []), ...(partial === undefined ? [] : [partial]), ...results.map((r) => resultLines(r, names, w).join('\n')), s.t.testsCount(count('passed'), count('failed'), count('uncertain'), count('not-built'), all.length - results.length)].join('\n\n'),
   }
 }
 
@@ -306,10 +330,9 @@ export async function openQuestions(ctx: Ctx, args: Args): Promise<Outcome> {
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
   const { id, map } = await load(s, args), draft = basisOf(s.project, id, map, s.t) === 'draft'
   const w = questionWords[s.lang], set = await withFrozen(map, async (dir) => {
-    const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
-    for (const a of map.doc.assumptions) {
-      try { without.push({ id: a.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [a.id] })) }) } catch (e) { without.push({ id: a.id, reason: (e as Error).message }) }
-    }
+    let full: ReadMap
+    try { full = await s.engine.exportMap(dir) } catch (e) { if (!(e instanceof TooLarge)) throw e; throw new Stop(s.t.questionsTooLarge(s.t.tooLarge(e.states), id), EXIT.undecided) }
+    const without = await looser(s, dir, map.doc.assumptions.map((a) => a.id))
     return makeQuestions(full, map.doc, w, without, count)
   })
   // The list goes to the user; what it does not hold is said beside it, to the agent.
