@@ -1,0 +1,12 @@
+/// `holds` alone, for the tests and for the comparison with the TypeScript version. Words as for `pathstorm holds`.
+namespace pathstorm.holds.door
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+    let args = std.os.args()
+    let lang = std.sys.Env.var("PATHSTORM_LANG") ?? "en"
+    let folder = std.sys.Fs.resolve(".") ?? "."
+    let done = pathstorm.holds.holds_command(args, folder, lang)
+    let out = if args.contains("--json") { done.json } else { done.text }
+    std.sys.Stdio.write_out("$out\n") ?? ()
+    done.code
+}

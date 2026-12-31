@@ -1,0 +1,12 @@
+/// "Did the fix hold?" Plays the orders of the project's own test on the old and on the new code.
+namespace pathstorm.holds
+
+/// What a command gives back. The caller prints `text` or `json`; `error`: the text belongs on standard error.
+pub struct Outcome { pub code: u8, pub text: str, pub json: str, pub error: bool = false }
+
+/// `args`: the words after `holds`, for example `["tests/holds/pay.json", "--only", "two-clicks"]`; `--json` is left out or ignored.
+/// `folder`: where the command was started. `lang`: "tr" or "en". Progress goes to standard error while it runs.
+/// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
+pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+    Outcome { code: 2, text: "holds ${std.text.join(args, " ")} in $folder ($lang): not written yet", json: "{\"code\":2,\"error\":\"not written yet\"}", error: true }
+}
