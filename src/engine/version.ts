@@ -5,10 +5,11 @@
  *   3. engine/engine.json, shipped with the tool and written by scripts/engine-bump.mjs.
  * A manifest can arrive over the network, so nothing in it is used before `parseManifest` has read it.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cacheRoot } from './cache.ts'
+import { moveOver } from './move.ts'
 
 export type Archive = { file: string; url: string; sha256: string; /** Where the compiler stands inside the archive. */ program: string }
 export type EngineVersion = { tag: string; /** Full text of the package.lock that pins the checker library. */ lock: string; packages: Record<string, Archive> }
@@ -114,7 +115,7 @@ export function lockFile(version: string): string | null {
     mkdirSync(folder, { recursive: true })
     const half = `${path}.${process.pid}`
     writeFileSync(half, lock)
-    renameSync(half, path)
+    moveOver(half, path)
   }
   return path
 }

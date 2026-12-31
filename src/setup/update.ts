@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withLock } from '../cli/lock.ts'
-import { moveOver } from '../cli/move.ts'
+import { moveOver } from '../engine/move.ts'
 import { compareVersions, parseManifest } from '../engine/version.ts'
 import { REPOSITORY } from './repository.ts'
 

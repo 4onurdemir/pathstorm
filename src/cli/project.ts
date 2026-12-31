@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { product } from '../product.ts'
-import { moveOver } from './move.ts'
+import { moveOver } from '../engine/move.ts'
 
 export const EXIT = { ok: 0, found: 1, usage: 2, notApproved: 3, undecided: 4, broken: 5, missing: 6 } as const
 

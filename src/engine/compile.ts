@@ -1,9 +1,10 @@
 /** Turns map.blood into a program. Compiled maps are kept by content, so nothing is built twice. */
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tempFolder } from './temp.ts'
+import { moveOver } from './move.ts'
 import { cacheRoot, engineEnv, ensureEngine, run } from './toolchain.ts'
 import { currentEngine, kitRoot, lockFile } from './version.ts'
 
@@ -42,7 +43,8 @@ export async function compileMap(source: string, version = currentEngine, signal
     if (built.code !== 0 && built.interrupted) return { ok: false, interrupted: true, error: 'compiling was stopped before it was done; this says nothing about the map' }
     if (built.code !== 0 || !existsSync(join(work, PROGRAM))) return { ok: false, error: tidy(built.out) }
     await mkdir(home, { recursive: true })
-    await rename(join(work, PROGRAM), program)
+    // Another process may have put the same program there and be running it, which Windows does not let us replace.
+    try { moveOver(join(work, PROGRAM), program) } catch (error) { if (!existsSync(program)) throw error }
     return { ok: true, program }
   } finally {
     await rm(work, { recursive: true, force: true })

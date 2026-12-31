@@ -2,18 +2,19 @@
  * Finds or installs an engine named in engine/engine.json. Everything stays in the tool's own cache,
  * nothing is global, and several versions can stand side by side.
  *
- * Only macos-arm64 has been installed and run. Linux and Windows: NOT RUN HERE. The Windows package is
+ * Installed and run: macos-arm64, and in CI linux-x86_64 and windows-x86_64. NOT RUN: linux-arm64. The Windows package is
  * a zip with bin/ and share/ folders, and its own release calls it experimental.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { arch, platform, release } from 'node:os'
 import { join, win32 } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { cacheRoot } from './cache.ts'
+import { moveOver } from './move.ts'
 import { sweepTemp, tempFolder } from './temp.ts'
 import { currentEngine, engineFile, type Archive } from './version.ts'
 
@@ -95,7 +96,7 @@ export function run(command: string, args: string[], opts: { cwd?: string; env?:
 export function engineEnv(offline: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, XDG_CACHE_HOME: join(cacheRoot(), 'engine-cache'), BLOOD_TOOLCHAIN: 'local', BLOOD_TOOLCHAIN_AUTO: '0' }
   for (const key of ['BLOOD_DB', 'BLOOD_STD_STORE', 'BLOOD_PKG_CACHE', 'BLOOD_PKG_OFFICIAL_REPO', 'BLOOD_TOOLCHAIN_REPO']) delete env[key]
-  if (platform() === 'win32') env.LOCALAPPDATA = env.XDG_CACHE_HOME   // not run here
+  if (platform() === 'win32') env.LOCALAPPDATA = env.XDG_CACHE_HOME
   if (offline) env.BLOOD_OFFLINE = '1'
   else delete env.BLOOD_OFFLINE
   return env
@@ -153,7 +154,7 @@ export async function ensureEngine(opts: { version?: string; /** For a version n
     const answer = await run(join(into, wanted.program), ['--version'], { env: engineEnv(true) })
     if (!answer.out.includes(version)) throw new EngineMissing(`the unpacked engine does not start as version ${version}: ${answer.out.trim()}`)
     await writeFile(join(into, 'ready.json'), JSON.stringify({ version, sha256: sum }))
-    await rename(into, engineDir(version)).catch(async (error) => { if (!existsSync(join(engineDir(version), 'ready.json'))) throw error })
+    try { moveOver(into, engineDir(version)) } catch (error) { if (!existsSync(join(engineDir(version), 'ready.json'))) throw error }
     log(`engine ${version} is ready in ${engineDir(version)}`)
   } finally {
     // The archive holds read-only folders.

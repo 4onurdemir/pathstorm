@@ -65,7 +65,7 @@ test('file-upload: the engine\'s shortest path to every possible bug happens in 
   t.diagnostic(`checked ${r.binding.checked} of ${r.binding.total}; ${JSON.stringify(r.checkedBy)}; pairs ${r.pairs.covered} of ${r.pairs.total}`)
   for (const b of r.bugPaths) assert.equal(b.reached, true, JSON.stringify(b))
   assert.deepEqual([r.steps.missing, r.pairs.missing], [[], []])
-  assert.equal(r.outcome, 'match', JSON.stringify(r.differences))
+  assert.equal(r.outcome, 'match', JSON.stringify(r.differences) + r.reason)
   assert.equal(bindingOf({ stepped: { options, result: r } }).state, 'BOUND_RACE')
 })
 

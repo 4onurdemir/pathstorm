@@ -175,6 +175,10 @@ test('doctor: other computers get the exact repair, or a clear no', async () => 
   assert.match(bad({ macos: '14.6' }), /macOS 15 or newer/)
   assert.match(bad({ engine: false }), /pathstorm doctor --install/)
   assert.match(bad({ platform: 'freebsd' }), /not supported/)
+  // What was not tested is said; what was tested is not doubted.
+  const doubts = (m: Partial<Machine>) => diagnose({ ...good, ...m }, 'en').filter((c) => c.id === 'untested').length
+  assert.deepEqual([doubts({}), doubts(linux), doubts({ ...linux, arch: 'arm64' }), doubts({ ...linux, wsl: true }), doubts({ platform: 'win32', arch: 'x64' })], [0, 0, 1, 1, 1])
+  assert.match(bad({ platform: 'win32', arch: 'x64', clang: '14.0' }), /LLVM/)
   // The engine part refuses the same systems.
   const { archiveFor } = await import('../../src/engine/toolchain.ts')
   for (const [m, host] of [[{}, { platform: 'darwin', arch: 'arm64', release: '24.0.0' }], [{ arch: 'x64' }, { platform: 'darwin', arch: 'x64', release: '24.0.0' }], [{ macos: '14.0' }, { platform: 'darwin', arch: 'arm64', release: '23.0.0' }],

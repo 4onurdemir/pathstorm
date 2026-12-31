@@ -77,7 +77,6 @@ export function requestText(doc: MapDoc, q: Request): string {
 const finishedLayers = (p: { layers: [number, number][]; whole: boolean }) =>
   (p.whole ? p.layers : p.layers.slice(0, -1)).map(([states, bad], depth) => ({ depth, states, bad }))
 
-/** Windows branch: not run here. */
 const residentBytes = (pid: number) => new Promise<number>((done) => {
   if (process.platform === 'win32') execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }, (error, out) => done(error ? 0 : Number(out.trim().split('","').at(-1)!.replace(/\D/g, '')) * 1024))
   else execFile('ps', ['-o', 'rss=', '-p', String(pid)], (error, out) => done(error ? 0 : Number(out.trim()) * 1024))
