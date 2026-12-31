@@ -1,11 +1,12 @@
 /** Starts a throwaway MySQL server in its own folder and stops only that one. */
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MysqlClient } from './mysqlClient.ts'
+import { exitOnSignals } from './onExit.ts'
 import { CannotCompare, sleep, type DbTarget } from './types.ts'
 
 export type TempMysql = { db: DbTarget; pid: number; dir: string; stop(): Promise<void> }
@@ -32,20 +33,26 @@ export async function startTempMysql(options: { mysqld?: string; parent?: string
   const own = ['--no-defaults', `--datadir=${data}`, `--log-error=${log}`]
   const why = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('[ERROR]')).join('\n') : '')
 
-  const made = spawn(mysqld, [...own, '--initialize-insecure'], { stdio: 'ignore', windowsHide: true })
+  let running: ChildProcess | null = null
+  const onExit = () => {
+    running?.kill('SIGKILL')
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch { /* the server matters more than its folder */ }
+  }
+  exitOnSignals()
+  process.on('exit', onExit)
+
+  const made = running = spawn(mysqld, [...own, '--initialize-insecure'], { stdio: 'ignore', windowsHide: true })
   const code = await new Promise((done) => { made.on('close', done); made.on('error', done) })
-  if (code !== 0) { const text = why(); rmSync(dir, { recursive: true, force: true }); throw new CannotCompare(`mysqld could not make a data folder. ${text}`) }
+  if (code !== 0) { const text = why(); process.off('exit', onExit); rmSync(dir, { recursive: true, force: true }); throw new CannotCompare(`mysqld could not make a data folder. ${text}`) }
 
   const port = await freePort()
-  const child = spawn(mysqld, [
+  const child = running = spawn(mysqld, [
     ...own, `--init-file=${init}`, '--bind-address=127.0.0.1', `--port=${port}`, `--socket=${join(dir, 's')}`, `--pid-file=${join(dir, 'pid')}`,
     '--mysqlx=OFF', '--skip-log-bin', '--innodb-flush-log-at-trx-commit=0', '--innodb-buffer-pool-size=64M',
   ], { stdio: 'ignore', windowsHide: true })
   let gone = false
   const closed = new Promise<void>((done) => child.on('close', () => { gone = true; done() }))
   child.on('error', () => { gone = true })
-  const onExit = () => { child.kill('SIGKILL') }
-  process.on('exit', onExit)
   const stop = async () => {
     process.off('exit', onExit)
     if (!gone) {

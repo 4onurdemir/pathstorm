@@ -1,6 +1,7 @@
 /** Talks to one project-side driver process over stdin/stdout, one JSON object per line. */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { exitOnSignals } from './onExit.ts'
 import { CannotCompare, type DriverCommand, type State } from './types.ts'
 
 type Reply = { id: number; ok?: boolean; accepted?: boolean; state?: State; error?: string; steps?: string[]; at?: string }
@@ -23,6 +24,7 @@ export class DriverProcess {
 
   constructor(spec: DriverCommand, env: Record<string, string> = {}) {
     this.spec = spec
+    exitOnSignals()
     this.child = spawn(spec.command[0]!, spec.command.slice(1), { cwd: spec.cwd, windowsHide: true, env: { ...process.env, ...spec.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
     live.add(this.child)
     const note = (text: string) => { this.output = (this.output + text).slice(-8000) }

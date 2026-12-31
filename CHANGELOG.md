@@ -14,6 +14,7 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - `bind` works with large maps. It used to stop with "Invalid string length" when the exported map was longer than one string can be.
 - Mistakes in the `stepped` settings are all named at once and before anything runs, not after the first walk.
 - `prove` no longer fails when the project folder holds a socket, for example of a running database.
+- A comparison that is interrupted no longer leaves its temporary MySQL server and the project's processes running.
 - The guides say early that the comparison needs one start state, and one step per request.
 - The skill asks to map what already uses the part a change joins, not only the new part. The list of faults has a line for a message that was sent but not seen yet.
 
