@@ -1,0 +1,113 @@
+/// Ways from the start that together make every possible move in every situation at least once, few and short.
+namespace pathstorm.plan
+
+/// A route of this length ends as soon as it would have to repeat something. A long one is hard to read when it fails.
+priv const LONG: u64 = 25
+/// So many situations are looked through for a way on, before a new route begins.
+priv const NEAR: u64 = 300
+@derive(Copy)
+priv struct Edge { priv act: Act, priv to: u64 }
+/// The moves of every situation in the list of the walk, and how many of them a route has made already.
+priv struct Net { priv edges: Vec<Vec<Edge>>, priv made: Vec<u64> }
+priv fn Net.is_open(t: Net, at: u64) -> bool { t.made[at] < t.edges[at].len() }
+
+/// Ways that together make every possible move in every situation. Nothing goes on behind a broken promise.
+pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
+    let mistakes = mistakes_in(plan)
+    if !mistakes.is_empty() { fail BadPlan { mistakes } }
+    let n = Numbers.of(plan)
+    let w = World.of(n)
+    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let walk = w.walk(n, p, limits.situations, false)
+    let found = Routes { routes: [], moves: 0, cut: walk.stopped }
+    let made: u64 = 0
+    // A single case is tried alone at the start. Two of one step give the same answer, or they disagree.
+    let alone: Vec<u64> = []
+    for i in 0..p.cases.len() {
+        if alone.contains(p.cases[i].step) { continue }
+        let .Some(turn) = w.case_turn(n, p, i) else { continue }
+        alone.push(p.cases[i].step)
+        found.moves += 1
+        if made >= limits.moves { found.cut = true; continue }
+        made += 1
+        found.routes.push(route([turn.clone()]))
+    }
+    let net = w.net(n, p, walk)
+    for all in net.edges { found.moves += all.len() }
+    // The situations stand in the order of their distance, and one that is done stays done.
+    let first: u64 = 0
+    let start = w.start
+    while true {
+        while first < net.edges.len() && !net.is_open(first) { first += 1 }
+        if first == net.edges.len() { break }
+        if made >= limits.moves { found.cut = true; break }
+        let way = walk.way(first)
+        let here = first
+        while true {
+            while net.is_open(here) && made + way.len() < limits.moves { let e = net.edges[here][net.made[here]]; net.made[here] += 1; way.push(e.act); here = e.to }
+            while first < net.edges.len() && !net.is_open(first) { first += 1 }
+            if first == net.edges.len() || way.len() >= LONG || made + way.len() >= limits.moves { break }
+            // A new route is no longer than this.
+            let on = net.nearest(here, walk.far[first] + 1)
+            if on.is_empty() { break }
+            for e in on { way.push(e.act); here = e.to }
+        }
+        made += way.len()
+        let (turns, _) = w.turns(n, p, start, way)
+        found.routes.push(route(turns))
+    }
+    found
+}
+/// The same moves have the same name, whatever stands before or behind them in the list.
+priv fn route(move turns: Vec<Turn>) -> Route {
+    let moves: Vec<str> = ["${t.move_.step}${match t.move_.stop { .Some(.AfterAnswer) => "/after-answer", .Some(.AfterWrite) => "/after-write", .None => "" }}" for t in turns]
+    let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(std.text.join(moves, "\n"))))
+    Route { id: "r${hash[0..10]}", turns }
+}
+
+/// The moves of every situation: first those that stay there, then the others, and a death last.
+priv fn World.net(mut w: World, n: Numbers, p: Product, walk: Walk) -> Net {
+    let places: Map<u64, u64> = Map.new()
+    for i in 0..walk.list.len() { places.insert(walk.list[i], i) }
+    let acts = p.acts(n)
+    let edges: Vec<Vec<Edge>> = []
+    for i in 0..walk.list.len() {
+        let staying: Vec<Edge> = []
+        let leaving: Vec<Edge> = []
+        if w.broken(n, p, walk.list[i]).is_empty() {
+            for act in acts {
+                let .To(next) = w.after(n, p, walk.list[i], act) else { continue }
+                // Behind its limit the walk knows nothing.
+                let .Some(to) = places.lookup(next) else { continue }
+                if to == i { staying.push(Edge { act, to }) } else { leaving.push(Edge { act, to }) }
+            }
+        }
+        staying.append_copy(leaving)
+        edges.push(staying)
+    }
+    Net { made: Vec.filled(edges.len(), 0), edges }
+}
+/// The shortest way over moves to a situation with a new one. Empty: there is none within `most` moves.
+priv fn Net.nearest(t: Net, here: u64, most: u64) -> Vec<Edge> {
+    // Each situation with the one before it, the move between them, and the distance.
+    let seen: Map<u64, (u64, Edge, u64)> = Map.new()
+    seen.insert(here, (here, Edge { act: .Dies, to: here }, 0))
+    let i: u64 = 0
+    while i < seen.len() && seen.len() < NEAR {
+        let at = seen.keys_view()[i]
+        let far = seen.values_view()[i].2
+        if far >= most { return [] }
+        for e in t.edges[at] {
+            if seen.contains(e.to) { continue }
+            seen.insert(e.to, (at, e, far + 1))
+            if !t.is_open(e.to) { continue }
+            let way: Vec<Edge> = []
+            let back = e.to
+            while back != here { let .Some((from, edge, _)) = seen.lookup(back) else { break }; way.push(edge); back = from }
+            way.reverse()
+            return way
+        }
+        i += 1
+    }
+    []
+}

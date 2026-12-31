@@ -1,0 +1,177 @@
+/// The result for people: the verdict, the sentence of the plan that breaks, the steps to it, and what was taken for granted.
+namespace pathstorm.plan
+
+/// `folder`: where the plan file is. If nobody can read the plan in words there any more, its sentences are missing here, and only their numbers and lines stand there.
+pub fn plan_text(result: PlanResult, plan: PlanFile, folder: str, lang: Lang) -> str needs { std.sys.Fs } {
+    text_of(result, plan, words_in(plan, folder) catch { BadPlan { .. } => "" }, lang)
+}
+/// So many wrong answers that no promise forbids are shown. The others are counted.
+priv const SHOWN: u64 = 5
+
+priv fn text_of(result: PlanResult, plan: PlanFile, words: str, lang: Lang) -> str {
+    let s = Say { plan: plan.clone(), words: words.clone(), lang }
+    let out: Vec<str> = [s.head(result.word)]
+    let hint = false
+    for word in [Word.Breaks, Word.Hole, Word.Disagree, Word.NeverEnds] {
+        let all = [f.clone() for f in result.findings if first_word([f.clone()]) == word]
+        if all.is_empty() { continue }
+        if word != result.word { out.push(""); out.push(s.head(word)) }
+        for f in all {
+            out.push("")
+            out.append_move(s.finding(f))
+            if f is .Breaks { way, .. } && way.any({ t => s.keeps_something(t) }) { hint = true }
+        }
+    }
+    if hint { out.push(""); out.push(s.pick("If a value that stayed as it was belongs to somebody else, such as a bank that remembers a key, write its change under \"others\" for this step: then it follows from the answer.", "Aynı kalan değerlerden biri başkasınınsa (örneğin anahtarı hatırlayan banka), değişimini bu adım için \"others\" altına yaz: o zaman cevapla birlikte olur.")) }
+    if !result.doubts.is_empty() {
+        out.push("")
+        if !result.findings.is_empty() { out.push(s.pick("Also not known:", "Şunlar da bilinmiyor:")) }
+        for d in result.doubts { out.push("- ${d.text(lang)}") }
+    }
+    if result.word == .Holds {
+        out.push("")
+        out.push(s.pick("Kept:", "Tutulan sözler:"))
+        out.append_move(once(["- ${s.quote(x.source, x.promise)}" for x in plan.promises]))
+        out.push("")
+        out.push(s.pick("${counted(result.situations, "different situation was", "different situations were")} reached. This is about the plan. Nobody has looked at the code yet.", "${result.situations} ayrı an denendi. Bu yalnız planla ilgili, koda henüz bakılmadı."))
+    }
+    let loose = result.unforbidden.len()
+    if loose > 0 {
+        out.push("")
+        out.push(s.pick("${counted(loose, "wrong answer", "wrong answers")} would be noticed by people, but no promise forbids ${if loose == 1 { "it" } else { "them" }}. Would one of these do harm?", "$loose yanlış cevabı insanlar fark ederdi ama hiçbir söz yasaklamıyor. İçlerinde zarar verecek olan var mı?"))
+        for i in 0..std.num.min(loose, SHOWN) {
+            let u = result.unforbidden[i]
+            out.push("- ${u.answer.text(lang)} (${s.pick("noticed after ${counted(u.way.len(), "step", "steps")}", "${u.way.len()} adım sonra fark edilir")})")
+        }
+        if loose > SHOWN { out.push("- ${s.pick("and ${loose - SHOWN} more", "ve ${loose - SHOWN} tane daha")}") }
+    }
+    if !result.assumed.is_empty() {
+        out.push("")
+        out.push(s.pick("Taken for granted (if one of these is wrong, the result means nothing):", "Varsayılanlar (biri yanlışsa bu sonucun anlamı kalmaz):"))
+        for a in result.assumed { out.push("- ${a.text(lang)}") }
+    }
+    std.text.join(out, "\n")
+}
+priv fn counted(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
+
+/// `SecondCharges` is "Second charges", and `money_taken` is "money taken". A word in capitals, such as SMS, stays.
+priv fn plain(name: str) -> str {
+    let codes = [c for c in name.chars()]
+    let words: Vec<str> = [""]
+    for i in 0..codes.len() {
+        let code: u32 = codes[i]
+        if code == 0x5f || code == 0x20 { words.push(""); continue }
+        let begins = i > 0 && is_big(codes[i]) && (!is_big(codes[i - 1]) || i + 1 < codes.len() && is_small(codes[i + 1]))
+        if begins && words[words.len() - 1] != "" { words.push("") }
+        words[words.len() - 1].push_char(codes[i])
+    }
+    let all: Vec<str> = []
+    for w in words {
+        if w == "" { continue }
+        // İ has no other small letter than i, and lower() would give it a dot of its own.
+        if all.is_empty() || letters(w) > 1 && w == std.text.upper(w) { all.push(w.clone()) } else { all.push(std.text.lower(w.replace("İ", "i"))) }
+    }
+    std.text.join(all, " ")
+}
+priv fn is_big(c: std.text.Char) -> bool { let s = char_text(c); std.text.lower(s) != s }
+priv fn is_small(c: std.text.Char) -> bool { let s = char_text(c); std.text.upper(s) != s }
+priv fn char_text(c: std.text.Char) -> str { let s = ""; s.push_char(c); s }
+priv fn letters(s: str) -> u64 { let n: u64 = 0; for _ in s.chars() { n += 1 }; n }
+
+priv struct Say { priv plan: PlanFile, priv words: str, priv lang: Lang }
+priv fn Say.pick(s: Say, en: str, tr: str) -> str { if s.lang == .En { en.clone() } else { tr.clone() } }
+priv fn Say.head(s: Say, word: Word) -> str {
+    match word {
+        .Breaks => s.pick("BREAKS: a promise of this plan can be broken.", "BOZULUYOR: bu planın verdiği bir söz bozulabiliyor."),
+        .Hole => s.pick("HOLE: the plan doesn't say what happens here.", "EKSİK: plan burada ne olacağını söylemiyor."),
+        .Disagree => s.pick("DISAGREE: two parts of the plan say different things about the same moment.", "ÇELİŞİYOR: planın iki yeri aynı an için farklı şey söylüyor."),
+        .NeverEnds => s.pick("NEVER ENDS: the product's own work goes round in a circle.", "HİÇ BİTMİYOR: ürünün kendi işi dönüp dolaşıp aynı yere geliyor."),
+        .Unsure => s.pick("UNSURE: nobody can say that this plan holds, and this is why.", "BİLMİYORUM: bu planın tuttuğunu kimse söyleyemez, nedeni şu."),
+        .Holds => s.pick("HOLDS: every promise was kept, in every order that was tried.", "TUTUYOR: denenen her sırada bütün sözler tutuldu."),
+    }
+}
+priv fn Say.value(s: Say, v: Value) -> str { if v is .Flag(flag) { if flag { s.pick("yes", "evet") } else { s.pick("no", "hayır") } } else { v.plain() } }
+/// The sentence of the plan itself, with its number.
+priv fn Say.quote(s: Say, source: Source, name: str) -> str {
+    let place = "${s.pick("line", "satır")} ${source.line}"
+    let text = sentence_of(source, s.words)
+    "$name (${if name == source.number { place } else { "${source.number}, $place" }})${if text == "" { "" } else { ": “$text”" }}"
+}
+priv fn Say.changes(s: Say, from: Vec<Has>, to: Vec<Has>) -> Vec<str> {
+    ["${plain(to[i].name)}: ${s.value(from[i].value)} → ${s.value(to[i].value)}" for i in 0..to.len() if from[i].value != to[i].value]
+}
+priv fn Say.turn(s: Say, t: Turn) -> str {
+    let changed = s.changes(t.from.facts, t.to.facts)
+    changed.append_move(s.changes(t.from.notes, t.to.notes))
+    let parts: Vec<str> = ["${plain(h.name)}: ${s.value(h.value)}" for h in t.answer.parts]
+    let answer = "\"${plain(t.answer.name)}${if parts.is_empty() { "" } else { " (${std.text.join(parts, ", ")})" }}\""
+    let all: Vec<str> = if t.move_.stop == .Some(.AfterAnswer) { [s.pick("the product answers $answer, and the process dies before it writes", "ürün $answer cevabını veriyor, süreç daha yazamadan ölüyor")] }
+        else if t.move_.stop == .Some(.AfterWrite) { [s.pick("the product writes, and the process dies before it answers", "ürün yazıyor, süreç daha cevap veremeden ölüyor")] }
+        else if t.answer.name != s.plan.answers[0].name { [s.pick("the product answers $answer", "ürün $answer cevabını veriyor")] } else { [] }
+    all.append_move(changed)
+    if all.is_empty() { all.push(s.pick("nothing changes", "hiçbir şey değişmiyor")) }
+    "${if t.move_.step == DIES { s.pick("The process dies", "Süreç ölüyor") } else { plain(t.move_.step) }}: ${std.text.join(all, "; ")}"
+}
+priv fn Say.steps(s: Say, way: Vec<Turn>, before: u64) -> Vec<str> { ["  ${before + i + 1}. ${s.turn(way[i])}" for i in 0..way.len()] }
+/// These values, as they are here.
+priv fn Say.values(s: Say, names: Vec<str>, at: Situation) -> str {
+    let all: Vec<str> = []
+    for name in names {
+        let value = value_in(at.facts, name)
+        if (if value.is_some() { value } else { value_in(at.notes, name) }) is .Some(v) { all.push("${plain(name)} = ${s.value(v)}") }
+    }
+    std.text.join(all, ", ")
+}
+/// Every fact and note that decides if these conditions are met.
+priv fn names_in(all: Vec<Condition>) -> Vec<str> {
+    let names: Vec<str> = []
+    for c in all { names.push(c.name.clone()); for w in c.any { if w is .Same(other) { names.push(other.clone()) } } }
+    once(names)
+}
+/// The facts that the entries of this step ask for. No other fact decides if one of them fits.
+priv fn Say.asked(s: Say, step: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for e in s.plan.others { if e.step == step { names.append_move(names_in(e.status)) } }
+    for f in s.plan.flows { for e in f.entries { if e.step == step { names.append_move(names_in(e.status)) } } }
+    once(names)
+}
+/// Died this step right after its answer, although it would have changed a fact that outlives the process, and nobody says that others do that?
+priv fn Say.keeps_something(s: Say, t: Turn) -> bool {
+    if t.move_.stop != .Some(.AfterAnswer) || s.plan.others.any({ e => e.step == t.move_.step }) { return false }
+    let forgets: Vec<str> = match s.plan.dies { .Forgets(names) => names.clone(), .Cannot(_) => [] }
+    s.plan.flows.any({ f => f.entries.any({ e => e.step == t.move_.step && e.next.any({ c => !forgets.contains(c.name) }) }) })
+}
+
+priv fn Say.finding(s: Say, f: Finding) -> Vec<str> {
+    let way = match f { .Breaks { way, .. } | .Hole { way, .. } | .Disagree { way, .. } | .NeverEnds { way, .. } => way.clone() }
+    let out: Vec<str> = []
+    if f is .Breaks { promise, .. } { out.push(s.quote(promise.source, promise.promise)) }
+    if !way.is_empty() { out.push(s.pick("How it happens:", "Nasıl oluyor:")); out.append_move(s.steps(way, 0)) }
+    match f {
+        .Breaks { promise, .. } => {
+            if way.is_empty() { out.push(s.pick("This is so right at the start.", "Daha en başta böyle.")) }
+            let end = if way.is_empty() { s.plan.start() } else { way[way.len() - 1].to.clone() }
+            out.push("  ${if promise.when == .Always { s.pick("Now:", "Şimdi:") } else { s.pick("The product has nothing left to do, and it stays like this:", "Ürünün yapacağı iş kalmadı ve şöyle kalıyor:") }} ${s.values(names_in(promise.never), end)}")
+        },
+        .Hole { move_, at, places, .. } => {
+            if way.is_empty() { out.push(s.pick("This can happen right at the start.", "Daha en başta olabilir.")) }
+            let step = plain(move_.step)
+            let asked = s.asked(move_.step)
+            out.push(if asked.is_empty() { s.pick("Question for you: the plan says nothing at all about \"$step\". What should follow when it happens?", "Sana soru: plan \"$step\" için hiçbir şey söylemiyor. Bu olunca ne olmalı?") }
+                else { let when = s.values(asked, at); s.pick("Question for you: \"$step\" happens while $when. What should follow?", "Sana soru: $when iken \"$step\" olursa ne olmalı?") })
+            if places > 1 { out.push(s.pick("The same is open in ${counted(places - 1, "more situation", "more situations")}.", "Aynı boşluk ${places - 1} ayrı anda daha var.")) }
+        },
+        .Disagree { move_, at, first, second, about, .. } => {
+            if way.is_empty() { out.push(s.pick("This can happen right at the start.", "Daha en başta olabilir.")) }
+            let step = plain(move_.step)
+            let asked = s.asked(move_.step)
+            let when = if asked.is_empty() { "" } else { s.values(asked, at) }
+            out.push(if when == "" { s.pick("The plan says two things about \"$step\":", "Plan \"$step\" için iki şey söylüyor:") } else { s.pick("\"$step\" happens while $when. The plan says two things about it:", "$when iken \"$step\" oluyor. Plan bunun için iki şey söylüyor:") })
+            out.push("- ${s.quote(first, first.number)}${if first == second { s.pick(" (both come from this sentence)", " (ikisi de bu cümleden geliyor)") } else { "" }}")
+            if first != second { out.push("- ${s.quote(second, second.number)}") }
+            out.push(s.pick("The difference: ${about.en}. Question for you: which one is right?", "Fark: ${about.tr}. Sana soru: hangisi doğru?"))
+        },
+        .NeverEnds { circle, .. } => { out.push(s.pick("From here on it goes round and never stops:", "Buradan sonra hep aynı şey dönüyor, hiç durmuyor:")); out.append_move(s.steps(circle, way.len())) },
+    }
+    out
+}

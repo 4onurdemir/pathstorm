@@ -1,0 +1,79 @@
+/// The routes: every move that is possible anywhere, few of them, and each one can really be gone.
+namespace pathstorm.plan
+
+/// Every different move (its situation and its name) in these routes.
+priv fn made(r: Routes) -> u64 {
+    let all: Map<(Situation, Move), bool> = Map.new()
+    for x in r.routes { for t in x.turns { all.insert((t.from.clone(), t.move_.clone()), true) } }
+    all.len()
+}
+priv fn length_of(r: Routes) -> u64 { r.routes.fold(0u64, { n, x => n + x.turns.len() }) }
+/// Every route begins at the start, and every turn of it gives the same again.
+priv fn can_be_gone(p: PlanFile, r: Routes) -> bool { r.routes.all({ x => !x.turns.is_empty() && p.replayed(p.start(), x.turns).is_some() }) }
+
+test "the routes of the example make every move, with little that is done twice" {
+    provide { std.sys.SystemFs } {
+        let p = read_plan("${folder("")?}../../../examples/pay-once/plan.json")?
+        let r = routes_of(p, Limits {})?
+        assert !r.cut
+        assert made(r) == r.moves
+        assert can_be_gone(p, r)
+        assert r.routes.len() < 20
+        assert length_of(r) < r.moves * 2
+        // A death between two steps can come in each of the 19 situations.
+        let deaths: Map<Situation, bool> = Map.new()
+        for x in r.routes { for t in x.turns { if t.move_.step == DIES { deaths.insert(t.from.clone(), true) } } }
+        assert deaths.len() == 19
+        assert r.routes.any({ x => x.turns.any({ t => t.move_.stop == .Some(.AfterAnswer) }) })
+        assert r.routes.any({ x => x.turns.any({ t => t.move_.stop == .Some(.AfterWrite) }) })
+    }
+}
+test "the same plan gives the same routes in the same order, and each one has a name of its own" {
+    provide { std.sys.SystemFs } {
+        let p = read_plan("${folder("")?}../../../examples/pay-once/plan.json")?
+        let one = routes_of(p, Limits {})?
+        assert one.routes == routes_of(p, Limits {})?.routes
+        let names: Map<str, bool> = Map.new()
+        for x in one.routes { names.insert(x.id.clone(), true) }
+        assert names.len() == one.routes.len()
+    }
+}
+test "the routes of random plans make every move that the second player finds, and nothing goes on behind a broken promise" (seed: u64) {
+    for k in 0..25 {
+        let p = random_plan(300000 + seed * 1000 + k, k % 2 == 0)
+        let r = routes_of(p, Limits {})?
+        assert !r.cut && made(r) == r.moves && can_be_gone(p, r)
+        // Counted again, without the tables: every situation that a route comes to, and every move there.
+        let places: Map<Situation, bool> = Map.new()
+        places.insert(p.start(), true)
+        for x in r.routes { for t in x.turns { if p.cases.any({ c => c.step == t.move_.step }) { continue }; places.insert(t.to.clone(), true) } }
+        let count: u64 = [c.step.clone() for c in p.cases if p.play_case(c) is .Goes(_)].len()
+        if count > 1 { count = 1 }
+        for at in places.keys() {
+            if p.promises.any({ x => fit(x.never, everything(at)) && (x.when == .Always || p.at_end(at)) }) { continue }
+            let moves: Vec<Move> = [Move { step: DIES.clone(), stop: .None }]
+            for s in p.steps {
+                if p.cases.any({ c => c.step == s.name }) { continue }
+                for stop in [Option<Stop>.None, .Some(.AfterAnswer), .Some(.AfterWrite)] { moves.push(Move { step: s.name.clone(), stop }) }
+            }
+            for m in moves { if p.play(at, m, false) is .Goes(_) { count += 1 } }
+        }
+        assert count == r.moves
+    }
+}
+test "behind a limit the routes say that some are missing" {
+    provide { std.sys.SystemFs } {
+        let p = read_plan("${folder("")?}../../../examples/pay-once/plan.json")?
+        let few = routes_of(p, Limits { moves: 40 })?
+        assert few.cut && length_of(few) <= 40 && few.moves == 176 && can_be_gone(p, few)
+        let small = routes_of(p, Limits { situations: 5 })?
+        assert small.cut && small.moves < 176
+    }
+}
+test "a plan with a mistake has no routes" {
+    let p = random_plan(1, false)
+    p.promises = []
+    p.flows[0].promises = ["P9"]
+    let refused: Vec<str> = try { let _ = routes_of(p, Limits {})?; [] } catch { BadPlan { mistakes } => mistakes }
+    assert refused.contains("flows[0].promises[0]: there is no promise \"P9\"")
+}

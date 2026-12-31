@@ -1,0 +1,76 @@
+/// The fast tables and the slow second player were written apart from each other. Here they have to agree, on plans that nobody made up with care.
+namespace pathstorm.plan
+
+/// The first situation and move where the two say different things. Empty: there is none.
+priv fn disagreement(p: PlanFile) -> str {
+    let n = Numbers.of(p)
+    let w = World.of(n)
+    let product = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let walk = w.walk(n, product, 2000, true)
+    for id in walk.list {
+        let now = w.situation_at(n, id)
+        for act in product.acts(n) {
+            let place = w.after(n, product, id, act)
+            let again = p.play(now, move_of(n, act), false)
+            let same = match place {
+                .To(_) => if w.turn(n, product, id, act) is .Some((turn, _)) { again == .Goes(turn.clone()) } else { false },
+                .Hole => again == .Hole,
+                .Cut => again == .Cut,
+                .NoMove => again == .NoMove || !(act is .Does(_)) && !(again is .Goes(_)),
+                .Clash => again is .Clash(_),
+            }
+            if !same { return "${std.json.encode(now)} ${std.json.encode(move_of(n, act))}" }
+        }
+        if w.is_end(n, product, id) != p.at_end(now) { return "${std.json.encode(now)}: is it an end?" }
+    }
+    ""
+}
+test "both players say the same about every move in every situation, with deaths and without" (seed: u64) {
+    for k in 0..40 { for mortal in [false, true] {
+        let p = random_plan(seed * 1000 + k, mortal)
+        assert mistakes_in(p).is_empty()
+        assert disagreement(p) == ""
+    } }
+}
+test "nothing that is found in a random plan gives another result the second time" (seed: u64) {
+    for k in 0..40 { for mortal in [false, true] {
+        let p = random_plan(500000 + seed * 1000 + k, mortal)
+        let t = Tried.of(p, 2000)
+        let r = t.judged([], "")
+        assert !r.doubts.any({ d => d.en.contains("a second time") })
+        // The word, the findings and the doubts belong together.
+        assert (r.word == .Holds) == (r.findings.is_empty() && r.doubts.is_empty())
+        assert (r.word == .Unsure) == (r.findings.is_empty() && !r.doubts.is_empty())
+    } }
+}
+
+/// The findings of one walk of this plan, without the exam: what breaks, the holes, and how many situations.
+priv fn seen(mut w: World, n: Numbers, p: Product) -> str {
+    let walk = w.walk(n, p, 2000, false)
+    let broken: Vec<str> = ["${b.line}@${if b.case.is_some() { "case" } else { "${walk.far[b.at]}" }}" for b in walk.breaks]
+    let holes: Vec<str> = ["${h.step}@${walk.far[h.at]}x${h.places}" for h in walk.holes]
+    "${walk.list.len()} ${std.text.join(broken, ",")} ${std.text.join(holes, ",")} ${walk.clashes.len()} ${w.circle(n, p, walk).is_some()}"
+}
+test "a wrong answer that is only laid over the right tables is the same as a plan that was written with it" (seed: u64) {
+    let tried: u64 = 0
+    for k in 0..12 {
+        let p = random_plan(900000 + seed * 1000 + k, k % 2 == 0)
+        let n = Numbers.of(p)
+        let w = World.of(n)
+        let right = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+        for wrong in n.wrong_answers() {
+            let r = match wrong.given {
+                .Part { rule, at } => { let r = n.rules[rule].clone(); r.parts[at].give = wrong.give; r },
+                .Next { rule, at } => { let r = n.rules[rule].clone(); r.next[at].give = wrong.give; r },
+                .Case { .. } => continue,
+            }
+            let laid = seen(mut w, n, w.with_rule(n, right, r))
+            let m = Numbers.of(n.wrong_plan(wrong))
+            let v = World.of(m)
+            let written = seen(mut v, m, Product.of(m, [s for s in 0..m.product.len()], m.cases))
+            assert laid == written
+            tried += 1
+        }
+    }
+    assert tried > 50
+}

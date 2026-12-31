@@ -1,0 +1,98 @@
+/// The plan in words: is it there, does every source point at the right line, and does the data speak about each of its sentences?
+namespace pathstorm.plan
+
+priv fn words_in(plan: PlanFile, folder: str) -> str needs { std.sys.Fs } fails { BadPlan } {
+    std.sys.Fs.read_text(std.path.join(folder, plan.doc)) catch {
+        std.sys.IoError { kind, .. } => fail BadPlan { mistakes: ["doc: nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan"] },
+        std.Malformed { .. } => fail BadPlan { mistakes: ["doc: ${plan.doc} is no UTF-8 text"] },
+    }
+}
+/// Every source of the data with its place.
+priv fn sources_in(p: PlanFile) -> Vec<(str, Source)> {
+    let all: Vec<(str, Source)> = [("steps[$i]", p.steps[i].source.clone()) for i in 0..p.steps.len()]
+    for i in 0..p.others.len() { all.push(("others[$i]", p.others[i].source.clone())) }
+    for f in 0..p.flows.len() { for i in 0..p.flows[f].entries.len() { all.push(("flows[$f].entries[$i]", p.flows[f].entries[i].source.clone())) } }
+    for i in 0..p.lines.len() { all.push(("notes[$i]", p.lines[i].source.clone())) }
+    for i in 0..p.promises.len() { all.push(("promises[$i]", p.promises[i].source.clone())) }
+    for i in 0..p.cases.len() { all.push(("cases[$i]", p.cases[i].source.clone())) }
+    all
+}
+priv fn is_word_byte(b: u8) -> bool { b >= 0x80 || std.text.is_ascii_alnum(b) }
+/// Does the number stand in this line? `AC1` stands in "**AC1** ..." and in "see AC1.", but not in "AC10" or in "AC1.2".
+priv fn names_number(line: str, number: str) -> bool {
+    let from: u64 = 0
+    while true {
+        let at = line.find_from(number, from) catch { NotFound { .. } => return false }
+        let end = at + number.len()
+        let free_before = at == 0 || !is_word_byte(line.byte(at - 1))
+        let longer = end < line.len() && (is_word_byte(line.byte(end)) || (line.byte(end) == '.' || line.byte(end) == '-') && end + 1 < line.len() && std.text.is_ascii_digit(line.byte(end + 1)))
+        if free_before && !longer { return true }
+        from = at + 1
+        while from < line.len() && !line.is_char_boundary(from) { from += 1 }
+    }
+    false
+}
+priv fn source_mistakes(p: PlanFile, words: str) -> Vec<str> {
+    let lines = words.lines()
+    let wrong: Vec<str> = []
+    for (at, s) in sources_in(p) {
+        let there = s.line >= 1 && s.line <= lines.len()
+        if there && names_number(lines[s.line - 1], s.number) { continue }
+        let right = ["${i + 1}" for i in 0..lines.len() if names_number(lines[i], s.number)]
+        let hint = if right.is_empty() { "it stands nowhere in this plan" } else { "it stands on line ${std.text.join(right.slice(0, std.num.min(right.len(), 3)), ", ")}" }
+        wrong.push("$at.source: ${if there { "line ${s.line} of ${p.doc} doesn't name \"${s.number}\"" } else { "${p.doc} has no line ${s.line}" }}; $hint")
+    }
+    wrong
+}
+
+/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...` or `| **AC2** | ...`, and where the sentence itself begins.
+priv fn numbered(line: str) -> Option<(str, u64)> {
+    let at: u64 = 0
+    // Signs of a list, a quote, a heading or a table, and the number of a list.
+    while at < line.len() && " \t>#|*_+-.)0123456789".contains(line[at..at + (if is_word_byte(line.byte(at)) && line.byte(at) >= 0x80 { 0 } else { 1 })]) && line.byte(at) < 0x80 { at += 1 }
+    if at < 2 || line[at - 2..at] != "**" && line[at - 2..at] != "__" { return .None }
+    let begins = at
+    if line[at..line.len()].starts_with("AC") { at += 2 } else if line[at..line.len()].starts_with("P") { at += 1 } else { return .None }
+    let digits = at
+    while at < line.len() && (std.text.is_ascii_digit(line.byte(at)) || at > digits && line.byte(at) == '.' && at + 1 < line.len() && std.text.is_ascii_digit(line.byte(at + 1))) { at += 1 }
+    if at == digits { return .None }
+    // AC1a
+    if at < line.len() && std.text.is_ascii_lower(line.byte(at)) { at += 1 }
+    if at < line.len() && is_word_byte(line.byte(at)) { return .None }
+    .Some((line[begins..at].clone(), at))
+}
+/// The numbered sentences that nothing in the data comes from.
+priv fn unplaced(p: PlanFile, words: str) -> Vec<Source> {
+    let used = [s.1.number.clone() for s in sources_in(p)]
+    let lines = words.lines()
+    let found: Vec<Source> = []
+    let code = false
+    for i in 0..lines.len() {
+        if lines[i].trim().starts_with("```") { code = !code }
+        if code { continue }
+        if numbered(lines[i]) is .Some((number, _)) && !used.contains(number) { found.push(Source { number: number.clone(), line: i + 1 }) }
+    }
+    found
+}
+
+/// The sentence of this source without its number and signs. A sentence can go on in the lines below it. Empty: there is none.
+priv fn sentence_of(s: Source, words: str) -> str {
+    let lines = words.lines()
+    if s.line == 0 || s.line > lines.len() { return "" }
+    let first = lines[s.line - 1]
+    let from = if numbered(first) is .Some((_, end)) { end } else { std.text.skip_bytes(first, 0, { b => b < 0x80 && !std.text.is_ascii_alnum(b) }) }
+    let text = first[from..first.len()].clone()
+    let i = s.line
+    while i < lines.len() && lines[i].trim() != "" && !starts_something(lines[i]) { text.push(" ${lines[i].trim()}"); i += 1 }
+    let bare = text.replace("**", "").replace("__", "").replace("`", "")
+    bare[std.text.skip_bytes(bare, 0, { b => b < 0x80 && " \t:.)|*_-".contains(std.text.from_scalar(b.to_u32())) })..bare.len()].clone().trim().trim_bytes({ b => b == '|' || b == ' ' })
+}
+/// Does another sentence, a heading or a list begin in this line?
+priv fn starts_something(line: str) -> bool {
+    let text = line.trim()
+    let digits = std.text.skip_bytes(text, 0, { b => std.text.is_ascii_digit(b) })
+    ["- ", "* ", "+ ", "#", ">", "|", "**", "__", "```"].any({ x => text.starts_with(x) }) || digits > 0 && digits < text.len() && (text.byte(digits) == '.' || text.byte(digits) == ')')
+}
+
+/// Changes when the data or the words change. The layout of the JSON doesn't matter.
+priv fn stamp_of(p: PlanFile, words: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("${std.json.encode(p)}\u{0}$words"))) }

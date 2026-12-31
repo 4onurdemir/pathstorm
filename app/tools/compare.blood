@@ -1,0 +1,53 @@
+/// Compares our answers with those of the original tool. It is no test: it needs the program of the original, and it takes minutes.
+///
+///   blood run --release pathstorm.compare.main -- PROGRAM FOLDER random 0 5000    random plans with these seeds
+///   blood run --release pathstorm.compare.main -- PROGRAM FOLDER mutants 0 5000   the plans of tests/plan/twins with a few small changes
+///
+/// PROGRAM reads the types and the data of an island from two files. FOLDER: an empty one for these files. It says 1 if one plan differs.
+namespace pathstorm.compare
+
+priv struct Count { priv word: str, priv times: u64 }
+priv fn shown(all: Vec<Count>) -> str { std.text.join(["${c.word} ${c.times}" for c in all], ", ") }
+priv fn add(mut all: Vec<Count>, word: str) { for c in mut all { if c.word == word { c.times += 1; return } }; all.push(Count { word: word.clone(), times: 1 }) }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 5 || args[2] != "random" && args[2] != "mutants" { std.sys.Stdio.eprintln("PROGRAM FOLDER random|mutants FROM TO"); return 2 }
+    try { compared(args[0], args[1], args[2] == "mutants", std.num.parse_u64(args[3])?, std.num.parse_u64(args[4])?)? } catch {
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 2 },
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("not a number, or no UTF-8"); 2 },
+        std.Overflow { .. } => { std.sys.Stdio.eprintln("a number is too big"); 2 },
+        pathstorm.plan.BadPlan { mistakes } => { std.sys.Stdio.eprintln(std.text.join(mistakes, "\n")); 2 },
+    }
+}
+priv fn compared(program: str, folder: str, mutants: bool, from: u64, to: u64) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, pathstorm.plan.BadPlan } {
+    let twins: Vec<pathstorm.plan.PlanFile> = []
+    if mutants { for f in std.sys.Fs.list("tests/plan/twins")? { if f.name.ends_with(".json") && f.name != "expected.json" { twins.push(pathstorm.plan.read_plan("tests/plan/twins/${f.name}")?) } } }
+    let words: Vec<Count> = []
+    let reasons: Vec<Count> = []
+    let differ: u64 = 0
+    let refused: u64 = 0
+    for seed in from..to {
+        let plan = if mutants { pathstorm.plan.mutant(twins[seed % twins.len()], seed) } else { pathstorm.plan.random_plan(seed, false) }
+        std.sys.write_text("$folder/t.json", plan.original_types())?
+        std.sys.write_text("$folder/d.json", plan.original_data())?
+        let cmd = std.sys.command(program)
+        for a in ["t.json", "d.json", "explore"] { std.sys.arg(mut cmd, a) }
+        std.sys.in_dir(mut cmd, folder)
+        let out = std.sys.Process.run_status(cmd)?
+        let theirs_refused = out.status == .Code(2)
+        let ours_refused = !pathstorm.plan.mistakes_in(plan).is_empty()
+        if theirs_refused || ours_refused {
+            refused += 1
+            if theirs_refused != ours_refused { differ += 1; std.sys.Stdio.eprintln("$seed: refused by ${if ours_refused { "us" } else { "the original" }} only\n${out.stderr}${std.text.join(pathstorm.plan.mistakes_in(plan), "\n")}") }
+            continue
+        }
+        let theirs = pathstorm.plan.Summary.original(out.stdout)
+        let ours = pathstorm.plan.Summary.ours(plan, 200000)
+        add(mut words, theirs.word)
+        if theirs.word == "UNSURE" { for r in theirs.ways.split(",") { add(mut reasons, r) } }
+        if ours != theirs { differ += 1; if differ < 6 { std.sys.Stdio.eprintln("$seed differs\n  original $theirs\n  ours     $ours") } }
+    }
+    std.sys.Stdio.write_out("${to - from} plans from $from on: $differ differ, $refused refused by both\nwords: ${shown(words)}\nreasons: ${shown(reasons)}\n")?
+    if differ == 0 { 0 } else { 1 }
+}

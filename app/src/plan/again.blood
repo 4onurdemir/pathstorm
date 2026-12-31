@@ -1,0 +1,194 @@
+/// The same meaning a second time, straight from the names in the file: slow, plain, and without anything from tables.blood.
+/// Every way that is shown to somebody is played here again first.
+namespace pathstorm.plan
+
+@derive(Copy, Eq)
+pub enum What { Happens, Answer, Part, Fact, Note, Cases }
+/// Two sentences of the plan that say different things. `name`: the part, the fact or the note that they say it about.
+@derive(Eq)
+pub struct Dispute { priv first: Source, priv second: Source, priv what: What, priv name: str }
+/// `NoMove`: there is no such death here.
+@derive(Eq)
+pub enum Played { Goes(Turn), Hole, Cut, NoMove, Clash(Vec<Dispute>) }
+
+/// An entry that fits. `others`: it stands in `others`, so no criterion owns it.
+priv struct Fitting { priv entry: Entry, priv others: bool }
+
+pub fn PlanFile.start(p: PlanFile) -> Situation {
+    Situation { facts: [Has { name: s.name.clone(), value: s.start.clone() } for s in p.facts], notes: [Has { name: s.name.clone(), value: s.start.clone() } for s in p.notes] }
+}
+priv fn PlanFile.silence(p: PlanFile) -> Answer { Answer { name: p.answers[0].name.clone(), parts: [] } }
+priv fn everything(at: Situation) -> Vec<Has> { let all = at.facts.clone(); all.append_cloned(at.notes); all }
+priv fn set(mut all: Vec<Has>, name: str, value: Value) { for h in mut all { if h.name == name { h.value = value.clone() } } }
+
+priv fn meets(c: Condition, value: Option<Value>, all: Vec<Has>) -> bool {
+    c.any.any({ w => match w { .Is(v) => value == .Some(v.clone()), .Same(name) => value == value_in(all, name) } }) != c.negate
+}
+priv fn fit(status: Vec<Condition>, all: Vec<Has>) -> bool { status.all({ c => meets(c, value_in(all, c.name), all) }) }
+/// `.None`: it is the value after the last one.
+priv fn PlanFile.new_value(p: PlanFile, put: Put, all: Vec<Has>, said: Vec<Has>) -> Option<Value> {
+    match put {
+        .Is(v) => .Some(v.clone()),
+        .Same(name) => value_in(all, name),
+        .Said(part) => value_in(said, part),
+        .After(name) => {
+            let slots = p.facts.clone()
+            slots.append_cloned(p.notes)
+            let .Some(slot) = slots.find({ s => s.name == name }) else { return .None }
+            let .Some(now) = value_in(all, name) else { return .None }
+            let .Some(at) = slot.values.find_index({ v => v == now }) else { return .None }
+            slot.values.get_cloned(at + 1)
+        },
+    }
+}
+priv fn PlanFile.says_nothing(p: PlanFile, e: Entry) -> bool { e.next.is_empty() && (if e.response is .Some(says) { says.name == p.answers[0].name } else { true }) }
+/// The names that both of these change, each in another way.
+priv fn PlanFile.differ(p: PlanFile, a: Vec<Change>, b: Vec<Change>, all: Vec<Has>) -> Vec<str> {
+    [x.name.clone() for x in a if b.any({ y => y.name == x.name && p.new_value(y.put, all, []) != p.new_value(x.put, all, []) })]
+}
+priv fn PlanFile.disputes(p: PlanFile, here: Vec<Fitting>, all: Vec<Has>) -> Vec<Dispute> {
+    let found: Vec<Dispute> = []
+    for i in 0..here.len() { for k in i + 1..here.len() {
+        let a = here[i].entry
+        let b = here[k].entry
+        let about: Vec<(What, str)> = []
+        if p.says_nothing(a) != p.says_nothing(b) { about.push((.Happens, "")) } else {
+            if a.response is .Some(x) && b.response is .Some(y) {
+                if x.name != y.name { about.push((.Answer, "")) } else { for name in p.differ(x.parts, y.parts, all) { about.push((.Part, name.clone())) } }
+            }
+            for name in p.differ(a.next, b.next, all) { about.push((.Fact, name.clone())) }
+        }
+        for (what, name) in about { found.push(Dispute { first: a.source.clone(), second: b.source.clone(), what, name: name.clone() }) }
+    } }
+    found
+}
+/// The notes after this answer. Every line reads the situation before the step.
+priv fn PlanFile.notes_after(p: PlanFile, step: str, at: Situation, answer: Answer) -> Result<Vec<Has>, Vec<Dispute>> {
+    let all = everything(at)
+    let wrote: Vec<(Source, Has)> = []
+    let clashes: Vec<Dispute> = []
+    for line in p.lines {
+        if !line.steps.is_empty() && !line.steps.contains(step) || !fit(line.status, all) { continue }
+        if line.response is .Some(heard) && (heard.name != answer.name || !heard.parts.all({ c => meets(c, value_in(answer.parts, c.name), all) })) { continue }
+        for c in line.next {
+            // After the last value of its list a note stays as it is.
+            let new = p.new_value(c.put, all, answer.parts)
+            let .Some(value) = (if new.is_some() { new } else { value_in(at.notes, c.name) }) else { continue }
+            for (source, before) in wrote { if before.name == c.name && before.value != value { clashes.push(Dispute { first: source.clone(), second: line.source.clone(), what: .Note, name: c.name.clone() }) } }
+            wrote.push((line.source.clone(), Has { name: c.name.clone(), value }))
+        }
+    }
+    if !clashes.is_empty() { return .Err(clashes) }
+    let notes = at.notes.clone()
+    for (_, h) in wrote { set(mut notes, h.name, h.value) }
+    .Ok(notes)
+}
+priv fn PlanFile.forget(p: PlanFile, mut facts: Vec<Has>) {
+    if p.dies is .Forgets(names) { for name in names { if p.facts.find({ s => s.name == name }) is .Some(s) { set(mut facts, name, s.start) } } }
+}
+/// The first values of every part, and those that the entry gives. `.None`: one of them is the value after the last one.
+priv fn PlanFile.whole_answer(p: PlanFile, says: Vec<Says>, name: str, all: Vec<Has>) -> Option<Answer> {
+    let parts: Vec<Has> = if p.answers.find({ a => a.name == name }) is .Some(form) { [Has { name: s.name.clone(), value: s.start.clone() } for s in form.parts] } else { [] }
+    for one in says { for c in one.parts { let .Some(v) = p.new_value(c.put, all, []) else { return .None }; set(mut parts, c.name, v) } }
+    .Some(Answer { name: name.clone(), parts })
+}
+
+/// One move from one situation. `anyway`: let the process die there also if the plan would not.
+pub fn PlanFile.play(p: PlanFile, from: Situation, move_: Move, anyway: bool) -> Played {
+    if (move_.step == DIES || move_.stop.is_some()) && p.dies is .Cannot(_) { return .NoMove }
+    if move_.step == DIES {
+        let facts = from.facts.clone()
+        p.forget(mut facts)
+        return .Goes(Turn { move_: move_.clone(), from: from.clone(), answer: p.silence(), to: Situation { facts, notes: from.notes.clone() }, sources: [] })
+    }
+    let here = [Fitting { entry: e.clone(), others: true } for e in p.others if e.step == move_.step && fit(e.status, from.facts)]
+    for f in p.flows { for e in f.entries { if e.step == move_.step && fit(e.status, from.facts) { here.push(Fitting { entry: e.clone(), others: false }) } } }
+    if here.is_empty() { return .Hole }
+    let clashes = p.disputes(here, from.facts)
+    if !clashes.is_empty() { return .Clash(clashes) }
+
+    let says: Vec<Says> = []
+    for f in here { if f.entry.response is .Some(s) { says.push(s.clone()) } }
+    let .Some(answer) = p.whole_answer(says, if says.is_empty() { p.answers[0].name.clone() } else { says[0].name.clone() }, from.facts) else { return .Cut }
+    // `world`: what others do. `own`: what the criteria say. `after`: both.
+    let world = from.facts.clone()
+    let own = from.facts.clone()
+    let after = from.facts.clone()
+    for f in here {
+        for c in f.entry.next {
+            let .Some(v) = p.new_value(c.put, from.facts, []) else { return .Cut }
+            set(mut after, c.name, v)
+            if f.others { set(mut world, c.name, v) } else { set(mut own, c.name, v) }
+        }
+    }
+    if move_.stop is .Some(stop) {
+        let silent = answer.name == p.answers[0].name
+        let other: First = if stop == .AfterAnswer { .Write } else { .Answer }
+        let ruled_out = here.all({ f => f.others || f.entry.together.is_some() }) || here.all({ f => f.others || f.entry.first == .Some(other) })
+        if !anyway && (silent || after == world || ruled_out) { return .NoMove }
+        // What follows outside from an answer of the product doesn't happen without it. What others do by themselves came first.
+        let by_product = p.steps.any({ s => s.name == move_.step && s.by == .Product })
+        after = match stop { .AfterAnswer => world.clone(), .AfterWrite => if by_product { own.clone() } else { after.clone() } }
+        p.forget(mut after)
+        if stop == .AfterWrite { answer = p.silence() }
+    }
+    let sources: Vec<Source> = []
+    for f in here { if !sources.contains(f.entry.source) { sources.push(f.entry.source.clone()) } }
+    match p.notes_after(move_.step, from, answer) {
+        .Err(notes) => .Clash(notes.clone()),
+        .Ok(notes) => .Goes(Turn { move_: move_.clone(), from: from.clone(), answer: answer.clone(), to: Situation { facts: after.clone(), notes: notes.clone() }, sources: sources.clone() }),
+    }
+}
+/// A single case, alone at the start. It changes no fact.
+pub fn PlanFile.play_case(p: PlanFile, c: Case) -> Played {
+    let from = p.start()
+    let .Some(answer) = p.answer_of(c) else { return .Cut }
+    match p.notes_after(c.step, from, answer) {
+        .Err(notes) => .Clash(notes.clone()),
+        .Ok(notes) => .Goes(Turn { move_: Move { step: c.step.clone(), stop: .None }, from: from.clone(), answer: answer.clone(), to: Situation { facts: from.facts.clone(), notes: notes.clone() }, sources: [c.source.clone()] }),
+    }
+}
+
+/// The product has no work left: each of its steps can happen, and none of them changes a fact.
+pub fn PlanFile.at_end(p: PlanFile, at: Situation) -> bool {
+    p.steps.all({ s => s.by == .Others || p.cases.any({ c => c.step == s.name }) || p.play(at, Move { step: s.name.clone(), stop: .None }, false) is .Goes(t) && t.to.facts == at.facts })
+}
+/// The situation at the end of this way, if every turn of it gives the same again.
+pub fn PlanFile.replayed(p: PlanFile, from: Situation, way: Vec<Turn>) -> Option<Situation> {
+    let now = from.clone()
+    for t in way {
+        let again: Played = .Goes(t.clone())
+        let cases = [c.clone() for c in p.cases if c.step == t.move_.step]
+        let same = if cases.is_empty() { p.play(now, t.move_, false) == again } else { cases.any({ c => p.play_case(c) == again }) }
+        if !same { return .None }
+        now = t.to.clone()
+    }
+    .Some(now)
+}
+/// Plays this finding again. False: it isn't what the finding says.
+pub fn PlanFile.proves(p: PlanFile, f: Finding) -> bool {
+    let way = match f { .Breaks { way, .. } | .Hole { way, .. } | .Disagree { way, .. } | .NeverEnds { way, .. } => way.clone() }
+    let .Some(end) = p.replayed(p.start(), way) else { return false }
+    match f {
+        .Breaks { promise, .. } => fit(promise.never, everything(end)) && (promise.when == .Always || p.at_end(end)),
+        .Hole { move_, at, .. } => end == at && p.play(end, move_, false) == .Hole,
+        .Disagree { move_, at, first, second, .. } => end == at && p.disagree(end, move_, first, second),
+        .NeverEnds { circle, .. } => {
+            let .Some(last) = p.replayed(end, circle) else { return false }
+            !circle.is_empty() && last.facts == end.facts && circle.all({ t => t.move_.stop.is_none() && t.move_.step != DIES && t.from.facts != t.to.facts })
+        },
+    }
+}
+priv fn PlanFile.disagree(p: PlanFile, at: Situation, move_: Move, first: Source, second: Source) -> bool {
+    let cases = [c.clone() for c in p.cases if c.step == move_.step]
+    if cases.is_empty() { return p.play(at, move_, false) is .Clash(all) && all.any({ d => d.first == first && d.second == second }) }
+    for i in 0..cases.len() {
+        if p.play_case(cases[i]) is .Clash(all) && all.any({ d => d.first == first && d.second == second }) { return true }
+        for k in i + 1..cases.len() {
+            if cases[i].source != first || cases[k].source != second { continue }
+            if p.answer_of(cases[i]) is .Some(a) && p.answer_of(cases[k]) is .Some(b) && a != b { return true }
+        }
+    }
+    false
+}
+priv fn PlanFile.answer_of(p: PlanFile, c: Case) -> Option<Answer> { p.whole_answer([c.response.clone()], c.response.name, p.start().facts) }

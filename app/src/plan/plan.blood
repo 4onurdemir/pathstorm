@@ -1,15 +1,15 @@
-/// The three questions that others ask about a plan.
+/// Reading a plan: the file, and the plan in words that it comes from.
 namespace pathstorm.plan
 
 /// Reads a plan file and its plan in words. It fails with all mistakes at once.
 pub fn read_plan(file: str) -> PlanFile needs { std.sys.Fs } fails { BadPlan } {
-    fail BadPlan { mistakes: ["${file}: not written yet"] }
-}
-/// Does the plan hold? `folder`: where the plan file is.
-pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult needs { std.sys.Fs } fails { BadPlan } {
-    fail BadPlan { mistakes: ["${plan.name} in $folder: not written yet (${limits.situations})"] }
-}
-/// Ways that together make every possible move in every situation, few and short.
-pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
-    fail BadPlan { mistakes: ["${plan.name}: not written yet (${limits.moves})"] }
+    let text = std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { kind, .. } => fail BadPlan { mistakes: ["nobody can read it: ${kind.message()}"] },
+        std.Malformed { .. } => fail BadPlan { mistakes: ["it is no UTF-8 text"] },
+    }
+    let plan = plan_from(text)?
+    let folder = std.path.parent(file) catch { NotFound { .. } => "." }
+    let misplaced = source_mistakes(plan, words_in(plan, folder)?)
+    if !misplaced.is_empty() { fail BadPlan { mistakes: misplaced } }
+    plan
 }

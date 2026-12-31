@@ -1,0 +1,31 @@
+{
+ "name": "airlock_with_interlock-airlock",
+ "doc": "airlock_with_interlock-airlock.md",
+ "types": {"facts":{"inner":{"values":["Shut","Ready","Open"],"start":"Shut"},"outer":{"values":["Shut","Ready","Open"],"start":"Shut"}},"notes":{},"answers":{"Nothing":{}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyWorksInnerDoor","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"SomebodyWorksOuterDoor","by":"Others","source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P1"], "entries": [
+   {"step":"SomebodyWorksInnerDoor","status":{"inner":"Shut","outer":["Shut","Ready"]},"next":{"inner":"Ready"},"source":{"number":"AC1","line":3}},
+   {"step":"SomebodyWorksInnerDoor","status":{"inner":"Shut","outer":"Open"},"next":{"inner":"Shut"},"source":{"number":"AC1","line":3}},
+   {"step":"SomebodyWorksOuterDoor","status":{"outer":"Shut","inner":["Shut","Ready"]},"next":{"outer":"Ready"},"source":{"number":"AC1","line":3}},
+   {"step":"SomebodyWorksOuterDoor","status":{"outer":"Shut","inner":"Open"},"next":{"outer":"Shut"},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC2", "promises": ["P1"], "entries": [
+   {"step":"SomebodyWorksInnerDoor","status":{"inner":"Ready","outer":["Shut","Ready"]},"next":{"inner":"Open"},"source":{"number":"AC2","line":4}},
+   {"step":"SomebodyWorksInnerDoor","status":{"inner":"Ready","outer":"Open"},"next":{"inner":"Ready"},"source":{"number":"AC2","line":4}},
+   {"step":"SomebodyWorksOuterDoor","status":{"outer":"Ready","inner":["Shut","Ready"]},"next":{"outer":"Open"},"source":{"number":"AC2","line":4}},
+   {"step":"SomebodyWorksOuterDoor","status":{"outer":"Ready","inner":"Open"},"next":{"outer":"Ready"},"source":{"number":"AC2","line":4}}
+  ]},
+  {"criterion": "AC3", "entries": [
+   {"step":"SomebodyWorksInnerDoor","status":{"inner":"Open"},"next":{"inner":"Shut"},"source":{"number":"AC3","line":5}},
+   {"step":"SomebodyWorksOuterDoor","status":{"outer":"Open"},"next":{"outer":"Shut"},"source":{"number":"AC3","line":5}}
+  ]}
+ ],
+ "promises": [
+  {"promise":"P1","when":"Always","never":{"inner":"Open","outer":"Open"},"source":{"number":"P1","line":6}}
+ ]
+}
