@@ -321,7 +321,7 @@ function afterFixOf(doc: MapDoc, f: Finding, now: ReplayRun, without: Map<string
     return differing(f.path[at], toPath(doc, r)[at]).length === 0
   }).map(([id]) => doc.safeguards.find((s) => s.id === id)?.label ?? id)
   return {
-    path, refused: stop ? move(stop.step) : null,
+    path, ...(now.nodes ? { nodes: now.nodes } : {}), refused: stop ? move(stop.step) : null,
     instead: stop ? now.possible.map(move).filter((m) => m.actor === stop.actor) : [],
     ...(stop && doc.steps.find((s) => s.id === stop.step)?.only === 'before' ? { replaced: true as const } : {}),
     ...(index >= 0 ? { differs: { index, fields: differing(f.path[index], path[index]) } } : {}),

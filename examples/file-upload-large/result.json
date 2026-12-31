@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261231-011252-2624c3",
+ "runId": "20261231-012402-350fa6",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -550,8 +550,8 @@
   }
  },
  "mapHash": "7e0c784e8ed01c55e3228efd0e7e757a97cf02c6bf2fd9983e8b42a9782b8e4a",
- "startedAt": "2026-12-31T01:12:52.409Z",
- "finishedAt": "2026-12-31T01:13:51.441Z",
+ "startedAt": "2026-12-31T01:24:02.769Z",
+ "finishedAt": "2026-12-31T01:24:53.084Z",
  "explorations": [
   {
    "variant": "before",
@@ -560,7 +560,7 @@
    "states": 4973074,
    "edges": 26766150,
    "depth": 49,
-   "elapsedMs": 13864,
+   "elapsedMs": 13741,
    "layers": [
     {
      "depth": 0,
@@ -13976,7 +13976,7 @@
    "states": 913204,
    "edges": 4858710,
    "depth": 33,
-   "elapsedMs": 1837,
+   "elapsedMs": 2029,
    "layers": [
     {
      "depth": 0,
@@ -25163,6 +25163,15 @@
       ]
      }
     ],
+    "nodes": [
+     0,
+     1,
+     4,
+     21,
+     79,
+     239,
+     74
+    ],
     "refused": null,
     "instead": [],
     "differs": {
@@ -25533,6 +25542,14 @@
        "job is removing"
       ]
      }
+    ],
+    "nodes": [
+     0,
+     1,
+     6,
+     32,
+     118,
+     28
     ],
     "refused": null,
     "instead": [],
@@ -26136,6 +26153,17 @@
        "job is removing"
       ]
      }
+    ],
+    "nodes": [
+     0,
+     1,
+     6,
+     29,
+     105,
+     322,
+     854,
+     2010,
+     836
     ],
     "refused": {
      "step": "a_begin",

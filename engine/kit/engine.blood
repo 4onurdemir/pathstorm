@@ -734,8 +734,18 @@ priv fn stage<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std
     let back = if complete { recovery<S, W>(m, found, mut k) } else { (0u64, 0u64, 0u64, 0u64) }
     let also: Vec<u64> = [k.stuck_first, k.stuck_full_first, back.1]
     // Ways of the other variant belong into the picture too. A small map is shown whole anyway.
-    if q.sample > 0 && ways.len() > 0 && k.known > q.sample {
-        for i in 0..k.known { if found.space.get_cloned(i) is .Some(s) { for j in 0..ways.len() { if ways[j] == s { also.push(i + 1); break } } } }
+    // A state on such a way may have been reached first by another step, so its place is told as well.
+    if q.sample > 0 && ways.len() > 0 {
+        let places: Vec<u64> = Vec.filled(ways.len(), 0)
+        for i in 0..k.known {
+            if found.space.get_cloned(i) is .Some(s) {
+                let hit = false
+                for j in 0..ways.len() { if ways[j] == s { places[j] = i + 1; hit = true } }
+                if hit { also.push(i + 1) }
+            }
+        }
+        b.push_str("{\"t\":\"places\",\"nodes\":"); put_nums(mut b, places); b.push_str("}")
+        emit(mut b)?
     }
     let keep = pick_sample(k, q.sample, also)
     if q.sample > 0 { put_nodes<S, W>(map, m, found, k, keep, false)? }

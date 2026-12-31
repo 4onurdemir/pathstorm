@@ -9,7 +9,7 @@ export type Declared = {
 }
 export type ExampleRun = Omit<RawPath, 'root'> & { rule: string; kind: 'allowed' | 'forbidden'; played: number; of: number; alarm: boolean }
 /** A way of another variant, walked again. `full`: the map ran out of room there, which is no refusal. */
-export type ReplayRun = RawPath & { key: string; played: number; full: string | null; bad: string[]; possible: string[] }
+export type ReplayRun = RawPath & { key: string; played: number; full: string | null; bad: string[]; possible: string[]; /** Its states in the sample, the start first; missing if the run did not get that far. */ nodes?: number[] }
 export type Progress = { states: number; edges: number; depth: number }
 export type Summary = Progress & {
   complete: boolean; bounded: boolean; mismatch: boolean; /** Fingerprint of all transitions; equal for equal maps, whatever the order. */ print: string; expanded: number; changed: number[]; when: number[]; control: boolean; open: number
@@ -107,6 +107,12 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
         case 'map': run.declared = m; break
         case 'example': run.examples.push(m); break
         case 'replay': run.replays.set(m.key, m); break
+        case 'places': {
+          // One number per state of all ways, in the order the ways were asked; 0 means not found.
+          let at = 0
+          for (const r of run.replays.values()) { const own = m.nodes.slice(at, at += r.played + 1) as number[]; if (own.every((n) => n > 0)) r.nodes = own.map((n) => n - 1) }
+          break
+        }
         case 'found':
           if (m.rule === null) run.controlCaught = true
           else { run.found.set(m.rule, m); opts.onFound?.(m.rule, m.length) }

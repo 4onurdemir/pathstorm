@@ -80,21 +80,36 @@ test('from several start states the same one is walked again; without a fix noth
   assert.equal((await explore(planned(doc(), 'fix', 'x'), blood, { tables: false, after: [] })).findings[0].afterFix, undefined)
 })
 
+/** Every state on the walked order stands in the sample, at the right depth or above it, with real links to the start. */
+function drawn(r: Result) {
+  const nodes = new Map(r.explorations[1].sample.nodes.map((n) => [n.id, n])), whole = r.explorations[1].sample
+  for (const f of r.findings.filter((x) => x.afterFix)) {
+    const { path, nodes: ids } = f.afterFix!
+    assert.equal(ids?.length, path.length + 1, f.id)
+    assert.equal(nodes.get(ids![0])?.parent, null)
+    ids!.forEach((id, i) => {
+      const n = nodes.get(id)
+      assert.ok(n && n.depth <= i, `${f.id}: state ${id} after ${i} steps`)
+      for (let at = n!; at.parent !== null; at = nodes.get(at.parent)!) assert.ok(nodes.has(at.parent), 'the way to the start is whole')
+      // Two different states never share a place, and a place never stands for two.
+      if (i > 0) assert.equal(id === ids![i - 1], path[i - 1].changed.length === 0)
+    })
+  }
+  return whole
+}
+
 test('the picture with the fix holds every state of the walked order, however small it is', async () => {
   const dir = join(import.meta.dirname, '../../examples/file-upload')
-  const r = await exploreMap(dir, { withoutApproval: true, runDir: null, sample: 10, tables: false }), whole = await exploreMap(dir, { withoutApproval: true, runDir: null, sample: 100_000, tables: false })
-  const small = new Set(r.explorations[1].sample.nodes.map((n) => n.id)), all = new Map(whole.explorations[1].sample.nodes.map((n) => [n.id, n]))
-  for (const f of r.findings) {
-    // The first steps are still shortest ways, so they can be followed along the parent links.
-    let at = [...all.values()].find((n) => n.parent === null)!
-    for (const p of f.afterFix!.path.slice(0, 3)) { at = [...all.values()].find((n) => n.parent === at.id && n.step === p.step) ?? at; assert.ok(small.has(at.id), `${f.id} ${p.step}`) }
-  }
+  const r = await exploreMap(dir, { withoutApproval: true, runDir: null, sample: 10, tables: false })
+  assert.equal(r.findings.filter((f) => f.afterFix).length, 2)
+  assert.ok(drawn(r).nodes.length < r.explorations[1].states)
 })
 
 for (const file of ['file-upload/result.json', 'file-upload/result-story.json', 'double-charge/result.json', 'double-charge/result-first-fix.json']) {
   test(`${file}: every bug of the code as it is tells what the same order does with the fix`, () => {
     const r = JSON.parse(readFileSync(join(import.meta.dirname, '../../examples', file), 'utf8')) as Result
     const old = r.explorations[0].rules.filter((x) => x.path).map((x) => x.id)
+    drawn(r)
     for (const f of r.findings.filter((x) => old.includes(x.ruleId))) assert.ok(f.afterFix!.refused || f.afterFix!.differs, f.id)
   })
 }

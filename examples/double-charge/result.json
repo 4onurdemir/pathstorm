@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261231-011249-877259",
+ "runId": "20261231-012400-a1a8d6",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -437,8 +437,8 @@
   }
  },
  "mapHash": "bc3cdc51f29888cbffa520c6523ed93e52f0fa70ef3efdc0f6aa7c55eb6bb7f1",
- "startedAt": "2026-12-31T01:12:49.913Z",
- "finishedAt": "2026-12-31T01:12:51.947Z",
+ "startedAt": "2026-12-31T01:24:00.724Z",
+ "finishedAt": "2026-12-31T01:24:02.411Z",
  "explorations": [
   {
    "variant": "before",
@@ -447,7 +447,7 @@
    "states": 349,
    "edges": 786,
    "depth": 13,
-   "elapsedMs": 4,
+   "elapsedMs": 3,
    "layers": [
     {
      "depth": 0,
@@ -3246,7 +3246,7 @@
    "states": 140,
    "edges": 272,
    "depth": 9,
-   "elapsedMs": 4,
+   "elapsedMs": 2,
    "layers": [
     {
      "depth": 0,
@@ -4698,6 +4698,12 @@
        "batch waits for"
       ]
      }
+    ],
+    "nodes": [
+     0,
+     1,
+     3,
+     12
     ],
     "refused": {
      "step": "b_launches",

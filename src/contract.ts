@@ -77,6 +77,9 @@ type Move = { step: string; actor: string; label: string }
 export type AfterFix = {
   /** The steps of the finding's path that are still possible, in order, with their new states. */
   path: PathStep[]
+  /** Ids in `sample` of the `after` exploration: the start state, then the state after each step of `path`. A state's
+   *  `parent` is where it was reached first, which need not be the state before it here; draw along these ids. */
+  nodes?: number[]
   /** The first step that is not possible any more; null when the whole order still runs. */
   refused: Move | null
   /** What the same actor can do at that point. */
