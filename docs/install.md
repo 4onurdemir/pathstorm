@@ -36,7 +36,7 @@ Then `setup` does two things:
 
 `doctor` looks for missing parts and prints the command that repairs them. `selftest` runs maps with known answers. If it fails, do not trust any result.
 
-To see the tool at work without an own project: make an empty folder and run `pathstorm example` in it. It puts an example there, code included, and explores it. `pathstorm example --proof` also shows its bugs in the real code; that needs MySQL and downloads the package `mysql2` into a temporary folder, after asking you.
+To see the tool at work without an own project: make an empty folder and run `pathstorm example` in it. It puts an example there, code included, and explores it. (In a folder with files of your own, `pathstorm example` only lists the examples; give a name to put one there.) `pathstorm example --proof` also shows its bugs in the real code; that needs MySQL and downloads the package `mysql2` into a temporary folder, after asking you.
 
 Then **start a new session** in your coding agent. A running session usually does not see new tools.
 

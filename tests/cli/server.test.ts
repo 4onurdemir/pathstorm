@@ -170,6 +170,26 @@ test('open has nothing to add once the work is closed', async (t) => {
   assert.equal((await b.cli('open', 'run-001', '--no-window', '--json')).json.early, null)
 })
 
+test('work closed with a bug nobody proved is closed for open as well, and the bug is named', async (t) => {
+  const b = project({ outcome: (id) => (id === 'one_discount' ? 'broken' : 'held') }), old = process.env.PATHSTORM_CACHE
+  process.env.PATHSTORM_CACHE = tempDir('cache-')
+  t.after(() => { if (old === undefined) delete process.env.PATHSTORM_CACHE; else process.env.PATHSTORM_CACHE = old })
+  await agreed(b); await b.cli('explore', 'coupon'); await b.cli('explore', 'coupon')
+  rememberServer(b.dir, await serve(t, b))
+  const early = async (run: string) => (await b.cli('open', run, '--no-window', '--json')).json.early
+  assert.equal(await early('run-001'), 'not confirmed: F1')
+  writeFileSync(join(b.dir, 'words.json'), JSON.stringify({ findings: [{ id: 'F1', summary: 's', actual: 'a', expected: 'e' }] }))
+  assert.equal((await b.cli('report', 'run-001', '--words', 'words.json')).code, 1)
+  await b.cli('report', 'run-001', '--final')
+  assert.ok(b.log.some((l) => /^The work is closed/.test(l)) && b.log.some((l) => /^Closed without a proof in the real code: F1/.test(l)), b.log.join('\n'))
+  // Both runs belong to the work the user agreed to, and "report --final" calls both closed.
+  assert.deepEqual([await early('run-001'), await early('run-002')], [null, null])
+  // A new ok begins new work.
+  b.edit((d) => { d.goal = 'Something else.' })
+  await agreed(b); await b.cli('explore', 'coupon')
+  assert.equal(await early('run-003'), 'not confirmed: F1')
+})
+
 test('a browser that starts and dies at once is not an open window', async (t) => {
   const s = await serve(t, project()), url = s.url(), dir = tempDir(), dying = join(dir, 'chrome'), asked: string[] = []
   writeFileSync(dying, '#!/bin/sh\nkill -9 $$\n'); chmodSync(dying, 0o755)

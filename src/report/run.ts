@@ -159,3 +159,6 @@ function cutShort(runId: string, disk: Awaited<ReturnType<EnginePart['readRun']>
     binding: { state: 'UNBOUND', checked: 0, total: 0 }, safeguardTable: [], assumptionTable: [], findings: [], loosened: [], pendingDecisions: [], notCovered: [...map.notCovered],
   }
 }
+
+/** Findings that nothing has confirmed, fixed or ruled out. */
+export const unproven = (run: Pick<FullRun, 'result'>) => run.result.findings.filter((f) => f.status === 'possible' || f.status === 'unknown').map((f) => f.id)

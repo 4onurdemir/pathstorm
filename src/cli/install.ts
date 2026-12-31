@@ -9,7 +9,7 @@ import { kitRoot, lockFile } from '../engine/version.ts'
 import { startServer } from '../server/server.ts'
 import { expectWindow, pageArrived, rememberServer, runningServer } from '../server/running.ts'
 import { hasDisplay, openWindow, type How } from '../server/window.ts'
-import { loadRun } from '../report/run.ts'
+import { loadRun, unproven } from '../report/run.ts'
 import { isClosed } from './approval.ts'
 import { AGENTS, isPresent, type AgentId } from '../setup/agents.ts'
 import { diagnose, lookAround, packageVersion } from '../setup/doctor.ts'
@@ -191,9 +191,10 @@ async function whyEarly(ctx: Ctx, project: Project, runId: string, lang: 'en' | 
   if (run.state === 'running') return t.stillRuns
   if (run.context?.example) return null
   if (run.context?.draft) return t.draftShort
-  const open = run.result.findings.filter((f) => f.status === 'possible' || f.status === 'unknown').map((f) => f.id)
-  if (open.length) return t.stillOpen(open.join(', '))
-  return run.mapId && isClosed(project, run.mapId, runId) ? null : t.notClosed
+  // The final report may close the work with bugs nobody proved. Then it is done, and the report says which they are.
+  if (run.mapId && isClosed(project, run.mapId, { approvedAt: run.context?.approval?.at })) return null
+  const open = unproven(run)
+  return open.length ? t.stillOpen(open.join(', ')) : t.notClosed
 }
 
 /** The page is served by a process of its own, so the command returns at once. `--foreground` stays. */

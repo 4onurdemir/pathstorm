@@ -45,7 +45,7 @@ export const COMMANDS: Record<string, Command> = {
     flags: { 'this-project': yes('change it for this project only', 'yalnız bu proje için değiştir') }, mcp: {}, run: i.language,
   },
   example: {
-    takes: ['example'], en: 'Put an example into this project, code included, and explore it. Without a name: file-upload.', tr: 'Bir örneği koduyla birlikte bu projeye koyar ve dener. Ad yazılmazsa: file-upload.',
+    takes: ['example'], en: 'Put an example into this project, code included, and explore it. Without a name: list them.', tr: 'Bir örneği koduyla birlikte bu projeye koyar ve dener. Ad yazılmazsa örnekleri listeler; boş klasörde file-upload.',
     flags: {
       proof: yes('also show the bugs in the real code; needs MySQL, downloads mysql2', 'hataları gerçek kodda da göster; MySQL ister, mysql2 paketini geçici klasöre indirir'),
       yes: yes('the user agreed to that download', 'kullanıcı bu indirmeyi kabul etti'),

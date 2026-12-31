@@ -6,6 +6,8 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 - `scenarios`, `tests` and `questions` no longer run out of memory on large maps. They used to write down every refused step of every state; now they keep only what is possible. A map of 39,000 states and 53 steps needs under 1 GB instead of more than 4.
 - A map that still does not fit gives the shortest order for each broken rule, marked `PARTIAL RESULT` (exit code 4 for `scenarios`), and says how to make it smaller. The limit for these commands is 100,000 states instead of 50,000.
+- `open` no longer calls a run unfinished after `report --final` closed the work with bugs nobody has proved. Both now ask the same record, and the final report names those bugs.
+- `pathstorm example` without a name only lists the examples when the folder already holds something. In an empty folder it works as before.
 
 ## 0.3.0
 

@@ -158,8 +158,11 @@ export function approve(p: Project, id: string, map: LoadedMap, reply: string, t
   })
 }
 
-/** Whether the work was closed with this run. */
-export const isClosed = (p: Project, id: string, runId: string) => readApproval(p, id)?.closed?.runId === runId
+/** Whether the final report was given for the piece of work this run belongs to. The same question `closeWork` answers, for reading. */
+export function isClosed(p: Project, id: string, run: { approvedAt: string | undefined }): boolean {
+  const approval = readApproval(p, id)
+  return approval?.closed !== undefined && approval.at === run.approvedAt
+}
 
 /** The final report ends the piece of work its run belongs to. False when the user has said ok to something newer since. */
 export function closeWork(p: Project, id: string, runId: string, run: { mapHash: string; approvedAt: string }): boolean {

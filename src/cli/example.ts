@@ -11,10 +11,11 @@ import { saveWork } from '../report/workStore.ts'
 import { keep } from './approval.ts'
 import { exitOf, type Args, type Ctx, type Outcome } from './commands.ts'
 import { readMap, withFrozen } from './frozen.ts'
-import { frameLang, requireLanguage, sameLanguage } from './language.ts'
+import { chosenLanguage, frameLang, requireLanguage, sameLanguage } from './language.ts'
 import { EXIT, Project, readJson, Stop, writeJson } from './project.ts'
 import { bindRun, proveFinding, type BindConfig, type ProveConfig } from './realCode.ts'
 import { texts, type Lang, type Text } from './text.ts'
+import { product } from '../product.ts'
 import { packageRoot, type EnginePart } from './tools.ts'
 
 const shelf = join(packageRoot, 'examples')
@@ -24,11 +25,18 @@ export function inLanguage(dir: string, name: string, code: string): string {
   const own = join(dir, `${name}.${code.split('-')[0]}.json`)
   return existsSync(own) ? own : join(dir, `${name}.json`)
 }
+/** An empty folder, also after an example was put into it. */
+const nothingOfTheirs = (p: Project, examples: string[]) => (!existsSync(p.root) || readdirSync(p.root).every((x) => ['.git', '.DS_Store', product.dir].includes(x))) && p.maps().every((id) => examples.includes(id))
 type Sentences = { fix?: string; findings: Record<string, { summary: string; actual: string; expected: string }> }
 
 export async function example(ctx: Ctx, args: Args): Promise<Outcome> {
-  const project = Project.find(ctx.cwd, ctx.home), lang = frameLang(args.lang, ctx), t = texts[lang], chosen = requireLanguage(ctx, project, lang)
-  const all = exampleNames(), name = args.example === undefined ? 'file-upload' : String(args.example)
+  const project = Project.find(ctx.cwd, ctx.home), lang = frameLang(args.lang, ctx), t = texts[lang], all = exampleNames()
+  // Whoever leaves the name out in a project of their own wants to see what there is.
+  if (args.example === undefined && !nothingOfTheirs(project, all)) {
+    const examples = all.map((id) => ({ id, title: readJson<MapDoc>(inLanguage(join(shelf, id), 'map', chosenLanguage(ctx.home, project)?.code ?? lang))!.title }))
+    return { code: EXIT.ok, data: { examples }, text: [...examples.map((e) => `${e.id}  ${e.title}`), '', t.exampleList].join('\n') }
+  }
+  const chosen = requireLanguage(ctx, project, lang), name = args.example === undefined ? 'file-upload' : String(args.example)
   if (!all.includes(name)) throw new Stop(t.noExample(name, all.join(', ')))
   if (args.proof && !existsSync(join(shelf, name, 'story/prove.json'))) throw new Stop(t.noProof)
   const engine = await ctx.tools.engine(), told: string[] = []

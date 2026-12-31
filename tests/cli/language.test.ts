@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { readdirSync, rmSync } from 'node:fs'
 import { test } from 'node:test'
 import { exampleNames } from '../../src/cli/example.ts'
 import { languageCode, projectSettings, userSettings } from '../../src/cli/language.ts'
@@ -164,7 +164,7 @@ test('examples: both languages have the same ids and every text is translated', 
 
 test('example puts map, code and a finished run into an empty folder, in the chosen language', async () => {
   const b = fresh(bug)
-  rmSync(join(b.dir, '.pathstorm'), { recursive: true })
+  for (const x of ['.pathstorm', 'CouponController.php']) rmSync(join(b.dir, x), { recursive: true })
   assert.equal((await b.cli('example')).code, 6)
   await b.cli('language', 'tr')
   const r = await b.cli('example', 'file-upload-large', '--json'), doc = JSON.parse(readFileSync(join(r.json.dir, 'map.json'), 'utf8')) as MapDoc
@@ -176,6 +176,22 @@ test('example puts map, code and a finished run into an empty folder, in the cho
   assert.match((await b.cli('example', 'double-charge', '--proof')).err, /kanıtı yok/)
   // The example is no way around the ok.
   assert.equal((await b.cli('explore', 'file-upload-large')).code, 3)
+})
+
+test('example without a name: lists in a project, works in an empty folder and there again', async () => {
+  const b = project(bug), before = readdirSync(join(b.dir, '.pathstorm/maps')), names = exampleNames()
+  const list = await b.cli('example'), data = await b.cli('example', '--json'), proof = await b.cli('example', '--proof')
+  for (const r of [list, data, proof]) assert.equal(r.code, 0, r.err)
+  for (const name of names) assert.match(list.out, new RegExp(`^${name}  \\S`, 'm'))
+  assert.match(list.out, /Nothing was written\. pathstorm example <name>/)
+  assert.deepEqual(data.json.examples.map((e: { id: string }) => e.id), names)
+  assert.deepEqual([readdirSync(join(b.dir, '.pathstorm/maps')), existsSync(join(b.dir, '.pathstorm/examples'))], [before, false])
+  // Only maps, no code: still somebody's project.
+  rmSync(join(b.dir, 'CouponController.php'))
+  assert.match((await b.cli('example')).out, /Nothing was written/)
+  rmSync(join(b.dir, '.pathstorm'), { recursive: true })
+  assert.equal((await b.cli('example', '--json')).json.example, 'file-upload')
+  assert.match((await b.cli('example')).err, /is a map "file-upload" here already/)
 })
 
 test('the proof of an example never downloads without a yes', async () => {

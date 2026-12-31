@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { basename, join, resolve } from 'node:path'
 import type { Exploration, Finding, MapDoc, Result } from '../contract.ts'
 import { reportHtml } from '../report/html.ts'
-import { loadRun, type Context, type FullRun, type Words } from '../report/run.ts'
+import { loadRun, unproven, type Context, type FullRun, type Words } from '../report/run.ts'
 import { reportText, shortText, workNotes } from '../report/text.ts'
 import { saveWork, withWork } from '../report/workStore.ts'
 import { reportWords } from '../report/words.ts'
@@ -467,6 +467,8 @@ export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
     if (missing.length) throw new Stop(s.t.needSentences(missing.map((m) => `- ${m.id}: ${m.fields.join(', ')}`).join('\n')), EXIT.undecided)
     if (!run.context?.approval || !closeWork(s.project, run.mapId, runId, { mapHash: run.result.mapHash, approvedAt: run.context.approval.at })) throw new Stop(s.t.newerOk, EXIT.notApproved)
     ctx.log(s.t.closed)
+    const left = unproven(run)
+    if (left.length) ctx.log(s.t.closedOpen(left.join(', ')))
     ctx.log(s.t.openAtEnd(runId))
   }
   if (html !== undefined) { const file = resolve(ctx.cwd, html); writeFileSync(file, reportHtml(run.result, undefined, await others(s, run))); return { code: EXIT.ok, text: file, data: { runId, file } } }
