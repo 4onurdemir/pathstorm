@@ -183,6 +183,8 @@ class Stage {
   }
 }
 
+const AFTER_DIFFERENCE_MS = 10_000
+
 class Walker {
   private stage: Stage
   private o: SteppedOptions
@@ -440,6 +442,8 @@ class Walker {
     }
   }
 
+  hurry(ms: number): void { this.until = Math.min(this.until, Date.now() + ms) }
+
   async rest(): Promise<void> {
     await this.restart()
     let going = true
@@ -531,7 +535,7 @@ export async function steppedReplay(options: SteppedOptions): Promise<SteppedRes
       if (r.parts.some((p, i) => (p.until === undefined) !== (i === r.parts.length - 1))) throw new CannotCompare(`request "${name}": every part but the last needs "until"`)
     }
     for (const key of options.notObserved ?? []) if (!(key in map.head.start)) throw new CannotCompare(`notObserved names "${key}", which is not in the state`)
-    map.head.hidden = [...map.head.hidden ?? [], ...options.notObserved ?? []]
+    map.head.hidden = [...new Set([...map.head.hidden ?? [], ...options.notObserved ?? []])]
     if (map.head.hidden.length >= Object.keys(map.head.start).length) throw new CannotCompare('nothing is left to compare')
     if (map.head.hidden.length) result.notes.push(`not compared: ${map.head.hidden.join(', ')}`)
 
@@ -545,6 +549,8 @@ export async function steppedReplay(options: SteppedOptions): Promise<SteppedRes
 
     for (const [rule, path] of Object.entries(options.bugPaths ?? {})) await walker.bugPath(rule, path)
     await walker.pairs()
+    // It does not match already. A little more of the walk collects other differences; all of it would only make the repair wait.
+    if (result.differences.length) walker.hurry(AFTER_DIFFERENCE_MS)
     await walker.rest()
     result.tamperCheck = await walker.tamper()
     walker.finish()

@@ -82,10 +82,11 @@ export function requestText(doc: MapDoc, q: Request): string {
 const finishedLayers = (p: { layers: [number, number][]; whole: boolean }) =>
   (p.whole ? p.layers : p.layers.slice(0, -1)).map(([states, bad], depth) => ({ depth, states, bad }))
 
-const residentBytes = (pid: number) => new Promise<number>((done) => {
+/** 0 where it cannot be measured. A closed environment may forbid `ps`, and Node then throws at once instead of calling back; that must never end a run. */
+export const residentBytes = (pid: number) => new Promise<number>((done) => {
   if (process.platform === 'win32') execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }, (error, out) => done(error ? 0 : Number(out.trim().split('","').at(-1)!.replace(/\D/g, '')) * 1024))
   else execFile('ps', ['-o', 'rss=', '-p', String(pid)], (error, out) => done(error ? 0 : Number(out.trim()) * 1024))
-})
+}).catch(() => 0)
 
 export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOptions = {}): Promise<ProgramRun> {
   return new Promise((done) => {

@@ -71,7 +71,9 @@ After every step a separate process observes the stored state. The run walks fir
 - `checked` is what really ran. `notDriven` lists every other transition with its reason. A small share is normal: most refused lines of a map are of the kind above.
 - `code-waits`: the map lacks a lock. `code-does-it`: the map claims a protection that the code does not have. `code-not-there`: the request ended earlier than the map says.
 - A part with `until` that ends early counts as refused only if the map refuses it and the state did not change.
-- In a request with several parts the driver's yes or no is not compared, only the state is.
+- In a request with several parts the driver's yes or no is not compared, only the state is. The walk with one request at a time (`calls`) does compare it.
+- Draw a refusal at the step where the code gives it. Code that first reads and then says no has two steps: a read that is accepted, then the refusal. A map that refuses at the read shows up as `code-does-it` with nothing under `differs`.
+- The comparison needs a map with **one** start state. If the map has several, give the others as steps from it, or compare a copy of the map with one.
 
 Put markers in the driver's own stand-ins (disk, mail) where you can, then the code stays as it is. Each border between two map steps should be a commit or an effect outside the database; `observe` cannot see work that is not committed.
 

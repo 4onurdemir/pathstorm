@@ -108,9 +108,12 @@ export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, ma
     if (c.stepped) {
       if (!db) throw new Stop('"stepped" needs a database')
       w = await bind.steppedReplay({ driver, transitions, ...c.stepped, bugPaths: bugPathsOf(run), db, allowDatabase: c.allowDatabase })
-      if (r) notes.push(`one request at a time: ${r.outcome}, ${r.binding.checked}/${r.binding.total}`)
+      if (r) notes.push(`one request at a time: ${r.outcome}, ${r.binding.checked}/${r.binding.total}${r.reason ? `, ${r.reason}` : ''}`)
       notes.push(...w.notes, ...w.notDriven.map((n) => `${n.transitions} transition(s) not driven: ${n.reason}`), `neighbouring steps of different requests: ${w.pairs.covered}/${w.pairs.total}`,
         ...w.bugPaths.map((b) => `path to ${b.rule}: ${b.reached ? 'the real code goes there' : `${b.walked} of ${b.steps.length} steps walked${b.reason ? `, ${b.reason}` : ''}`}`))
+      // All of them at once, so that one repair can answer more than one.
+      const others = w.differences.slice(1), seen = others.slice(0, 5).map((d) => `${d.step}: ${d.kind}${d.differs.length ? ` (${d.differs.join(', ')})` : ''}, ${d.times} time(s)`)
+      if (others.length) notes.push(`${others.length} more kind(s) of difference; some may follow from the first: ${seen.join('; ')}`)
       if (c.stepped.byHand?.length) notes.push(`done by hand in the driver: ${c.stepped.byHand.join(', ')}`)
     }
     if (!r?.writeLog) notes.push('the writes of the code were not compared with the map')

@@ -155,7 +155,7 @@ export async function replay(options: ReplayOptions): Promise<ReplayResult> {
     const full = parseTransitions(options.transitions)
     result.binding.total = full.transitions
     for (const key of options.notObserved ?? []) if (!(key in full.head.start)) throw new CannotCompare(`notObserved names "${key}", which is not in the state`)
-    full.head.hidden = [...full.head.hidden ?? [], ...options.notObserved ?? []]
+    full.head.hidden = [...new Set([...full.head.hidden ?? [], ...options.notObserved ?? []])]
     if (full.head.hidden.length >= Object.keys(full.head.start).length) throw new CannotCompare('nothing is left to compare')
     const { map, calls, shows, leftOut } = wholeCalls(full, options.calls, options.skip)
     if (full.head.hidden.length) result.notes.push(`not compared: ${full.head.hidden.join(', ')}`)

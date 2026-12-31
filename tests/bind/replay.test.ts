@@ -211,4 +211,6 @@ await drive({ reset: () => { s = { stock: 1, ann: 'none', bob: 'none' } }, obser
   steps: { buy_ann: buy('ann'), buy_bob: buy('bob'), cancel_ann: cancel('ann'), cancel_bob: cancel('bob') } })`)
   const r = await replay({ driver, transitions: exportMap({ stock: 1, ann: 'none', bob: 'none' }, shopSteps).join('\n') })
   assert.equal(r.outcome, 'match', r.reason)
+  const twice = await replay({ driver, transitions: exportMap({ stock: 1, ann: 'none', bob: 'none' }, shopSteps).join('\n'), notObserved: ['stock', 'stock', 'stock'] })
+  assert.notEqual(twice.reason, 'nothing is left to compare', 'a name given twice hides one value')
 })

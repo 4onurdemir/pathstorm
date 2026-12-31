@@ -1,4 +1,7 @@
 /** Runs that crash, are killed, run long or run out of memory. None of them may read as clean. */
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+import { residentBytes } from '../../src/engine/program.ts'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -125,4 +128,13 @@ test('a run longer than 30 seconds ends properly', async () => {
   const e = (await explore(COUNTERS_DOC, slowCounters(COUNTERS, 20_000_000), { tables: false })).explorations[0]
   assert.ok(e.elapsedMs > 30_000, `took only ${e.elapsedMs} ms`)
   assert.deepEqual([e.verdict, e.states, e.edges], ['NO_BUG_PATH', 1000, 2700])
+})
+
+test('where ps is forbidden the memory is unknown, and nothing dies of it', async (t) => {
+  assert.ok(await residentBytes(process.pid) > 0)
+  const real = childProcess.execFile
+  t.after(() => { childProcess.execFile = real; syncBuiltinESMExports() })
+  childProcess.execFile = (() => { throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM' }) }) as unknown as typeof real
+  syncBuiltinESMExports()
+  assert.equal(await residentBytes(process.pid), 0)
 })

@@ -82,6 +82,7 @@ test('what was not reached in time is said and not counted', { skip }, async () 
 
 test('settings that do not fit the map are refused', { skip }, async () => {
   const good = settings('php', 'fixed', true)
+  assert.notEqual((await steppedReplay({ ...good, maxMs: 1, notObserved: ['A', 'B', 'A', 'B', 'A'] })).outcome, 'invalid', 'a name given twice hides one value')
   const bad: Partial<SteppedOptions>[] = [
     { skip: ['fly'] }, { notObserved: ['C'] }, { notObserved: ['A', 'B', 'stock', 'ann', 'bob'] }, { skip: ['look_ann'] },
     { requests: { ...good.requests, ann: { parts: [{ step: 'look_ann' }, { step: 'take_ann' }] } } },

@@ -12,6 +12,8 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 ## 0.2.4
 
 - `open` says "opened" only after the page has really called. If the window dies at once it tries the normal browser, and if nothing appears it says so and gives the address.
+- A run no longer dies in an environment that forbids `ps`; only the memory watch is off there.
+- `bind` names every kind of difference it met, not only the first, ends sooner once the map and the code differ, and says why the walk with one request at a time could not be done. A value that is hidden in the map and also listed in `notObserved` is counted once.
 - The agent ends its last message with the address of the page and the command that shows it again.
 
 ## 0.2.3
