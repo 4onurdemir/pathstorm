@@ -4,7 +4,8 @@ import { product } from '../product.ts'
 import * as c from './commands.ts'
 import * as i from './install.ts'
 import { example } from './example.ts'
-import { guideTo } from './tools.ts'
+import { guideTo, holdsGuide } from './tools.ts'
+import { HOLDS_HELP, LINES } from '../holds/index.ts'
 import { example as answersExample } from './needed.ts'
 import { BIND_HELP, PROVE_HELP } from './realCode.ts'
 import { WORK_HELP } from '../report/work.ts'
@@ -31,6 +32,11 @@ const show = (v: unknown) => JSON.stringify(v, null, 2)
 const RUN = text('<run>', 'which run; may be left out only while one fits', 'hangi deneme; yalnız tek uyan varken yazılmayabilir')
 
 export const COMMANDS: Record<string, Command> = {
+  holds: {
+    takes: ['settings'], en: 'Did the fix hold? Runs your test on the old and the new code: the order that broke it, then the neighbouring orders. Says HELD, DID NOT HOLD or UNKNOWN, and what was not tried. Needs no map.', tr: 'Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra komşu sıralar. TUTTU, TUTMADI ya da BİLMİYORUM der, denenmeyenleri yazar. Harita istemez.',
+    flags: { only: text('a,b', 'only these orders, while you work on them; the answer is then never HELD', 'yalnız bu sıralar, üstlerinde çalışırken; sonuç o zaman hiçbir zaman TUTTU olmaz') },
+    more: `The settings file, paths from the project folder:\n${show(HOLDS_HELP)}\n\nThe command runs once per order and repeat, in the folder of the code under test, with:\nPATHSTORM_CASE      id of the order to play\nPATHSTORM_CALM      "1": the same work without the disturbance; the control run\nPATHSTORM_EVIDENCE  file to append one line per event to\nPATHSTORM_TMP       an empty folder of this run\nPATHSTORM_OLD       only for "leftover": folder of the old code, to leave a record with\nIt ends red when the rule is broken, green when it holds.\n\nLines of evidence:\n${LINES}\n\nHow to write the test: ${holdsGuide}`, mcp: { slow: true }, run: c.holds,
+  },
   setup: {
     takes: [], en: 'Connect the coding agents on this computer and install the engine. Shows every change first.', tr: 'Bu bilgisayardaki kodlama ajanlarını bağlar ve motoru kurar. Her değişikliği önce gösterir.',
     flags: {
@@ -72,7 +78,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   explore: {
     takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok, or --draft for a small doubt of your own.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir; kendi küçük şüphen için --draft yeter.',
-    flags: { draft: yes('no ok needed; only with "stakes": "low" in map.json; never clean or proved', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
+    flags: { draft: yes('no ok needed; only with "stakes": "low" in map.json; never clean or proved', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), pick: yes('a draft for any stakes, without the user\'s ok, only to pick orders for "holds"; proves nothing about the code', 'kullanıcının "tamam"ı olmadan, zarar ne olursa olsun, yalnız "holds" için sıra seçen taslak; kod hakkında hiçbir şey kanıtlamaz'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
     takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok or a draft.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
@@ -152,7 +158,7 @@ export function overview(lang: Lang): string {
 export function helpFor(name: string, lang: Lang): string {
   const k = COMMANDS[name]!, flags = Object.entries(k.flags)
   return [
-    `${product.bin} ${name}${k.takes.map((t) => ` ${t === 'finding' || name === 'new' ? `<${t}>` : `[${t}]`}`).join('')}${k.rest ? ' ...' : `${flags.map(([f, v]) => ` [--${f}${v.value ? ` ${v.value}` : ''}]`).join('')} [--json] [--lang en|tr]`}`,
+    `${product.bin} ${name}${k.takes.map((t) => ` ${t === 'finding' || name === 'new' || name === 'holds' ? `<${t}>` : `[${t}]`}`).join('')}${k.rest ? ' ...' : `${flags.map(([f, v]) => ` [--${f}${v.value ? ` ${v.value}` : ''}]`).join('')} [--json] [--lang en|tr]`}`,
     '', k[lang], ...(flags.length ? ['', ...flags.map(([f, v]) => `  --${f}: ${v[lang]}`)] : []), ...(k.more ? ['', k.more] : []), '', EXITS[lang],
   ].join('\n')
 }

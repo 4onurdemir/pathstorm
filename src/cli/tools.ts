@@ -43,3 +43,4 @@ export const realTools: Tools = {
 export const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
 /** A guide of the skill, as a path that can be opened from anywhere: the reader works in another project. */
 export const guideTo = (name: 'authoring' | 'binding') => join(packageRoot, 'skills/pathstorm/docs', `${name}.md`)
+export const holdsGuide = join(packageRoot, 'skills/pathstorm/orders.md')

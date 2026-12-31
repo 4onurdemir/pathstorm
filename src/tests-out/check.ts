@@ -41,33 +41,44 @@ function stop(child: ChildProcess) {
 }
 process.on('exit', () => { for (const child of live) stop(child) })
 
-async function runOnce(o: CheckOptions, cwd: string, order: 'overlap' | 'alone'): Promise<Ran> {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'evidence-')), file = join(dir, 'lines'), limit = o.timeoutMs ?? 120_000
+export type Finished = { code: number | null; signal: string | null; late: boolean; text: string }
+/** One run of a shell command that may start others. Nothing it started is left behind. */
+export async function runCommand(command: string, cwd: string, env: NodeJS.ProcessEnv, limitMs: number, abort?: AbortSignal): Promise<Finished> {
   // A test runner inside a test runner of Node would report to the outer one.
-  const { NODE_TEST_CONTEXT: _, ...env } = o.env ?? process.env
+  const { NODE_TEST_CONTEXT: _, ...clean } = env
+  exitOnSignals()
+  const child = spawn(command, { shell: true, cwd, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: clean })
+  live.add(child)
+  let text = '', late = false
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text = (text + String(d)).slice(-200_000) })
+  const timer = setTimeout(() => { late = true; stop(child) }, limitMs), given = () => stop(child)
+  abort?.addEventListener('abort', given, { once: true })
+  if (abort?.aborted) given()
+  const [code, signal] = await new Promise<[number | null, string | null]>((done) => {
+    child.on('error', (e) => { text += e.message; done([null, null]) })
+    child.on('close', (c, s) => done([c, s]))
+    // What the command left running would hold the pipes open.
+    child.on('exit', (c, s) => { setTimeout(() => { stop(child); done([c, s]) }, 500).unref() })
+  })
+  clearTimeout(timer); abort?.removeEventListener('abort', given)
+  // Also after an ordinary end: a process left behind would meddle with the next run.
+  stop(child); live.delete(child)
+  return { code, signal, late, text }
+}
+
+async function runOnce(o: CheckOptions, cwd: string, order: 'overlap' | 'alone'): Promise<Ran> {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'evidence-')), file = join(dir, 'lines')
   try {
-    exitOnSignals()
-    const child = spawn(o.command, { shell: true, cwd, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATHSTORM_EVIDENCE: file, PATHSTORM_ORDER: order } })
-    live.add(child)
-    let text = '', late = false
-    for (const out of [child.stdout, child.stderr]) out.on('data', (d) => { text = (text + String(d)).slice(-200_000) })
-    const timer = setTimeout(() => { late = true; stop(child) }, limit)
-    const [code, signal] = await new Promise<[number | null, string | null]>((done) => {
-      child.on('error', (e) => { text += e.message; done([null, null]) })
-      child.on('close', (c, s) => done([c, s]))
-      // What the command left running would hold the pipes open.
-      child.on('exit', (c, s) => { setTimeout(() => { stop(child); done([c, s]) }, 500).unref() })
-    })
-    clearTimeout(timer); live.delete(child)
+    const ran = await runCommand(o.command, cwd, { ...(o.env ?? process.env), PATHSTORM_EVIDENCE: file, PATHSTORM_ORDER: order }, o.timeoutMs ?? 120_000)
     // The file is what counts; the screen only if the test had no use for the file. Quoted source code in an error message does not match.
-    const from = existsSync(file) ? readFileSync(file, 'utf8') : text
+    const from = existsSync(file) ? readFileSync(file, 'utf8') : ran.text
     const lines = from.split(/\r?\n/).flatMap((l) => /^[#\s>|]*PATHSTORM (\S+ .+?)\s*$/.exec(l)?.[1] ?? []).filter((l) => l.startsWith(`${o.recipe.id} `)).map((l) => l.slice(o.recipe.id.length + 1))
-    return { code, signal, late, text, lines }
+    return { ...ran, lines }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 /** From the first line that speaks of an error, else the end. */
-function cause(text: string): string {
+export function cause(text: string): string {
   const lines = text.trim().split('\n'), at = lines.findIndex((l) => /error|exception|fatal/i.test(l))
   return (at < 0 ? lines.slice(-12) : lines.slice(at, at + 12)).map((l) => l.slice(0, 300)).join('\n')
 }

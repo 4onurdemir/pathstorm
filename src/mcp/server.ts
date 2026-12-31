@@ -32,7 +32,7 @@ export function tools(): Tool[] {
     if (name === 'report') properties.work = { type: 'object', description: COMMANDS.report!.flags.work!.en }
     return {
       name, description: k.en + (k.mcp!.slow ? ' May answer "still running" with a number for "more".' : ''),
-      inputSchema: { type: 'object', properties: { ...properties, project: WHERE, lang: { type: 'string', enum: ['en', 'tr'] } }, required: name === 'approve' ? ['reply'] : k.takes.includes('finding') || name === 'new' ? k.takes : k.rest ? [k.rest] : [], additionalProperties: false },
+      inputSchema: { type: 'object', properties: { ...properties, project: WHERE, lang: { type: 'string', enum: ['en', 'tr'] } }, required: name === 'approve' ? ['reply'] : k.takes.includes('finding') || name === 'new' || name === 'holds' ? k.takes : k.rest ? [k.rest] : [], additionalProperties: false },
       annotations: { readOnlyHint: k.mcp!.readOnly === true, destructiveHint: false, openWorldHint: false },
     }
   })

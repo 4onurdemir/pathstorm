@@ -2,6 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { Exploration, Finding, MapDoc, Result } from '../contract.ts'
+import { product } from '../product.ts'
 import { reportHtml } from '../report/html.ts'
 import { loadRun, unproven, type Context, type FullRun, type Words } from '../report/run.ts'
 import { reportText, shortText, workNotes } from '../report/text.ts'
@@ -23,6 +24,7 @@ import { judgeNeeded, neededText, questions, questionsText } from './needed.ts'
 import { EXIT, Project, readJson, safeId, Stop, writeJson } from './project.ts'
 import { proposal, ruleNews } from './propose.ts'
 import { checkedText, checkTest, recipeOf, recipesText, recipeWords, resultLines, testWords, type Recipe, type Stepped } from '../tests-out/index.ts'
+import { BadSettings, holds as playOrders, holdsText, holdsWords, readSettings, sideText } from '../holds/index.ts'
 import { bindRun, proveFinding, quickRun, readTestConfig, testRun, type SavedQuick, type Took } from './realCode.ts'
 import { frameLang, languageName, requireLanguage, sameLanguage, type Chosen } from './language.ts'
 import { texts, type Lang, type Text } from './text.ts'
@@ -165,8 +167,8 @@ const brief = (run: FullRun) => ({
 })
 
 export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
-  const from = performance.now(), s = await open(ctx, args), { id, map } = await load(s, args), draft = args.draft === true
-  if (draft) requireDraft(s.project, id, map, s.t)
+  const from = performance.now(), s = await open(ctx, args), { id, map } = await load(s, args), pick = args.pick === true, draft = pick || args.draft === true
+  if (draft) requireDraft(s.project, id, map, s.t, pick)
   const ok = draft ? null : requireApproval(s.project, id, map, s.t), changes = ok?.changes ?? [], askAgain = ok?.askAgain ?? [], approval = ok?.approval
   if (draft) ctx.log(s.t.draft)
   else if (changes.length > 0) ctx.log(s.t.mapChanged(changes.length))
@@ -475,3 +477,16 @@ export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
   return { code: exitOf(run.result.explorations), text: reportText(run, s.lang), data: { runId, state: run.state, result: run.result as unknown, changed: run.changed, bound: run.bound, ...(run.context?.draft ? { draft: true } : {}), approval: run.context?.approval ?? null } }
 }
 
+
+const HOLDS_EXIT = { held: EXIT.ok, 'not-held': EXIT.found, unknown: EXIT.undecided } as const
+/** Needs no map and no ok: it only runs the project's own test on the old and the new code. */
+export async function holds(ctx: Ctx, args: Args): Promise<Outcome> {
+  const lang = frameLang(args.lang, ctx), w = holdsWords[lang], given = str(args.settings)
+  if (!given) throw new Stop(texts[lang].needOne('<settings.json>'))
+  const root = Project.find(ctx.cwd, ctx.home).root
+  try {
+    const settings = readSettings(resolve(ctx.cwd, given)), only = words(args.only)
+    const r = await playOrders({ settings, root, ...(only ? { only } : {}), env: ctx.env, ...(ctx.signal ? { signal: ctx.signal } : {}), onSide: (id, code, side) => ctx.log(`${id}, ${w[code]}: ${sideText(w, side)}`) })
+    return { code: HOLDS_EXIT[r.verdict], text: holdsText(r, settings, lang, `${product.bin} holds ${given}`), data: { mustNotHappen: settings.mustNotHappen, ...r, notPossible: settings.notPossible, notWriters: settings.notWriters, notChecked: w.claim } }
+  } catch (e) { if (e instanceof BadSettings) throw new Stop(e.message); throw e }
+}

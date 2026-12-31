@@ -31,7 +31,9 @@ function wasHigh(p: Project, id: string): boolean {
   return existsSync(dir) && readdirSync(dir).some((hash) => keptMap(p, id, hash)?.doc.stakes === 'high')
 }
 
-export function requireDraft(p: Project, id: string, map: LoadedMap, t: Text): void {
+export function requireDraft(p: Project, id: string, map: LoadedMap, t: Text, pick = false): void {
+  // Only picks orders for `holds`, where the real code decides. It opens nothing else: lists and reports still ask for the ok.
+  if (pick) return
   if (map.doc.stakes === 'high') {
     // Kept, so that writing "low" right after this changes nothing.
     keep(p, id, map)
