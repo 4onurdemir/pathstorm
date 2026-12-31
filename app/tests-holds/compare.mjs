@@ -43,7 +43,8 @@ async function given(program, scenario, modes) {
     for (const [mode, lang, flags] of modes) {
       const r = await run([...programs[program], ...scenario.words, ...flags], cwd, { ...process.env, ...scenario.env, HOME: dir, PATHSTORM_LANG: lang })
       out[`${mode} exit`] = String(r.code); out[mode] = plain(r.stdout, dir)
-      out[`${mode} progress`] = scenario.words[0] && JSON.parse(existsSync(join(cwd, scenario.words[0])) ? readFileSync(join(cwd, scenario.words[0]), 'utf8') : '{}').parallel > 1 ? '' : plain(r.stderr, dir)
+      // Side by side the lines come in the order in which the runs end.
+      out[`${mode} progress`] = plain(r.stderr, dir).split('\n').sort().join('\n')
     }
     for (const id of existsSync(join(dir, '.pathstorm/holds')) ? readdirSync(join(dir, '.pathstorm/holds')).filter((f) => f.endsWith('.json')).sort().map((f) => f.slice(0, -5)) : []) {
       const text = readFileSync(join(dir, '.pathstorm/holds', `${id}.json`), 'utf8'), record = loadHolds(join(dir, '.pathstorm'), id), n = Object.keys(out).length

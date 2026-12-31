@@ -68,6 +68,7 @@ export const scenarios = {
   'started below the project': { ...shop({ old: 'HEAD', new: '.' }, [], inRepository), words: ['holds.json'], below: 'test' },
   'no such commit': { ...shop({ old: 'nowhere', new: '.' }, [], inRepository), words: ['test/holds.json'] },
   'no usable name': shop({ old: '--all' }), 'no repository': shop({ old: 'HEAD~1' }),
+  'no JSON': shop({}, [], (dir) => writeFileSync(join(dir, 'holds.json'), '{"old": x}')), 'too many words': shop({}, ['more']),
   'no settings': { ...shop(), words: ['nope.json'] }, 'no words': { ...shop(), words: [] }, 'no such language': { ...shop(), words: ['--init', 'perl'] }, 'no language': { ...shop(), words: ['--init='] },
 }
 

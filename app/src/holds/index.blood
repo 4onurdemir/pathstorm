@@ -14,7 +14,7 @@ priv struct Misused { message: str }
 /// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
 pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { World } {
     let l: Lang = if lang == "tr" { .Tr } else { .En }
-    if args.contains("--help") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
+    if args.contains("--help") || args.contains("-h") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
     try {
         let asked = asked_for(args)?
         let project = project_of(folder)
