@@ -10,6 +10,7 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - `pathstorm example` without a name only lists the examples when the folder already holds something. In an empty folder it works as before.
 - The two guides `authoring.md` and `binding.md` live inside the skill's folder now (`skills/pathstorm/docs`), so a copy by hand and a plugin have them too, not only `setup`. Commands name them by their full path.
 - Comparing a step's answer with `==` gets the right advice (`is .No`) instead of a `derive` for a type of the tool.
+- `testcheck` ends also when the test left a process running that holds its output. On Windows it stops everything the test started, not only the shell.
 
 ## 0.3.0
 

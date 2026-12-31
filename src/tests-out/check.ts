@@ -2,7 +2,7 @@
  * Runs a test somebody else wrote, with the project's own command, and says what its result is worth.
  * Knows no language and no test framework: it reads the exit code and the lines the recipe asks for.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,9 +27,17 @@ export type CheckOptions = {
 type Ran = { code: number | null; signal: string | null; late: boolean; text: string; lines: string[] }
 
 const live = new Set<ChildProcess>()
-/** The command runs in a shell and may start a server: the whole group ends with it. */
+/**
+ * The command runs in a shell and may start a server: the whole group ends with it. Windows has no groups; there the
+ * tree is ended, which can be found only while the shell still runs. What gets away must not hold this program open
+ * through the pipes it inherited, so those are closed.
+ */
 function stop(child: ChildProcess) {
-  try { if (process.platform === 'win32') child.kill('SIGKILL'); else process.kill(-child.pid!, 'SIGKILL') } catch { /* gone already */ }
+  try {
+    if (process.platform !== 'win32') process.kill(-child.pid!, 'SIGKILL')
+    else if (child.exitCode === null && child.signalCode === null) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  } catch { /* gone already */ }
+  child.stdout?.destroy(); child.stderr?.destroy()
 }
 process.on('exit', () => { for (const child of live) stop(child) })
 

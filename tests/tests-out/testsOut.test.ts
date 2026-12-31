@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { findMysqld, parseTransitions, startTempMysql, type DriverCommand, type TempMysql } from '../../src/bind/index.ts'
 import type { MapDoc } from '../../src/contract.ts'
 import { findEngine } from '../../src/engine/index.ts'
@@ -124,7 +125,8 @@ test('a red test counts only with the overlap, the right rule, and green one aft
     [script([broken, 0]), 'uncertain', /still passes/],
     [script([['started', 'rule oversold holds'], 0]), 'uncertain', /did not say that the requests overlapped/],
     [script([['started', 'waited', 'rule oversold holds'], 0]), 'green', /does not show the bug/],
-    ['no-such-command-here', 'not-built', /exit 127/],
+    // The number is the shell's: cmd.exe has another one.
+    ['no-such-command-here', 'not-built', process.platform === 'win32' ? /exit 1\)/ : /exit 127/],
   ] as [string, string, RegExp | undefined][]) {
     const c = await check(command), said = checkedText(c, recipe)
     assert.equal(c.kind, kind, said); if (why) assert.match(c.why!, why); else assert.deepEqual([c.good, c.alone!.kind], [true, 'green'])
@@ -147,6 +149,18 @@ test('changing results are "unstable", a test without an end is stopped with wha
   // Behind the signs that test runners put before a line it is still found, and the file wins over the screen.
   const file = put('file.cjs', `const fs = require('fs'); if (process.env.PATHSTORM_ORDER !== 'alone') { for (const l of ${JSON.stringify(broken)}) console.log('#   PATHSTORM S1 ' + l); process.exitCode = 1 } else { console.log('PATHSTORM S1 overlap'); fs.appendFileSync(process.env.PATHSTORM_EVIDENCE, 'PATHSTORM S1 started\\nPATHSTORM S1 rule oversold holds\\n') }`)
   assert.equal((await check(file, { old: dir })).kind, 'right-reason')
+})
+
+test('a process that outlives the test and holds its output does not hold the command', () => {
+  // A server in a group of its own, as on Windows, where there are no groups. It ends by itself, so nothing stays behind.
+  const dir = mkdtempSync(join(work, 'server-')), server = join(dir, 'server.cjs'), main = join(dir, 'main.mjs')
+  writeFileSync(server, `require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'inherit', detached: true }).unref(); for (const l of ${JSON.stringify(broken)}) console.log('PATHSTORM S1 ' + l); process.exitCode = 1`)
+  writeFileSync(main, `import { checkTest } from ${JSON.stringify(pathToFileURL(join(root, 'src/tests-out/check.ts')).href)}
+const c = await checkTest({ recipe: ${JSON.stringify({ ...recipe, overlaps: [] })}, command: ${JSON.stringify(`"${process.execPath}" "${server}"`)}, old: ${JSON.stringify(dir)}, repo: ${JSON.stringify(dir)}, repeats: 2 })
+console.log(c.kind)`)
+  const from = performance.now(), r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', main], { encoding: 'utf8', timeout: 40_000 })
+  assert.equal(r.stdout.trim(), 'right-reason', r.stderr)
+  assert.ok(performance.now() - from < 12_000, 'it waited for the server')
 })
 
 test('a commit is unpacked, with the test put over it, and the repaired folder has to turn green', async () => {
