@@ -1,0 +1,32 @@
+{
+ "name": "two_islands-kettle",
+ "doc": "two_islands-kettle.md",
+ "types": {"facts":{"level":{"values":["Empty","Half","Full"],"start":"Empty"},"hot":{"values":[false,true],"start":false},"shown":{"values":["Empty","Half","Full"],"start":"Empty"}},"notes":{"was_hot":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Heats":{"level":["Empty","Half","Full"]},"Shows":{"level":["Empty","Half","Full"],"hot":[false,true]}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyFills","by":"Others","answers":[],"source":{"number":"Use","line":2}},
+  {"name":"SomebodyPours","by":"Others","answers":[],"source":{"number":"Use","line":2}},
+  {"name":"KettleHeats","by":"Product","answers":["Heats"],"source":{"number":"Use","line":2}},
+  {"name":"KettleShows","by":"Product","answers":["Shows"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "entries": [
+   {"step":"KettleHeats","status":{"level":{"not":"Empty"},"hot":false},"response":{"Heats":{"level":{"as":"level"}}},"next":{"hot":true},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC1", "entries": [
+   {"step":"KettleHeats","status":{"level":"Empty"},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC2", "entries": [
+   {"step":"KettleShows","status":{"shown":{"not":{"as":"level"}}},"response":{"Shows":{"level":{"as":"level"}}},"next":{"shown":{"as":"level"}},"source":{"number":"AC2","line":4}},
+   {"step":"KettleShows","status":{"shown":{"as":"level"}},"source":{"number":"AC2","line":4}}
+  ]},
+  {"criterion": "AC3", "entries": [
+   {"step":"KettleShows","status":{"shown":{"not":{"as":"level"}},"hot":true},"response":{"Shows":{"hot":true}},"source":{"number":"AC3","line":5}}
+  ]}
+ ],
+ "others": [
+  {"step":"SomebodyFills","next":{"level":{"after":"level"}},"source":{"number":"Use","line":2}},
+  {"step":"SomebodyPours","next":{"level":"Empty","hot":false},"source":{"number":"Use","line":2}}
+ ],
+ "promises": []
+}

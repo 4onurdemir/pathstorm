@@ -1,0 +1,28 @@
+{
+ "name": "forgotten_kettle-forgotten-kettle",
+ "doc": "forgotten_kettle-forgotten-kettle.md",
+ "types": {"facts":{"full":{"values":[false,true],"start":false},"hot":{"values":[false,true],"start":false}},"notes":{"heated":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Heats":{},"Cools":{}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyFills","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"SomebodyPours","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"KettleHeats","by":"Product","answers":["Heats","Cools"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P1"], "entries": [
+   {"step":"KettleHeats","status":{"full":true,"hot":false},"response":"Heats","next":{"hot":true},"source":{"number":"AC1","line":3}},
+   {"step":"KettleHeats","status":{"full":true,"hot":true},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC2", "promises": ["P1"], "entries": [
+   {"step":"KettleHeats","status":{"full":false,"hot":false},"source":{"number":"AC2","line":4}},
+   {"step":"KettleHeats","status":{"full":false,"hot":true},"response":"Cools","next":{"hot":false},"source":{"number":"AC2","line":4}}
+  ]}
+ ],
+ "others": [
+  {"step":"SomebodyFills","next":{"full":true},"source":{"number":"Use","line":2}},
+  {"step":"SomebodyPours","next":{"full":false,"hot":false},"source":{"number":"Use","line":2}}
+ ],
+ "promises": [
+  {"promise":"P1","when":"Always","never":{"full":false,"hot":true},"source":{"number":"P1","line":5}}
+ ]
+}

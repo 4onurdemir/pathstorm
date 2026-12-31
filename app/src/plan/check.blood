@@ -1,0 +1,164 @@
+/// Do the names and the values of a plan fit together? Every mistake comes with its place in the file.
+/// An empty name was refused before, so nothing is said about it here.
+namespace pathstorm.plan
+
+/// The names that can stand in one place. Only a line of the notes or of a promise looks at a note, and a line of the notes writes no fact.
+@derive(Copy, Eq)
+priv enum Names { Facts, Notes, Both }
+
+pub fn mistakes_in(p: PlanFile) -> Vec<str> {
+    let wrong: Vec<str> = []
+    check_types(p, mut wrong)
+    if p.dies is .Forgets(names) {
+        for i in 0..names.len() {
+            let at = "dies.forgets[$i]"
+            let _ = p.slot_named(names[i], .Facts, at, mut wrong)
+            if names[i] != "" && stands_before(names, i) { wrong.push("$at: \"${names[i]}\" stands there twice") }
+        }
+    }
+    for i in 0..p.steps.len() {
+        let s = p.steps[i]
+        if s.name != "" && !is_name(s.name) { wrong.push("steps[$i].name: a name begins with a letter and has only letters, digits, spaces, _ and -") }
+        if s.name == DIES { wrong.push("steps[$i].name: \"$DIES\" is the name of what the tool itself does; take another one") }
+        for k in 0..i { if s.name != "" && p.steps[k].name == s.name { wrong.push("steps[$i].name: \"${s.name}\" stands there twice") } }
+        for k in 0..s.answers.len() { if s.answers[k] != "" && p.answer_named(s.answers[k]).is_none() { wrong.push("steps[$i].answers[$k]: there is no answer \"${s.answers[k]}\"") } }
+    }
+    for i in 0..p.others.len() { p.check_entry(p.others[i], "others[$i]", mut wrong) }
+    for i in 0..p.flows.len() {
+        p.check_promises(p.flows[i].promises, "flows[$i]", mut wrong)
+        for k in 0..p.flows[i].entries.len() { p.check_entry(p.flows[i].entries[k], "flows[$i].entries[$k]", mut wrong) }
+    }
+    for i in 0..p.lines.len() { p.check_note_line(p.lines[i], "notes[$i]", mut wrong) }
+    for i in 0..p.promises.len() { p.check_conditions(p.promises[i].never, .Both, "promises[$i].never", mut wrong) }
+    for i in 0..p.cases.len() {
+        let c = p.cases[i]
+        let at = "cases[$i]"
+        p.check_promises(c.promises, at, mut wrong)
+        p.check_step(c.step, "$at.step", mut wrong)
+        // The walk leaves out the step of a case. If others do it, or if it has an entry too, nobody would hear that this is never tried.
+        if p.steps.any({ s => s.name == c.step && s.by == .Others }) { wrong.push("$at.step: others do ${c.step}, and a single case is a step of the product") }
+        else if p.others.any({ e => e.step == c.step }) || p.flows.any({ f => f.entries.any({ e => e.step == c.step }) }) { wrong.push("$at.step: ${c.step} also has an entry, and the step of a single case stands in no flow") }
+        p.check_says(c.response, c.step, at, mut wrong)
+    }
+    wrong
+}
+
+priv fn check_types(p: PlanFile, mut wrong: Vec<str>) {
+    let lists: Vec<(str, Vec<Slot>)> = [("types.facts", p.facts.clone()), ("types.notes", p.notes.clone())]
+    for a in p.answers {
+        if !is_name(a.name) { wrong.push("types.answers.${a.name}: a name begins with a letter and has only letters, digits, spaces, _ and -") }
+        lists.push(("types.answers.${a.name}", a.parts.clone()))
+    }
+    for (at, slots) in lists {
+        for s in slots {
+            if !is_name(s.name) { wrong.push("$at.${s.name}: a name begins with a letter and has only letters, digits, spaces, _ and -") }
+            for k in 0..s.values.len() { if stands_before(s.values, k) { wrong.push("$at.${s.name}: ${s.values[k].json()} stands there twice") } }
+        }
+    }
+    for n in p.notes { if p.facts.any({ f => f.name == n.name }) { wrong.push("types.notes.${n.name}: a fact has the same name") } }
+}
+priv fn stands_before<T: Eq>(all: Vec<T>, at: u64) -> bool {
+    for k in 0..at { if all[k] == all[at] { return true } }
+    false
+}
+/// A letter first, also one like ş or 名, so that a name never looks like a number or a sign.
+priv fn is_name(name: str) -> bool {
+    let first = true
+    for c in name.chars() {
+        let code: u32 = c
+        let letter = code >= 0x80 || std.text.is_ascii_alpha(code.to_u8())
+        let more = code == 0x20 || code == 0x2d || code == 0x5f || code >= 0x30 && code <= 0x39
+        if !letter && (first || !more) { return false }
+        first = false
+    }
+    !first
+}
+
+// ---------- One part
+
+/// The fact or the note with this name.
+priv fn PlanFile.slot_named(p: PlanFile, name: str, names: Names, at: str, mut wrong: Vec<str>) -> Option<Slot> {
+    if name == "" { return .None }
+    let fact = p.facts.find({ s => s.name == name })
+    let note = p.notes.find({ s => s.name == name })
+    let found = match names { .Facts => fact.clone(), .Notes => note.clone(), .Both => if fact.is_some() { fact.clone() } else { note.clone() } }
+    if found.is_none() {
+        wrong.push(if note.is_some() { "$at: \"$name\" is a note, and only a line of the notes or of a promise looks at a note" }
+            else if fact.is_some() { "$at: \"$name\" is a fact, and a line of the notes writes only notes" }
+            else { "$at: there is no ${match names { .Facts => "fact", .Notes => "note", .Both => "fact and no note" }} \"$name\"" })
+    }
+    found
+}
+priv fn PlanFile.answer_named(p: PlanFile, name: str) -> Option<AnswerType> { p.answers.find({ a => a.name == name }) }
+priv fn PlanFile.check_step(p: PlanFile, name: str, at: str, mut wrong: Vec<str>) { if name != "" && !p.steps.any({ s => s.name == name }) { wrong.push("$at: there is no step \"$name\"") } }
+priv fn PlanFile.check_promises(p: PlanFile, names: Vec<str>, at: str, mut wrong: Vec<str>) {
+    for i in 0..names.len() { if names[i] != "" && !p.promises.any({ x => x.promise == names[i] }) { wrong.push("$at.promises[$i]: there is no promise \"${names[i]}\"") } }
+}
+priv fn check_value(v: Value, target: Slot, at: str, mut wrong: Vec<str>) { if !target.values.is_empty() && !target.values.contains(v) { wrong.push("$at: ${v.json()} is no value of ${target.name}") } }
+/// Can `target` take every value of the fact or the note behind "as" or "after"?
+priv fn PlanFile.check_other(p: PlanFile, name: str, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+    let .Some(other) = p.slot_named(name, names, at, mut wrong) else { return }
+    if other.values != target.values { wrong.push("$at: ${target.name} and $name don't have the same list of values") }
+}
+priv fn PlanFile.check_condition(p: PlanFile, c: Condition, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+    for w in c.any { match w { .Is(v) => check_value(v, target, at, mut wrong), .Same(other) => p.check_other(other, target, names, at, mut wrong) } }
+}
+priv fn PlanFile.check_conditions(p: PlanFile, all: Vec<Condition>, names: Names, at: str, mut wrong: Vec<str>) {
+    for c in all {
+        let here = "$at.${c.name}"
+        if p.slot_named(c.name, names, here, mut wrong) is .Some(target) { p.check_condition(c, target, names, here, mut wrong) }
+    }
+}
+priv fn PlanFile.check_put(p: PlanFile, put: Put, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+    match put {
+        .Is(v) => check_value(v, target, at, mut wrong),
+        .Same(other) | .After(other) => p.check_other(other, target, names, at, mut wrong),
+        .Said(_) => wrong.push("$at: only a line of the notes writes what was said"),
+    }
+}
+/// The answer of an entry or a case. `at`: the place of the entry.
+priv fn PlanFile.check_says(p: PlanFile, says: Says, step: str, at: str, mut wrong: Vec<str>) {
+    if says.name == "" { return }
+    let .Some(answer) = p.answer_named(says.name) else { wrong.push("$at.response: there is no answer \"${says.name}\""); return }
+    for c in says.parts {
+        let here = "$at.response.${says.name}.${c.name}"
+        if answer.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_put(c.put, target, .Facts, here, mut wrong) } else { wrong.push("$here: the answer ${says.name} has no such part") }
+    }
+    let silent = p.answers[0].name == says.name
+    if !silent && p.steps.any({ s => s.name == step && !s.answers.contains(says.name) }) { wrong.push("$at.response: the step $step doesn't name the answer \"${says.name}\"") }
+}
+priv fn PlanFile.check_entry(p: PlanFile, e: Entry, at: str, mut wrong: Vec<str>) {
+    p.check_step(e.step, "$at.step", mut wrong)
+    p.check_conditions(e.status, .Facts, "$at.status", mut wrong)
+    if e.response is .Some(says) { p.check_says(says, e.step, at, mut wrong) }
+    for c in e.next {
+        let here = "$at.next.${c.name}"
+        if p.slot_named(c.name, .Facts, here, mut wrong) is .Some(target) { p.check_put(c.put, target, .Facts, here, mut wrong) }
+        // Such an entry changes nothing, and it would hide every hole of its step.
+        if c.put == .Same(c.name.clone()) { wrong.push("$here: set to itself, and a fact that no entry changes stays anyway") }
+    }
+}
+priv fn PlanFile.check_note_line(p: PlanFile, n: NoteLine, at: str, mut wrong: Vec<str>) {
+    for i in 0..n.steps.len() { p.check_step(n.steps[i], "$at.steps[$i]", mut wrong) }
+    p.check_conditions(n.status, .Both, "$at.status", mut wrong)
+    let answer: Option<AnswerType> = if n.response is .Some(heard) { p.answer_named(heard.name) } else { .None }
+    if n.response is .Some(heard) {
+        if answer is .Some(a) {
+            for c in heard.parts {
+                let here = "$at.response.${heard.name}.${c.name}"
+                if a.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_condition(c, target, .Both, here, mut wrong) } else { wrong.push("$here: the answer ${heard.name} has no such part") }
+            }
+        } else { wrong.push("$at.response: there is no answer \"${heard.name}\"") }
+    }
+    for c in n.next {
+        let here = "$at.next.${c.name}"
+        let .Some(target) = p.slot_named(c.name, .Notes, here, mut wrong) else { continue }
+        if c.put is .Said(name) {
+            if n.response.is_none() { wrong.push("$here: \"said\" needs a response in the same line") }
+            else if answer is .Some(a) {
+                if a.parts.find({ s => s.name == name }) is .Some(part) { if part.values != target.values { wrong.push("$here: ${target.name} and the part $name don't have the same list of values") } }
+                else { wrong.push("$here: the answer ${a.name} has no part \"$name\"") }
+            }
+        } else { p.check_put(c.put, target, .Both, here, mut wrong) }
+    }
+}

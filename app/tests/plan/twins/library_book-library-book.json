@@ -1,0 +1,34 @@
+{
+ "name": "library_book-library-book",
+ "doc": "library_book-library-book.md",
+ "types": {"facts":{"book":{"values":["Shelf","Out","Late"],"start":"Shelf"},"reminded":{"values":[false,true],"start":false}},"notes":{"lost_reminder":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Reminder":{"to_member":[false,true]}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"MemberBorrows","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"DayPasses","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"MemberReturns","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"LibraryReminds","by":"Product","answers":["Reminder"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P1","P2"], "entries": [
+   {"step":"LibraryReminds","status":{"book":"Late","reminded":false},"response":{"Reminder":{"to_member":true}},"next":{"reminded":true},"source":{"number":"AC1","line":3}},
+   {"step":"LibraryReminds","status":{"book":["Shelf","Out"]},"source":{"number":"AC1","line":3}},
+   {"step":"LibraryReminds","status":{"book":"Late","reminded":true},"source":{"number":"AC1","line":3}}
+  ]}
+ ],
+ "others": [
+  {"step":"MemberBorrows","status":{"book":"Shelf"},"next":{"book":"Out"},"source":{"number":"Use","line":2}},
+  {"step":"MemberBorrows","status":{"book":["Out","Late"]},"source":{"number":"Use","line":2}},
+  {"step":"DayPasses","status":{"book":"Out"},"next":{"book":"Late"},"source":{"number":"Use","line":2}},
+  {"step":"DayPasses","status":{"book":["Shelf","Late"]},"source":{"number":"Use","line":2}},
+  {"step":"MemberReturns","status":{"book":["Out","Late"]},"next":{"book":"Shelf","reminded":false},"source":{"number":"Use","line":2}},
+  {"step":"MemberReturns","status":{"book":"Shelf"},"source":{"number":"Use","line":2}}
+ ],
+ "notes": [
+  {"steps":["LibraryReminds"],"response":{"Reminder":{"to_member":false}},"next":{"lost_reminder":true},"source":{"number":"P2","line":5}}
+ ],
+ "promises": [
+  {"promise":"P1","when":"InTheEnd","never":{"book":"Late","reminded":false},"source":{"number":"P1","line":4}},
+  {"promise":"P2","when":"Always","never":{"lost_reminder":true},"source":{"number":"P2","line":5}}
+ ]
+}

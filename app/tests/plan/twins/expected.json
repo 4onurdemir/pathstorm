@@ -1,0 +1,119 @@
+{
+ "airlock_with_a_hole-airlock": {
+  "word": "HOLE",
+  "situations": 8,
+  "cut": 0,
+  "cases": 0,
+  "ways": "3x1,3x1",
+  "heard": 0,
+  "others": 0
+ },
+ "airlock_with_interlock-airlock": {
+  "word": "HOLDS",
+  "situations": 8,
+  "cut": 0,
+  "cases": 0,
+  "ways": "",
+  "heard": 0,
+  "others": 0
+ },
+ "airlock_without_interlock-airlock": {
+  "word": "BREAKS",
+  "situations": 9,
+  "cut": 0,
+  "cases": 0,
+  "ways": "4",
+  "heard": 0,
+  "others": 0
+ },
+ "beeping_kettle-beeping-kettle": {
+  "word": "BREAKS",
+  "situations": 4,
+  "cut": 0,
+  "cases": 1,
+  "ways": "3,case",
+  "heard": 0,
+  "others": 0
+ },
+ "forgotten_kettle-forgotten-kettle": {
+  "word": "UNSURE",
+  "situations": 3,
+  "cut": 0,
+  "cases": 0,
+  "ways": "unused",
+  "heard": 0,
+  "others": 0
+ },
+ "library_book-library-book": {
+  "word": "HOLDS",
+  "situations": 4,
+  "cut": 0,
+  "cases": 0,
+  "ways": "",
+  "heard": 0,
+  "others": 0
+ },
+ "parcel_locker-door": {
+  "word": "HOLDS",
+  "situations": 5,
+  "cut": 0,
+  "cases": 0,
+  "ways": "",
+  "heard": 12,
+  "others": 0
+ },
+ "parcel_locker-screen": {
+  "word": "HOLDS",
+  "situations": 1,
+  "cut": 0,
+  "cases": 1,
+  "ways": "",
+  "heard": 0,
+  "others": 0
+ },
+ "restless_kettle-restless-kettle": {
+  "word": "NEVER ENDS",
+  "situations": 4,
+  "cut": 0,
+  "cases": 0,
+  "ways": "1",
+  "heard": 0,
+  "others": 0
+ },
+ "right_bell-right-bell": {
+  "word": "HOLDS",
+  "situations": 6,
+  "cut": 3,
+  "cases": 1,
+  "ways": "",
+  "heard": 0,
+  "others": 0
+ },
+ "the_tool_itself": {
+  "word": "HOLDS",
+  "situations": 360,
+  "cut": 0,
+  "cases": 33,
+  "ways": "",
+  "heard": 223,
+  "others": 16
+ },
+ "two_islands-kettle": {
+  "word": "HOLE",
+  "situations": 15,
+  "cut": 6,
+  "cases": 0,
+  "ways": "2x6",
+  "heard": 0,
+  "others": 0
+ },
+ "two_islands-lamp": {
+  "word": "DISAGREE",
+  "situations": 8,
+  "cut": 4,
+  "cases": 0,
+  "ways": "1",
+  "heard": 0,
+  "others": 0
+ }
+}

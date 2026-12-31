@@ -1,0 +1,35 @@
+{
+ "name": "right_bell-right-bell",
+ "doc": "right_bell-right-bell.md",
+ "types": {"facts":{"rung":{"values":["Never","Once","Often"],"start":"Never"},"shown":{"values":["Never","Once","Often"],"start":"Never"}},"notes":{"wrong_number":{"values":[false,true],"start":false},"wrong_blink":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Shows":{"count":["Never","Once","Often"]},"Blinks":{"times":["Never","Once","Often"]}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyRings","by":"Others","source":{"number":"Use","line":2}},
+  {"name":"LightShows","by":"Product","answers":["Shows"],"source":{"number":"Use","line":2}},
+  {"name":"LightBlinksAtNight","by":"Product","answers":["Blinks"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P1"], "entries": [
+   {"step":"LightShows","status":{"shown":{"not":{"as":"rung"}}},"response":{"Shows":{"count":{"as":"rung"}}},"source":{"number":"AC1","line":3}},
+   {"step":"LightShows","status":{"shown":{"as":"rung"}},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC1", "promises": ["P2"], "entries": [
+   {"step":"LightShows","status":{"shown":{"not":{"as":"rung"}}},"next":{"shown":{"as":"rung"}},"source":{"number":"AC1","line":3}}
+  ]}
+ ],
+ "others": [
+  {"step":"SomebodyRings","next":{"rung":{"after":"rung"}},"source":{"number":"Use","line":2}}
+ ],
+ "notes": [
+  {"steps":["LightShows"],"response":{"Shows":{"count":{"not":{"as":"rung"}}}},"next":{"wrong_number":true},"source":{"number":"P1","line":5}},
+  {"steps":["LightBlinksAtNight"],"response":{"Blinks":{"times":{"not":"Once"}}},"next":{"wrong_blink":true},"source":{"number":"P3","line":7}}
+ ],
+ "promises": [
+  {"promise":"P1","when":"Always","never":{"wrong_number":true},"source":{"number":"P1","line":5}},
+  {"promise":"P2","when":"InTheEnd","never":{"shown":{"not":{"as":"rung"}}},"source":{"number":"P2","line":6}},
+  {"promise":"P3","when":"Always","never":{"wrong_blink":true},"source":{"number":"P3","line":7}}
+ ],
+ "cases": [
+  {"criterion":"AC2","promises":["P3"],"step":"LightBlinksAtNight","response":{"Blinks":{"times":"Once"}},"source":{"number":"AC2","line":4}}
+ ]
+}

@@ -1,0 +1,180 @@
+/// Small random plans, the same one for the same seed. Most of them are nonsense, and that is what they are for.
+/// The second half makes plans that mean something a little wrong: those come much nearer to "it holds".
+namespace pathstorm.plan
+
+priv struct Dice { priv rng: std.rand.Rng }
+priv fn Dice.below(mut d: Dice, n: u64) -> u64 { d.rng.below(std.num.max(n, 1)) }
+/// True this many times out of a hundred.
+priv fn Dice.often(mut d: Dice, percent: u64) -> bool { d.rng.below(100) < percent }
+priv fn Dice.pick<T: std.Clone>(mut d: Dice, all: Vec<T>) -> T { let at = d.below(all.len()); all[at].clone() }
+
+priv fn texts(all: Vec<str>) -> Vec<Value> { [.Text(x.clone()) for x in all] }
+priv const FLAGS: Vec<Value> = [.Flag(false), .Flag(true)]
+/// Every source points at the only line of this plan.
+pub const RANDOM_WORDS: str = "Use AC P P1 P2"
+priv fn from(number: str) -> Source { Source { number: number.clone(), line: 1 } }
+
+priv fn Dice.slots(mut d: Dice, name: str, n: u64) -> Vec<Slot> {
+    let lists: Vec<Vec<Value>> = [texts(["X", "Y", "Z"]), texts(["X", "Y", "Z"]), texts(["No", "Yes"]), FLAGS.clone()]
+    let all: Vec<Slot> = []
+    for i in 0..n { let values = d.pick(lists); all.push(Slot { name: "$name$i", start: values[0].clone(), values }) }
+    all
+}
+/// The other ones with the same list of values.
+priv fn twins(s: Slot, all: Vec<Slot>) -> Vec<str> { [x.name.clone() for x in all if x.name != s.name && x.values == s.values] }
+priv fn Dice.condition(mut d: Dice, s: Slot, all: Vec<Slot>) -> Condition {
+    let same = twins(s, all)
+    if !same.is_empty() && d.often(12) { return Condition { name: s.name.clone(), negate: d.often(30), any: [.Same(d.pick(same))] } }
+    if d.often(60) { return Condition { name: s.name.clone(), negate: false, any: [.Is(d.pick(s.values))] } }
+    if d.often(50) { Condition { name: s.name.clone(), negate: false, any: [.Is(d.pick(s.values)), .Is(d.pick(s.values))] } } else { Condition { name: s.name.clone(), negate: true, any: [.Is(d.pick(s.values))] } }
+}
+priv fn Dice.changes(mut d: Dice, facts: Vec<Slot>) -> Vec<Change> {
+    let all: Vec<Change> = []
+    for s in facts {
+        if !d.often(45) { continue }
+        let same = twins(s, facts)
+        let put: Put = if d.often(15) { .After(s.name.clone()) } else if !same.is_empty() && d.often(15) { if d.often(30) { .After(d.pick(same)) } else { .Same(d.pick(same)) } } else { .Is(d.pick(s.values)) }
+        all.push(Change { name: s.name.clone(), put })
+    }
+    all
+}
+priv fn Dice.answer(mut d: Dice, answers: Vec<AnswerType>) -> Says {
+    let a = answers[1 + d.below(answers.len() - 1)]
+    let parts: Vec<Change> = []
+    for s in a.parts { if d.often(70) { parts.push(Change { name: s.name.clone(), put: .Is(d.pick(s.values)) }) } }
+    Says { name: a.name.clone(), parts }
+}
+
+priv fn part(name: str, values: Vec<Value>) -> Slot { Slot { name: name.clone(), start: values[0].clone(), values: values.clone() } }
+/// `mortal`: the process can die, and forgets some of the facts.
+pub fn random_plan(seed: u64, mortal: bool) -> PlanFile {
+    let d = Dice { rng: std.rand.seeded(seed * 2 + if mortal { 1 } else { 0 }) }
+    let facts = d.slots("f", 2 + d.below(2))
+    let notes = d.slots("n", 1 + d.below(2))
+    let all = facts.clone()
+    all.append_cloned(notes)
+    let answers: Vec<AnswerType> = [AnswerType { name: "Nothing", parts: [] }, AnswerType { name: "Says", parts: [part("a", FLAGS), part("b", texts(["X", "Y", "Z"]))] }, AnswerType { name: "Rings", parts: [part("c", FLAGS)] }]
+    let named: Vec<str> = ["Says", "Rings"]
+    let steps: Vec<Step> = []
+    for i in 0..3 + d.below(3) { steps.push(Step { name: "S$i", by: if i < 1 || d.often(40) { .Others } else { .Product }, answers: named.clone(), source: from("Use") }) }
+    let names: Vec<str> = if d.often(90) { if d.often(50) { ["P1"] } else { ["P1", "P2"] } } else { [] }
+    let flows: Vec<Flow> = []
+    for i in 0..1 + d.below(3) { flows.push(Flow { criterion: "AC$i", promises: d.some(names, 35), entries: [] }) }
+    let others: Vec<Entry> = []
+    for step in steps {
+        // Most steps say something for every value of one fact. Sometimes one is forgotten, or said twice.
+        let about = d.pick(facts)
+        let parts: Vec<Vec<Condition>> = [[Condition { name: about.name.clone(), negate: false, any: [.Is(v.clone())] }] for v in about.values]
+        if d.often(6) { parts.truncate(parts.len() - 1) }
+        if d.often(5) { parts[0] = [] }
+        if d.often(4) { let s = d.pick(facts); parts.push([d.condition(s, facts)]) }
+        for status in parts {
+            let theirs = step.by == .Others && d.often(50)
+            let next = d.changes(facts)
+            let e = Entry { step: step.name.clone(), status: status.clone(), next: if d.often(75) { next } else { [] }, source: from("AC") }
+            if !theirs && d.often(50) { e.response = .Some(d.answer(answers)) }
+            if mortal && !theirs && d.often(15) { if d.often(30) { e.together = .Some("they are one") } else { e.first = .Some(if d.often(50) { .Answer } else { .Write }) } }
+            if theirs { others.push(e) } else { let at = d.below(flows.len()); flows[at].entries.push(e) }
+        }
+        // What follows outside from an answer of the product. The original has no such thing.
+        if mortal && step.by == .Product && d.often(20) { let s = d.pick(facts); others.push(Entry { step: step.name.clone(), status: [d.condition(s, facts)], next: d.changes(facts), source: from("AC") }) }
+    }
+    let lines: Vec<NoteLine> = []
+    for _ in 0..1 + d.below(3) {
+        let s = d.pick(notes)
+        let l = NoteLine { steps: [], status: [], response: .None, next: [Change { name: s.name.clone(), put: if d.often(15) { .After(s.name.clone()) } else { .Is(d.pick(s.values)) } }], source: from("P") }
+        if d.often(60) { l.steps = [d.pick(steps).name.clone()] }
+        if d.often(70) {
+            let says = d.answer(answers)
+            if says.name == "Says" && s.values.len() == 3 && d.often(30) { l.next[0].put = .Said("b") }
+            l.response = .Some(Heard { name: says.name.clone(), parts: [Condition { name: c.name.clone(), negate: false, any: [match c.put { .Is(v) => .Is(v.clone()), _ => .Is(.Flag(true)) }] } for c in says.parts] })
+        }
+        if d.often(30) { let x = d.pick(all); l.status = [d.condition(x, all)] }
+        lines.push(l)
+    }
+    let promises: Vec<PromiseLine> = []
+    for name in names {
+        let count: u64 = if d.often(20) { 2 } else { 1 }
+        for _ in 0..count {
+            let never: Vec<Condition> = []
+            for s in all { if d.often(50) { never.push(d.condition(s, all)) } }
+            if never.is_empty() { let s = d.pick(notes); never.push(d.condition(s, all)) }
+            promises.push(PromiseLine { promise: name.clone(), when: if d.often(70) { .Always } else { .InTheEnd }, never, source: from(name) })
+        }
+    }
+    let cases: Vec<Case> = []
+    if d.often(30) {
+        steps.push(Step { name: "K", by: .Product, answers: named.clone(), source: from("Use") })
+        for _ in 0..1 + d.below(2) { cases.push(Case { criterion: if d.often(50) { "AC0" } else { "ACk" }, promises: d.some(names, 20), step: "K", response: d.answer(answers), source: from("AC") }) }
+    }
+    let dies: Mortal = if mortal { .Forgets(d.some([s.name.clone() for s in facts], 50)) } else { .Cannot("this test wants it so") }
+    PlanFile { name: "r", doc: "p.md", facts, notes, answers, dies, steps, flows, others, lines, promises, cases }
+}
+priv fn Dice.some(mut d: Dice, all: Vec<str>, percent: u64) -> Vec<str> { let found: Vec<str> = []; for x in all { if d.often(percent) { found.push(x.clone()) } }; found }
+
+// ---------- A plan with a few small changes
+
+/// Where a value stands that a mutant changes, or a line that it takes away.
+pub fn mutant(plan: PlanFile, seed: u64) -> PlanFile {
+    let d = Dice { rng: std.rand.seeded(seed) }
+    let p = plan.clone()
+    for _ in 0..1 + d.below(3) { d.mutate(mut p) }
+    p
+}
+priv fn values_of(p: PlanFile, name: str) -> Vec<Value> {
+    let all = p.facts.clone()
+    all.append_cloned(p.notes)
+    if all.find({ s => s.name == name }) is .Some(s) { s.values.clone() } else { [] }
+}
+priv fn Dice.drop<T>(mut d: Dice, mut all: Vec<T>) { if !all.is_empty() { let at = d.below(all.len()); let _ = all.remove(at) catch { NotFound { .. } => return } } }
+priv fn Dice.change_put(mut d: Dice, p: PlanFile, mut all: Vec<Change>) {
+    if all.is_empty() { return }
+    let at = d.below(all.len())
+    let values = values_of(p, all[at].name)
+    if !values.is_empty() { all[at].put = .Is(d.pick(values)) }
+}
+priv fn Dice.change_condition(mut d: Dice, p: PlanFile, mut all: Vec<Condition>) {
+    if all.is_empty() { return }
+    let at = d.below(all.len())
+    let values = values_of(p, all[at].name)
+    if !values.is_empty() { if d.often(30) { all[at].negate = !all[at].negate } else { all[at].any = [.Is(d.pick(values))] } }
+}
+priv fn Dice.change_says(mut d: Dice, p: PlanFile, says: Says) -> Says {
+    let other = says.clone()
+    if other.parts.is_empty() { return other }
+    let at = d.below(other.parts.len())
+    if d.often(30) { d.drop(mut other.parts); return other }
+    if p.answers.find({ a => a.name == says.name }) is .Some(a) && a.parts.find({ s => s.name == says.parts[at].name }) is .Some(s) { other.parts[at].put = .Is(d.pick(s.values)) }
+    other
+}
+priv fn Dice.mutate(mut d: Dice, mut p: PlanFile) {
+    let old = p.clone()
+    let f = d.below(p.flows.len())
+    let e = if p.flows.is_empty() { 0 } else { d.below(p.flows[f].entries.len()) }
+    let has_entry = !p.flows.is_empty() && !p.flows[f].entries.is_empty()
+    let o = d.below(p.others.len())
+    let n = d.below(p.lines.len())
+    let x = d.below(p.promises.len())
+    match d.below(20) {
+        0 => { if has_entry { d.drop(mut p.flows[f].entries) } },
+        1 => d.drop(mut p.others),
+        2 => d.drop(mut p.lines),
+        3 => { if !p.flows.is_empty() { d.drop(mut p.flows[f].promises) } },
+        4 => d.drop(mut p.flows),
+        5 => d.drop(mut p.cases),
+        6 => { if has_entry { d.change_condition(old, mut p.flows[f].entries[e].status) } },
+        7 => { if has_entry { d.change_put(old, mut p.flows[f].entries[e].next) } },
+        8 => { if !p.others.is_empty() { d.change_condition(old, mut p.others[o].status) } },
+        9 => { if !p.others.is_empty() { d.change_put(old, mut p.others[o].next) } },
+        10 => { if !p.lines.is_empty() { d.change_put(old, mut p.lines[n].next) } },
+        11 => { if !p.lines.is_empty() { d.change_condition(old, mut p.lines[n].status) } },
+        12 => { if has_entry { d.drop(mut p.flows[f].entries[e].status) } },
+        13 => { if has_entry { d.drop(mut p.flows[f].entries[e].next) } },
+        14 => { if has_entry && old.flows[f].entries[e].response is .Some(says) { p.flows[f].entries[e].response = .Some(d.change_says(old, says)) } },
+        15 => { if !p.promises.is_empty() { p.promises[x].when = if p.promises[x].when == .Always { .InTheEnd } else { .Always } } },
+        16 => { if !p.promises.is_empty() { d.change_condition(old, mut p.promises[x].never) } },
+        17 => { if !p.promises.is_empty() && p.promises[x].never.len() > 1 { d.drop(mut p.promises[x].never) } },
+        18 => { if !p.promises.is_empty() && !p.flows.is_empty() { let name = p.promises[x].promise.clone(); if !p.flows[f].promises.contains(name) { p.flows[f].promises.push(name) } } },
+        _ => { if has_entry { let again = p.flows[f].entries[e].clone(); p.flows[f].entries.push(again) } },
+    }
+}

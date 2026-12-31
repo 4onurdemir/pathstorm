@@ -1,7 +1,7 @@
 # Work of others in this folder
 
 The shape of a plan file, the meaning of BREAKS, HOLE, DISAGREE, NEVER ENDS, UNSURE and HOLDS, and much of the code in `src/plan/` come from
-darq-twin 0.2.2 (commit 07f2449), changed for this tool. The example plans in `src/plan/twins/` come from there, too. Its licence:
+darq-twin 0.2.2 (commit 07f2449), changed for this tool. The example plans in `tests/plan/twins/` come from there, too. Its licence:
 
 > MIT License
 >
