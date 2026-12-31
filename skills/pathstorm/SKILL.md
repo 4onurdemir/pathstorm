@@ -182,7 +182,7 @@ Do the rest without asking. Write one line to the user at each stage, for exampl
 6. **Check again.** The proof turns green, the old bad paths are gone, the project's own tests pass.
 7. **Second pair of eyes.** If you can start a separate agent, let it read the change without your conclusion. If not, report "not reviewed separately".
 8. **Report.** See [results.md](results.md). Write for each finding a `summary` (one plain sentence: what goes wrong for whom), `actual` and `expected`, and pass them with `--words`. When everything is done, close the work with `report <run> --final`; it names the sentences that are still missing. Not earlier: a map changed after that needs a new ok.
-9. **Show it.** Run `open <run>` once, now. See below.
+9. **Show it.** Run `open <run>` once, now. See below. Your last message to the user has one line about it: the address, and the `open` command that shows it again. If `open` says that no window is on the screen, say that too; never write that it was opened.
 
 When to open the page:
 

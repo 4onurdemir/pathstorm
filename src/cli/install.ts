@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { cacheRoot } from '../engine/cache.ts'
 import { kitRoot, lockFile } from '../engine/version.ts'
 import { startServer } from '../server/server.ts'
-import { expectWindow, rememberServer, runningServer } from '../server/running.ts'
-import { hasDisplay, openWindow } from '../server/window.ts'
+import { expectWindow, pageArrived, rememberServer, runningServer } from '../server/running.ts'
+import { hasDisplay, openWindow, type How } from '../server/window.ts'
 import { loadRun } from '../report/run.ts'
 import { isClosed } from './approval.ts'
 import { AGENTS, isPresent, type AgentId } from '../setup/agents.ts'
@@ -212,13 +212,21 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
   const early = runId ? await whyEarly(ctx, project, runId, lang) : null
   if (early) ctx.log(t.openEarly(early))
   const quiet = args['no-window'] || ctx.env.PATHSTORM_NO_WINDOW || !hasDisplay(ctx.env)
+  /** "Opened" is said only after the page itself has called: a browser can start and die at once. */
+  const show = async (url: string) => {
+    if (quiet) return 'none' as const
+    await expectWindow(url)
+    const how = await openWindow(url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env, arrived: () => pageArrived(url) })
+    if (how === 'none') await expectWindow(url, false)
+    return how
+  }
+  const said = (url: string, how: How) => [t.opened(url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.tellOpen(how !== 'none', runId), t.serverEnds].join('\n')
   const running = await runningServer(project.root, runId, language)
   // The live view turns into the report by itself; a second window would only be in the way.
   if (running && running.windows > 0) return { code: EXIT.ok, text: t.shownThere(running.url), data: { url: running.url, opened: 'already', early } }
   if (running) {
-    const how = quiet ? 'none' : await openWindow(running.url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
-    if (how !== 'none') await expectWindow(running.url)
-    return { code: EXIT.ok, text: [t.opened(running.url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url: running.url, opened: how, early } }
+    const how = await show(running.url)
+    return { code: EXIT.ok, text: said(running.url, how), data: { url: running.url, opened: how, early } }
   }
   const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', language], { cwd: project.root, env: ctx.env, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const url = await new Promise<string>((done, fail) => {
@@ -229,7 +237,6 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
     child.once('exit', () => fail(new Stop(errors.trim() || 'the local server did not start', EXIT.missing)))
   })
   child.removeAllListeners(); child.stdout.destroy(); child.stderr.destroy(); child.unref()
-  const how = quiet ? 'none' : await openWindow(url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
-  if (how !== 'none') await expectWindow(url)
-  return { code: EXIT.ok, text: [t.opened(url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url, opened: how, pid: child.pid, early } }
+  const how = await show(url)
+  return { code: EXIT.ok, text: said(url, how), data: { url, opened: how, pid: child.pid, early } }
 }

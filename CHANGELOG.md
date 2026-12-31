@@ -9,6 +9,11 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
+## 0.2.4
+
+- `open` says "opened" only after the page has really called. If the window dies at once it tries the normal browser, and if nothing appears it says so and gives the address.
+- The agent ends its last message with the address of the page and the command that shows it again.
+
 ## 0.2.3
 
 - Clearer examples in the guides.

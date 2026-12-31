@@ -57,6 +57,9 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     if (path === '/api/settings') return send(s, 200, { language })
     if (path === '/api/page') return page(q, s)
     if (path === '/api/expect') { expected = Date.now(); return send(s, 200, {}) }
+    // The window never called: nothing is on its way any more, and nothing waits for it.
+    if (path === '/api/expect/none') { expected = 0; waiting = null; return send(s, 200, {}) }
+    if (path === '/api/pages') return send(s, 200, { pages: pages.size })
     const show = /^\/api\/show\/([^/]*)$/.exec(path)
     if (show) {
       if (show[1] && !runsOf(o.project).includes(show[1])) return send(s, 404, { error: 'not found' })

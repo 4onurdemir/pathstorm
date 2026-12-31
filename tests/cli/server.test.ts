@@ -1,10 +1,11 @@
+import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { startServer, type LocalServer, type ServerOptions } from '../../src/server/server.ts'
-import { expectWindow, rememberServer, runningServer } from '../../src/server/running.ts'
-import { browsersOf, hasDisplay, openWindow } from '../../src/server/window.ts'
+import { expectWindow, pageArrived, rememberServer, runningServer } from '../../src/server/running.ts'
+import { browsersOf, hasDisplay, openWindow, type Launch } from '../../src/server/window.ts'
 import { Project } from '../../src/cli/project.ts'
 import { agreed, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
 
@@ -167,6 +168,22 @@ test('open has nothing to add once the work is closed', async (t) => {
   assert.equal((await b.cli('open', 'run-001', '--no-window', '--json')).json.early, 'not closed')
   assert.equal((await b.cli('report', 'run-001', '--final')).code, 0)
   assert.equal((await b.cli('open', 'run-001', '--no-window', '--json')).json.early, null)
+})
+
+test('a browser that starts and dies at once is not an open window', async (t) => {
+  const s = await serve(t, project()), url = s.url(), dir = tempDir(), dying = join(dir, 'chrome'), asked: string[] = []
+  writeFileSync(dying, '#!/bin/sh\nkill -9 $$\n'); chmodSync(dying, 0o755)
+  const page = (life: { open?: ReturnType<typeof request> }): Launch => async () => { life.open = request({ host: '127.0.0.1', port: s.port, path: '/api/page', headers: bearer(s) }, (r) => { r.on('error', () => {}); r.resume() }); life.open.on('error', () => {}); life.open.end(); return true }
+  // The first program really starts and really dies; what the system does with a tab is played.
+  const tryIt = (tab: Launch) => openWindow(url, { profileDir: join(dir, 'p'), browsers: [dying], platform: 'linux', arrived: () => pageArrived(url, 300),
+    launch: async (c, a) => { asked.push(c); return c === dying ? await new Promise<boolean>((done) => { const p = spawn(c, a, { stdio: 'ignore' }); p.once('error', () => done(false)); p.once('spawn', () => done(true)) }) : tab(c, a) } })
+  assert.equal(await tryIt(async () => true), 'none', 'both were started, no page ever called')
+  assert.deepEqual(asked, [dying, 'xdg-open'], 'the tab is the second try')
+  await expectWindow(url); await expectWindow(url, false)
+  assert.equal(JSON.parse((await ask(s, '/api/show/', bearer(s))).body).windows, 0, 'the next open must try again')
+  const life: { open?: ReturnType<typeof request> } = {}
+  assert.equal(await tryIt(page(life)), 'tab')
+  life.open!.destroy()
 })
 
 test('no window without a screen', () => {

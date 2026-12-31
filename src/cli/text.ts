@@ -108,6 +108,7 @@ const en = {
   openEarly: (why: string) => `For the agent: this run is not done (${why}). The page belongs at the end, after ${bin} report --final. Open it earlier only if the user asked to watch, or if the work ends here.`,
   stillOpen: (ids: string) => `not confirmed: ${ids}`, notClosed: 'not closed', stillRuns: 'still running',
   shownThere: (url: string) => `Shown in the window that is open already: ${url}`,
+  tellOpen: (open: boolean, run?: string) => `For the agent: ${open ? 'the page is open' : 'NO window is on the screen; do not say it was opened'}. In your last message, write one line for the user: the address above${open ? '' : ' and that it has to be opened by hand'}, and "${bin} open${run ? ` ${run}` : ''}" shows it again later.`,
   serverEnds: 'The local server ends by itself after 30 minutes without use.',
 
   // setup
@@ -225,6 +226,7 @@ const tr: Text = {
   openEarly: (why) => `Ajana not: bu deneme bitmedi (${why}). Sayfa en sonda, ${bin} report --final'dan sonra açılır. Daha önce yalnız kullanıcı izlemek istediyse ya da iş burada bitiyorsa aç.`,
   stillOpen: (ids) => `kanıtlanmadı: ${ids}`, notClosed: 'kapatılmadı', stillRuns: 'hâlâ sürüyor',
   shownThere: (url) => `Zaten açık olan pencerede gösteriliyor: ${url}`,
+  tellOpen: (open, run) => `Ajana not: ${open ? 'sayfa açık' : 'ekranda pencere YOK, açıldı deme'}. Son mesajına kullanıcı için tek satır yaz: yukarıdaki adres${open ? '' : ' (elle açılacak)'} ve sonra yeniden görmek için "${bin} open${run ? ` ${run}` : ''}".`,
   serverEnds: 'Yerel sunucu 30 dakika kullanılmazsa kendiliğinden kapanır.',
 
   engineToInstall: (v, dir) => `motor Blood ${v}, yaklaşık 140 MB, ${dir} içine`,

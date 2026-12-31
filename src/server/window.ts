@@ -31,21 +31,21 @@ export function hasDisplay(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = p
 
 const runnable = (path: string) => { try { accessSync(path, constants.X_OK); return true } catch { return false } }
 
-/** True when the program started; its output and life are its own. */
+/** True when the program started; its output and life are its own. Whether anything is on the screen, `arrived` tells. */
 const start: Launch = (command, args) => new Promise((done) => {
   const child = spawn(command, args, { detached: true, stdio: 'ignore' })
   child.once('error', () => done(false))
   child.once('spawn', () => { child.unref(); done(true) })
 })
 
-export async function openWindow(url: string, o: { profileDir: string; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; browsers?: string[]; launch?: Launch }): Promise<How> {
-  const platform = o.platform ?? process.platform, env = o.env ?? process.env, launch = o.launch ?? start
+export async function openWindow(url: string, o: { profileDir: string; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; browsers?: string[]; launch?: Launch; /** Waits for the page itself to call. */ arrived?: () => Promise<boolean> }): Promise<How> {
+  const platform = o.platform ?? process.platform, env = o.env ?? process.env, launch = o.launch ?? start, arrived = o.arrived ?? (async () => true)
   const browser = (o.browsers ?? browsersOf(platform, env)).find(runnable)
   if (browser) {
     // A profile of our own: a separate program instance, no sign-ins, nothing of the user's is opened or closed.
     mkdirSync(o.profileDir, { recursive: true, mode: 0o700 })
-    if (await launch(browser, [`--app=${url}`, `--user-data-dir=${o.profileDir}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-features=Translate', '--window-size=1320,860'])) return 'window'
+    if (await launch(browser, [`--app=${url}`, `--user-data-dir=${o.profileDir}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-features=Translate', '--window-size=1320,860']) && await arrived()) return 'window'
   }
   const [command, args] = platform === 'darwin' ? ['open', [url]] : platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
-  return await launch(command as string, args as string[]) ? 'tab' : 'none'
+  return await launch(command as string, args as string[]) && await arrived() ? 'tab' : 'none'
 }

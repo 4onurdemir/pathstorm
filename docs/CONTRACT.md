@@ -121,6 +121,7 @@ type Result = {
 `GET /api/settings` -> `{language}`: the chosen language, also one the tool has no sentences in.
 `GET /api/page`: `text/event-stream` that every open page holds from its start to its end. `event: show`, `data: {runId: string|null, language}` asks the page to go to that run (null: the list). Without this line `open` cannot know that a window is there and opens another.
 `GET /api/show/<runId>` is for the `open` command: sends that event and answers `{windows}`.
+`GET /api/pages` -> `{pages}`: how many pages have really called. `open` says "opened" only after this is above 0; a browser that starts and dies never calls. `GET /api/expect` and `/api/expect/none`: a window is on its way, or is not any more.
 
 ## CLI
 `setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.

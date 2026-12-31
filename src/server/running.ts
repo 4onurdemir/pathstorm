@@ -21,10 +21,21 @@ function read(root: string): Note | null {
   try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Note : null } catch { return null }
 }
 
-/** Tells the server that a window was just started, so that a second `open` right after it does not start another one. */
-export async function expectWindow(url: string): Promise<void> {
+const ask = (url: string, path: string) => {
   const at = new URL(url)
-  await fetch(`${at.origin}/api/expect`, { headers: { authorization: `Bearer ${at.searchParams.get('token')}` }, signal: AbortSignal.timeout(2000) }).catch(() => {})
+  return fetch(`${at.origin}${path}`, { headers: { authorization: `Bearer ${at.searchParams.get('token')}` }, signal: AbortSignal.timeout(2000) })
+}
+/** Tells the server that a window is being started, so that a second `open` right after it does not start another one. False takes it back. */
+export async function expectWindow(url: string, coming = true): Promise<void> {
+  await ask(url, coming ? '/api/expect' : '/api/expect/none').catch(() => {})
+}
+/** True as soon as a page has called the server. A browser that starts and dies never calls, and looks the same from outside. */
+export async function pageArrived(url: string, waitMs = 10_000): Promise<boolean> {
+  for (const end = Date.now() + waitMs; ; await new Promise((done) => setTimeout(done, 100))) {
+    const pages = await ask(url, '/api/pages').then(async (r) => r.ok ? (await r.json() as { pages: number }).pages : 0).catch(() => 0)
+    if (pages > 0) return true
+    if (Date.now() >= end) return false
+  }
 }
 
 /** The server that answers for this project, with the number of pages that are open. Open pages are led to the run. */
