@@ -185,9 +185,9 @@ priv fn World.try_wrong_case(mut w: World, n: Numbers, p: Product, wrong: Wrong,
 // ---------- What people hear
 
 /// The shortest way on which the right and the wrong product give different answers, if there is one.
-priv enum Hearing { Way(Vec<Act>), Nobody, Stopped }
+pub enum Hearing { Way(Vec<Act>), Nobody, Stopped }
 /// Both products make the same moves, side by side, and only their facts count. If a step can't happen in the wrong one, that one is silent, and its facts stay.
-priv fn World.way_to_hear(mut w: World, n: Numbers, right: Product, wrong: Product, limit: u64) -> Hearing {
+pub fn World.way_to_hear(mut w: World, n: Numbers, right: Product, wrong: Product, limit: u64) -> Hearing {
     let first = w.facts_of[w.start]
     let seen: Map<(u64, u64), (u64, Act)> = Map.new()
     seen.insert((first, first), (0, .Dies))

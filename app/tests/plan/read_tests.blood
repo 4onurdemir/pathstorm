@@ -1,0 +1,123 @@
+/// Reading a plan file: every mistake comes at once, with its place.
+namespace pathstorm.plan
+
+/// A small plan that is right: somebody rings, and the light shows it once.
+priv const RIGHT: str = """
+{
+ 'name': 'bell', 'doc': 'bell.md',
+ 'types': {'facts': {'rung': {'values': [false, true], 'start': false}, 'shown': {'values': [false, true], 'start': false}, 'times': {'values': ['Never', 'Once', 'Often'], 'start': 'Never'}},
+  'notes': {'wrong': {'values': [false, true], 'start': false}}, 'answers': {'Nothing': {}, 'Shows': {'bright': [false, true]}}},
+ 'dies': {'cannot': 'a bell has no process'},
+ 'steps': [{'name': 'SomebodyRings', 'by': 'Others', 'source': {'number': 'U1', 'line': 1}}, {'name': 'LightShows', 'by': 'Product', 'answers': ['Shows'], 'source': {'number': 'AC1', 'line': 2}}],
+ 'others': [{'step': 'SomebodyRings', 'next': {'rung': true}, 'source': {'number': 'U1', 'line': 1}}],
+ 'flows': [{'criterion': 'AC1', 'promises': ['P1'], 'entries': [
+  {'step': 'LightShows', 'status': {'rung': true, 'shown': false}, 'response': {'Shows': {'bright': true}}, 'next': {'shown': true}, 'source': {'number': 'AC1', 'line': 2}},
+  {'step': 'LightShows', 'status': {'rung': false}, 'source': {'number': 'AC1', 'line': 2}},
+  {'step': 'LightShows', 'status': {'shown': true}, 'source': {'number': 'AC1', 'line': 2}}]}],
+ 'notes': [{'steps': ['LightShows'], 'response': {'Shows': {'bright': false}}, 'next': {'wrong': true}, 'source': {'number': 'P1', 'line': 3}}],
+ 'promises': [{'promise': 'P1', 'when': 'Always', 'never': {'wrong': true}, 'source': {'number': 'P1', 'line': 3}}]
+}
+"""
+priv const BELL_WORDS: str = "- **U1** Somebody rings.\n- **AC1** The light shows it once,\n  brightly.\n- **P1** The light never shows it darkly."
+/// The right plan, and `new` stands in the place of `old`. The mistakes of it.
+priv fn mistakes(old: str, new: str) -> Vec<str> {
+    let text = RIGHT.replace(old, new).replace("'", "\"")
+    try { let _ = plan_from(text)?; [] } catch { BadPlan { mistakes } => mistakes }
+}
+priv fn bell_plan() -> PlanFile fails { BadPlan } { plan_from(RIGHT.replace("'", "\""))? }
+
+test "the right plan has no mistake, and it holds" {
+    let p = bell_plan()?
+    let t = Tried.of(p, 1000)
+    let r = t.judged([], "")
+    assert r.word == .Holds
+}
+test "each mistake is named with its place" {
+    let rows: Vec<(str, str, str)> = [
+        ("'shown': true}, 'source'", "'shown': 'x'}, 'source'", "flows[0].entries[0].next.shown: \"x\" is no value of shown"),
+        ("'status': {'rung': false}", "'status': {'rang': false}", "flows[0].entries[1].status.rang: there is no fact \"rang\""),
+        ("'status': {'rung': false}", "'status': {'wrong': false}", "flows[0].entries[1].status.wrong: \"wrong\" is a note, and only a line of the notes or of a promise looks at a note"),
+        ("'next': {'wrong': true}", "'next': {'shown': true}", "notes[0].next.shown: \"shown\" is a fact, and a line of the notes writes only notes"),
+        ("'next': {'shown': true}", "'next': {'shown': {'as': 'times'}}", "flows[0].entries[0].next.shown: shown and times don't have the same list of values"),
+        ("'next': {'shown': true}", "'next': {'shown': {'as': 'shown'}}", "flows[0].entries[0].next.shown: set to itself, and a fact that no entry changes stays anyway"),
+        ("'next': {'shown': true}", "'next': {'shown': {'said': 'bright'}}", "flows[0].entries[0].next.shown: only a line of the notes writes what was said"),
+        ("'next': {'shown': true}", "'next': {'shown': {'later': 1}}", "flows[0].entries[0].next.shown: {\"later\":1} is no value and no {\"as\": \"NAME\"} or {\"after\": \"NAME\"}"),
+        ("'status': {'rung': false}", "'status': {'rung': []}", "flows[0].entries[1].status.rung: an empty list, so nothing fits"),
+        ("'response': {'Shows': {'bright': true}}", "'response': {'Rings': {}}", "flows[0].entries[0].response: there is no answer \"Rings\""),
+        ("'response': {'Shows': {'bright': true}}", "'response': {'Shows': {'dark': true}}", "flows[0].entries[0].response.Shows.dark: the answer Shows has no such part"),
+        ("'by': 'Product', 'answers': ['Shows']", "'by': 'Product'", "flows[0].entries[0].response: the step LightShows doesn't name the answer \"Shows\""),
+        ("'by': 'Product'", "'by': 'product'", "steps[1].by: \"Product\" or \"Others\" is needed, not \"product\""),
+        ("'promises': ['P1']", "'promises': ['P2']", "flows[0].promises[0]: there is no promise \"P2\""),
+        ("'when': 'Always'", "'when': 'Sometimes'", "promises[0].when: \"Always\" or \"InTheEnd\" is needed, not \"Sometimes\""),
+        ("'never': {'wrong': true}", "'never': {}", "promises[0].never: it names nothing, so it could never break"),
+        ("'dies': {'cannot': 'a bell has no process'}", "'dies': true", "dies: {\"forgets\": [\"FACT\", ...]} or {\"cannot\": \"why the process never dies\"} is needed"),
+        ("'dies': {'cannot': 'a bell has no process'}", "'dies': {'cannot': ' '}", "dies.cannot: a text is needed, not \" \""),
+        ("'dies': {'cannot': 'a bell has no process'}", "'dies': {'forgets': ['wrong']}", "dies.forgets[0]: \"wrong\" is a note, and only a line of the notes or of a promise looks at a note"),
+        ("'step': 'SomebodyRings', 'next'", "'step': 'Nobody', 'next'", "others[0].step: there is no step \"Nobody\""),
+        ("'start': 'Never'", "'start': 'Sometimes'", "types.facts.times.start: \"Sometimes\" is no value of times"),
+        ("'Often'], 'start'", "'Once'], 'start'", "types.facts.times: \"Once\" stands there twice"),
+        ("'Nothing': {}", "'Nothing': {'at': [1]}", "types.answers.Nothing: the first answer means that nothing happens, so it has no parts"),
+        ("'notes': {'wrong'", "'notes': {'rung': {'values': [1.5], 'start': 1}, 'wrong'", "types.notes.rung.values: 1.5 is no text, no whole number, no true and no false"),
+        ("'name': 'bell'", "'name': 'bell', 'nmae': 1", "nmae: unknown field"),
+        ("'name': 'bell', ", "", "name: missing"),
+        ("'line': 3}}]\n}", "'line': 0}}]\n}", "promises[0].source.line: the number of a line is needed, not 0"),
+        ("'status': {'rung': true, 'shown': false}", "'status': {'rung': true, 'rung': false}", "flows[0].entries[0].status.rung: stands there twice"),
+        ("'name': 'SomebodyRings'", "'name': 'Dies'", "steps[0].name: \"Dies\" is the name of what the tool itself does; take another one"),
+    ]
+    for (old, new, expected) in rows { assert mistakes(old, new).contains(expected) }
+}
+test "\"together\" and \"first\" belong to an entry of a criterion, and only one of them" {
+    let entry = "{'step': 'LightShows', 'status': {'shown': true},"
+    assert mistakes(entry, "$entry 'first': 'later',") == ["flows[0].entries[2].first: \"answer\" or \"write\" is needed, not \"later\""]
+    assert mistakes(entry, "$entry 'first': 'write', 'together': 'one call',") == ["flows[0].entries[2].first: either \"together\" or \"first\", not both"]
+    assert mistakes(entry, "$entry 'together': '',") == ["flows[0].entries[2].together: a text is needed, not \"\""]
+    assert mistakes("{'step': 'SomebodyRings', 'next'", "{'step': 'SomebodyRings', 'together': 'x', 'next'") == ["others[0].together: unknown field"]
+}
+test "all mistakes come at once, in the order of the file as far as possible" {
+    let text = RIGHT.replace("'when': 'Always'", "'when': 1").replace("'shown': true}, 'source'", "'shown': 7}, 'source'").replace("'doc': 'bell.md',", "").replace("'", "\"")
+    let found = try { let _ = plan_from(text)?; [] } catch { BadPlan { mistakes } => mistakes }
+    // The step that shows, and the status that asks for it, both have the 7.
+    assert found.len() == 4
+}
+test "a text that is no JSON is refused with its line" {
+    let found = try { let _ = plan_from("{\n \"name\": \"x\",\n}")?; [] } catch { BadPlan { mistakes } => mistakes }
+    assert found == ["no JSON: line 3 needs a key in quotes, or no comma in front of the }"]
+    assert (try { let _ = plan_from("[]")?; [] } catch { BadPlan { mistakes } => mistakes })[0] == "the plan: an object is needed, not []"
+}
+test "a single case is a step of the product without an entry" {
+    let cases = "'cases': [{'criterion': 'AC2', 'step': 'LightShows', 'response': 'Shows', 'source': {'number': 'AC1', 'line': 2}}], 'promises': [{"
+    assert mistakes("'promises': [{", cases) == ["cases[0].step: LightShows also has an entry, and the step of a single case stands in no flow"]
+    assert mistakes("'promises': [{", cases.replace("LightShows", "SomebodyRings").replace("'Shows'", "'Nothing'")) == ["cases[0].step: others do SomebodyRings, and a single case is a step of the product"]
+}
+
+// ---------- The plan in words
+
+test "a source stands on its line, and a number is not a part of another one" {
+    let p = bell_plan()?
+    assert source_mistakes(p, BELL_WORDS.replace("\n  brightly", " brightly")).is_empty()
+    // Everything stands one line lower.
+    assert source_mistakes(p, "# Bell\n${BELL_WORDS.replace("\n  brightly", " brightly")}").len() == sources_in(p).len()
+    for (line, number, there) in [("- **AC1** x", "AC1", true), ("- **AC10** x", "AC1", false), ("- **AC1.2** x", "AC1", false), ("see AC1.", "AC1", true), ("XAC1", "AC1", false), ("AC10, AC1", "AC1", true), ("", "AC1", false)] { assert names_number(line, number) == there }
+}
+test "a numbered sentence that nothing comes from is found, in every usual way to write it" {
+    let p = bell_plan()?
+    let words = "$BELL_WORDS\n* **AC2** two\n**P2:** three\n| **AC3** | four |\n1. **AC4** five\n__P3__ six\nsee **AC5** seven\n**AC** eight\n**PDF1** nine\n```\n**AC6** ten\n```\n- [ ] **AC1** again\n### **AC7a** eleven"
+    assert [s.number.clone() for s in unplaced(p, words)] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
+}
+priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, words) }
+test "a sentence is quoted without its signs, and goes on in the lines below it" {
+    assert quote("- **AC1** The light shows it once,\n  brightly.\n- **P1** x") == "The light shows it once, brightly."
+    assert quote("**AC1:** One `thing` is **big**.") == "One thing is big."
+    assert quote("| **AC1** | In a table. |") == "In a table."
+    assert quote("1. **AC1** – In a list.\n2. x") == "In a list."
+    assert quote("Only words with AC1.\n\nx") == "Only words with AC1."
+    assert sentence_of(Source { number: "AC1", line: 9 }, "x") == ""
+}
+test "the stamp changes with the data and with the words, and not with the layout" {
+    let p = bell_plan()?
+    let again = plan_from(RIGHT.replace("'", "\"").replace("\n", " "))?
+    assert stamp_of(p, BELL_WORDS) == stamp_of(again, BELL_WORDS)
+    assert stamp_of(p, BELL_WORDS) != stamp_of(p, "$BELL_WORDS ")
+    again.promises[0].when = .InTheEnd
+    assert stamp_of(p, BELL_WORDS) != stamp_of(again, BELL_WORDS)
+}

@@ -1,0 +1,351 @@
+/// From the tests of darq-twin (MIT, Copyright (c) 2026 dark-builders; see NOTICE.md): the small islands that all of them share, and how a test writes a data file.
+namespace darq_twin
+
+// ---------- The kettle: a small twin that is right
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum Level { Empty, Half, Full }
+
+/// The start is an empty, cold kettle.
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct Kettle {
+    pub level: Level = .Empty,
+    pub hot: bool = false,
+    /// The level that the kettle showed last.
+    pub shown: Level = .Empty,
+}
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct KettleNotes { pub was_hot: bool = false }
+
+@derive(Copy, Eq, std.Variants, std.Json, std.JsonSchema)
+pub enum KettleStep { SomebodyFills, SomebodyPours, KettleHeats, KettleShows }
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum KettleSays { Nothing, Heats { level: Level = .Empty }, Shows { level: Level = .Empty, hot: bool = false } }
+
+/// 15 situations: every level, hot or cold, and every shown level, but never empty and hot. In 6 of them it is full, and nobody can fill it.
+priv fn kettle() -> Draft {
+    Draft {
+        name: "kettle"
+        steps: [
+            a_step("SomebodyFills", "Others", [], kettle_md("Use", 3)),
+            a_step("SomebodyPours", "Others", [], kettle_md("Use", 4)),
+            a_step("KettleHeats", "Product", ["Heats"], kettle_md("Use", 5)),
+            a_step("KettleShows", "Product", ["Shows"], kettle_md("Use", 6)),
+        ]
+        others: [
+            an_entry(1, "SomebodyFills", "'next': {'level': {'after': 'level'}}", kettle_md("Use", 3)),
+            an_entry(2, "SomebodyPours", "'next': {'level': 'Empty', 'hot': false}", kettle_md("Use", 4)),
+        ]
+        flows: [
+            DraftFlow { criterion: "AC1", entries: [
+                an_entry(1, "KettleHeats", "'status': {'level': {'not': 'Empty'}, 'hot': false}, 'response': {'Heats': {'level': {'as': 'level'}}}, 'next': {'hot': true}", kettle_md("AC1", 10)),
+                an_entry(2, "KettleHeats", "'status': {'hot': true}", kettle_md("AC1", 11)),
+            ] },
+            DraftFlow { criterion: "AC1", entries: [
+                an_entry(1, "KettleHeats", "'status': {'level': 'Empty'}", kettle_md("AC1", 12)),
+            ] },
+            DraftFlow { criterion: "AC2", entries: [
+                an_entry(1, "KettleShows", "'status': {'shown': {'not': {'as': 'level'}}}, 'response': {'Shows': {'level': {'as': 'level'}}}, 'next': {'shown': {'as': 'level'}}", kettle_md("AC2", 13)),
+                an_entry(2, "KettleShows", "'status': {'shown': {'as': 'level'}}", kettle_md("AC2", 14)),
+            ] },
+            DraftFlow { criterion: "AC3", entries: [
+                an_entry(1, "KettleShows", "'status': {'shown': {'not': {'as': 'level'}}, 'hot': true}, 'response': {'Shows': {'hot': true}}", kettle_md("AC3", 15)),
+            ] },
+        ]
+    }
+}
+/// Nobody says what heating does in a hot kettle. The nearest such place is behind "somebody fills, kettle heats".
+priv fn kettle_with_a_hole() -> Draft {
+    let d = kettle()
+    d.flows[0].entries = [d.flows[0].entries[0].clone()]
+    d
+}
+/// One more criterion for heating a half and cold kettle, with another response than AC1.
+priv fn half_heats_otherwise() -> DraftFlow { DraftFlow { criterion: "AC8", entries: [an_entry(1, "KettleHeats", "'status': {'level': 'Half', 'hot': false}, 'response': {'Heats': {'level': 'Empty'}}, 'next': {'hot': true}", kettle_md("AC8", 18))] } }
+priv fn the_hole() -> ToldHole { a_hole("KettleHeats", ["SomebodyFills", "KettleHeats"], 6) }
+
+// ---------- The lamp: a second small twin that is right, with types of its own
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum Color { White, Red }
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct Lamp {
+    /// The switch.
+    pub on: bool = false,
+    /// The light.
+    pub lit: bool = false,
+    pub color: Color = .White,
+}
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct LampNotes { pub was_lit: bool = false }
+
+@derive(Copy, Eq, std.Variants, std.Json, std.JsonSchema)
+pub enum LampStep { SomebodyPresses, SomebodyTurns, LampLights, LampGoesDark }
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum LampSays { Nothing, Lights { color: Color = .White }, Dark }
+
+/// 8 situations: the switch, the light and the color, in every combination. In 4 of them the color is red, and nobody can turn it further.
+priv fn lamp() -> Draft {
+    Draft {
+        name: "lamp"
+        steps: [
+            a_step("SomebodyPresses", "Others", [], lamp_md("Use", 3)),
+            a_step("SomebodyTurns", "Others", [], lamp_md("Use", 4)),
+            a_step("LampLights", "Product", ["Lights"], lamp_md("Use", 5)),
+            a_step("LampGoesDark", "Product", ["Dark"], lamp_md("Use", 6)),
+        ]
+        others: [
+            an_entry(1, "SomebodyPresses", "'status': {'on': false}, 'next': {'on': true}", lamp_md("Use", 3)),
+            an_entry(2, "SomebodyPresses", "'status': {'on': true}, 'next': {'on': false}", lamp_md("Use", 3)),
+            an_entry(3, "SomebodyTurns", "'next': {'color': {'after': 'color'}}", lamp_md("Use", 4)),
+        ]
+        flows: [
+            DraftFlow { criterion: "AC1", entries: [
+                an_entry(1, "LampLights", "'status': {'on': true, 'lit': false}, 'response': {'Lights': {'color': {'as': 'color'}}}, 'next': {'lit': true}", lamp_md("AC1", 10)),
+                an_entry(2, "LampLights", "'status': {'on': false}", lamp_md("AC1", 11)),
+                an_entry(3, "LampLights", "'status': {'lit': true}", lamp_md("AC1", 12)),
+            ] },
+            DraftFlow { criterion: "AC2", entries: [
+                an_entry(1, "LampGoesDark", "'status': {'on': false, 'lit': true}, 'response': 'Dark', 'next': {'lit': false}", lamp_md("AC2", 13)),
+                an_entry(2, "LampGoesDark", "'status': {'on': true}", lamp_md("AC2", 14)),
+                an_entry(3, "LampGoesDark", "'status': {'lit': false}", lamp_md("AC2", 15)),
+            ] },
+        ]
+    }
+}
+/// Two criteria name another color for a red lamp.
+priv fn lamp_that_disagrees() -> Draft {
+    let d = lamp()
+    d.flows.push(DraftFlow { criterion: "AC3", entries: [an_entry(1, "LampLights", "'status': {'on': true, 'lit': false, 'color': 'Red'}, 'response': {'Lights': {'color': 'White'}}", lamp_md("AC3", 16))] })
+    d
+}
+/// 2 situations, and nobody says what "lamp goes dark" does after somebody presses.
+priv fn lamp_with_a_hole() -> Draft {
+    let d = lamp()
+    d.others = [
+        an_entry(1, "SomebodyPresses", "'status': {'on': false}, 'next': {'on': true}", lamp_md("Use", 3)),
+        an_entry(2, "SomebodyPresses", "'status': {'on': true}, 'next': {'on': false}", lamp_md("Use", 3)),
+        an_entry(3, "SomebodyTurns", "", lamp_md("Use", 4)),
+    ]
+    d.flows = [DraftFlow { criterion: "AC1", entries: [
+        an_entry(1, "LampLights", "", lamp_md("AC1", 10)),
+        an_entry(2, "LampGoesDark", "'status': {'on': false}", lamp_md("AC1", 11)),
+    ] }]
+    d
+}
+
+// ---------- The kettle with notes, promises and single cases
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum Times { Never, Once, Often }
+/// Three notes for the kettle: a yes or no, a level and a count.
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct KettleLog { pub noted: bool = false, pub told: Level = .Empty, pub times: Times = .Never }
+/// The same notes, and no note starts with the first value of its type.
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct LateLog { pub noted: bool = true, pub told: Level = .Full, pub times: Times = .Once }
+
+/// The steps of the kettle, and two more that only have single cases.
+@derive(Copy, Eq, std.Variants, std.Json, std.JsonSchema)
+pub enum CasedStep { SomebodyFills, SomebodyPours, KettleHeats, KettleShows, KettleBeeps, KettleBlinks }
+
+/// The kettle with these lines of the notes and of the promises. Its types are `Logged`.
+priv fn kettle_with(notes: Vec<str>, promises: Vec<str>) -> Draft {
+    let d = kettle()
+    d.notes = notes.clone()
+    d.promises = promises.clone()
+    d
+}
+/// Without AC3, a hot kettle shows that it is cold. This line of the notes sees it, so a promise can forbid it.
+priv fn hot_shown_as_cold() -> str { a_note(["KettleShows"], "'status': {'hot': true}, 'response': {'Shows': {'hot': false}}", "{'noted': true}", 22) }
+/// The kettle where each criterion counts: P1 breaks without AC3. Its types are `Logged`, and it has the same 15 situations.
+priv fn kettle_that_counts() -> Draft { kettle_with([hot_shown_as_cold()], [never("P1", "{'noted': true}", 30)]) }
+/// The kettle with one of each new part, and two cases. Its types are `Cased`. It is right: 15 situations as before, and no promise breaks.
+priv fn kettle_with_cases() -> Draft {
+    let d = kettle_with([a_note(["KettleBeeps"], "'response': {'Shows': {'hot': true}}", "{'noted': true}", 20), hot_shown_as_cold()], [never("P1", "{'noted': true}", 30), in_the_end("P2", "{'noted': true, 'level': 'Full'}", 31)])
+    d.steps.push(a_step("KettleBeeps", "Product", ["Heats", "Shows"], kettle_md("Use", 7)))
+    d.steps.push(a_step("KettleBlinks", "Product", ["Heats", "Shows"], kettle_md("Use", 8)))
+    d.flows[2].promises = ["P1"]
+    d.cases = [a_case("KettleBeeps", "{'Shows': {'level': 'Half'}}", 40, ["P1"]), a_case("KettleBlinks", "{'Heats': {}}", 41)]
+    d
+}
+
+// ---------- The bell: a small island where everything that HOLDS needs is true. Each test changes one thing in it
+
+/// How bright the light is. Only some tests use it.
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum Glow { Bright, Dim, Off }
+/// The start: nobody rang, and the light shows no number.
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct Bell {
+    /// How often somebody rang. After "Often" nobody can ring any more, because the type ends there.
+    pub rung: Times = .Never,
+    /// The number that the light showed last.
+    pub shown: Times = .Never,
+    /// Only some tests use the next three.
+    pub tries: Times = .Never,
+    pub glow: Glow = .Bright,
+    pub power: bool = true,
+}
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct BellLog { pub wrong_number: bool = false, pub wrong_blink: bool = false, pub flashes: Times = .Never }
+@derive(Copy, Eq, std.Variants, std.Json, std.JsonSchema)
+pub enum BellStep { SomebodyRings, LightShows, LightBlinks }
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum BellSays { Nothing, Shows { count: Times = .Never, loud: bool = false, bright: bool = false }, Blinks { times: Times = .Never, loud: bool = false }, Rings }
+
+/// The light shows how often somebody rang. 6 situations: 0 rings, 1 ring with 0 or 1 shown, 2 rings with 0, 1 or 2 shown. In the 3 with 2 rings a type cuts the step of others.
+/// Every wrong answer breaks a promise. AC1 has a flow for P1 and one for P2, and AC9 is the single case.
+priv fn bell() -> Draft {
+    Draft {
+        name: "bell"
+        steps: [a_step("SomebodyRings", "Others", [], bell_md("Use", 3)), a_step("LightShows", "Product", ["Shows", "Rings"], bell_md("Use", 4)), a_step("LightBlinks", "Product", ["Blinks"], bell_md("Use", 5))]
+        others: [an_entry(1, "SomebodyRings", RINGS, bell_md("Use", 3))]
+        flows: [shows_for("AC1", ["P1"], [SHOWS, SHOWN], 10), shows_for("AC1", ["P2"], [REMEMBERS], 12)]
+        notes: [a_note(["LightShows"], "'response': {'Shows': {'count': {'not': {'as': 'rung'}}}}", "{'wrong_number': true}", 20), a_note(["LightBlinks"], "'response': {'Blinks': {'times': {'not': 'Once'}}}", "{'wrong_blink': true}", 21)]
+        promises: [never("P1", "{'wrong_number': true}", 30), in_the_end("P2", "{'shown': {'not': {'as': 'rung'}}}", 31), never("P3", "{'wrong_blink': true}", 32)]
+        cases: [a_case("LightBlinks", "{'Blinks': {'times': 'Once'}}", 40, ["P3"])]
+    }
+}
+priv const RINGS: str = "'next': {'rung': {'after': 'rung'}}"
+/// The light has a new number to show.
+priv const NEW: str = "'shown': {'not': {'as': 'rung'}}"
+priv const SHOWS: str = "'status': {'shown': {'not': {'as': 'rung'}}}, 'response': {'Shows': {'count': {'as': 'rung'}}}"
+priv const REMEMBERS: str = "'status': {'shown': {'not': {'as': 'rung'}}}, 'next': {'shown': {'as': 'rung'}}"
+/// It shows the number already, and nothing happens.
+priv const SHOWN: str = "'status': {'shown': {'as': 'rung'}}"
+priv fn bell_md(number: str, line: u64) -> str { a_source("bell.md", number, line) }
+/// A flow with an entry for "light shows" from each of these, and their sources from this line on.
+priv fn shows_for(criterion: str, promises: Vec<str>, entries: Vec<str>, line: u64) -> DraftFlow { DraftFlow { criterion: criterion.clone(), entries: [an_entry(i + 1, "LightShows", entries[i], bell_md(criterion, line + i)) for i in 0..entries.len()], promises: promises.clone() } }
+/// The bell, and AC3 says what the light does behind a number that it has shown. `entries`: each one is about such a place, with this condition and this answer.
+priv fn bell_then(entries: Vec<(str, str)>, promises: Vec<str> = []) -> Draft {
+    let d = bell()
+    d.flows = [shows_for("AC1", ["P1"], [SHOWS], 10), shows_for("AC1", ["P2"], [REMEMBERS], 12), shows_for("AC3", promises, ["'status': {'shown': {'as': 'rung'}, ${e.0}}${if e.1 == "" { "" } else { ", ${e.1}" }}" for e in entries], 14)]
+    d
+}
+/// The light gets dim, and then it goes off. With one wrong answer it gets bright again, and its work never ends.
+priv const FADES: Vec<(str, str)> = [("'glow': 'Bright'", "'next': {'glow': 'Dim'}"), ("'glow': 'Dim'", "'next': {'glow': 'Off'}"), ("'glow': 'Off'", "")]
+/// The light remembers its first try. No response shows that.
+priv const TRIES_ONCE: Vec<(str, str)> = [("'tries': 'Never'", "'next': {'tries': 'Once'}"), ("'tries': {'not': 'Never'}", "")]
+/// The bell, and people hear three wrong answers that no promise forbids: the number isn't loud, or it isn't bright, or the blink isn't loud.
+/// With "the same as power" these parts have the right value again, so such a wrong answer changes nothing. A fourth one never ends, and nobody hears it.
+priv fn bell_with_gaps() -> Draft {
+    let d = bell_then(FADES)
+    d.flows[0] = shows_for("AC1", ["P1"], [SHOWS.replace("{'count': {'as': 'rung'}}", "{'count': {'as': 'rung'}, 'loud': true, 'bright': true}")], 10)
+    d.cases = [a_case("LightBlinks", "{'Blinks': {'times': 'Once', 'loud': true}}", 40, ["P3"])]
+    d
+}
+/// This line of a promise can't break: nothing counts the tries here.
+priv const CANT_BREAK: str = "{'tries': 'Often'}"
+/// This line of the notes fits nowhere, for the same reason.
+priv fn fits_nowhere() -> str { a_note(["LightShows"], "'status': {'tries': 'Often'}", "{'flashes': 'Once'}", 29) }
+/// Only the ring of others has a sound here, and AC3 says so. No entry gives a part or a next status, so there is no wrong answer. P1 breaks without AC3.
+priv fn bell_with_a_sound() -> Draft {
+    let d = bell()
+    d.steps[0] = a_step("SomebodyRings", "Others", ["Rings"], bell_md("Use", 3))
+    let blinks = an_entry(2, "LightBlinks", "", bell_md("AC1", 11))
+    d.flows = [DraftFlow { criterion: "AC1", entries: [an_entry(1, "LightShows", "", bell_md("AC1", 10)), blinks] }, DraftFlow { criterion: "AC3", promises: ["P1"], entries: [an_entry(1, "SomebodyRings", "'response': 'Rings'", bell_md("AC3", 14))] }]
+    d.notes = [a_note(["SomebodyRings"], "'response': 'Nothing'", "{'wrong_number': true}", 20)]
+    d.promises = [never("P1", "{'wrong_number': true}", 30)]
+    d.cases = []
+    d
+}
+
+// ---------- The smallest island: two facts with the same three values, and one that is true or false
+
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+@std.Json(deny_unknown_fields)
+pub struct Small { pub a: Times = .Never, pub b: Times = .Never, pub done: bool = false }
+@derive(Copy, Eq, std.Variants, std.Json, std.JsonSchema)
+pub enum SmallStep { Works, Moves, Shows, SomebodyAsks }
+@derive(Copy, Eq, Hash, std.Json, std.JsonSchema)
+pub enum SmallSays { Nothing, Says { shown: Times = .Never }, Beeps }
+
+/// Each of these is an entry of AC1: its step, and what stands in it. A step without one does nothing.
+priv fn small(entries: Vec<(str, str)>) -> Draft {
+    let all = entries.clone()
+    for step in ["Works", "Moves", "Shows"] { if !entries.any({ e => e.0 == step }) { all.push((step.clone(), "")) } }
+    let d = Draft {
+        name: "small"
+        steps: [a_step(step, "Product", ["Says", "Beeps"], small_md("Use", 3)) for step in ["Works", "Moves", "Shows"]]
+        others: []
+        flows: [DraftFlow { criterion: "AC1", entries: [an_entry(i + 1, all[i].0, all[i].1, small_md("AC1", 10 + i)) for i in 0..all.len()] }]
+    }
+    d.steps.push(a_step("SomebodyAsks", "Others", ["Beeps"], small_md("Use", 4)))
+    when_asked(d, "")
+}
+/// The same island, and this is what happens when somebody asks.
+priv fn when_asked(d: Draft, what: str) -> Draft {
+    let more = d.clone()
+    more.others = [an_entry(1, "SomebodyAsks", what, small_md("Use", 4))]
+    more
+}
+priv fn small_md(number: str, line: u64) -> str { a_source("small.md", number, line) }
+
+// ---------- A data file in parts, so that a test can change one thing
+
+priv struct DraftFlow { priv criterion: str, priv entries: Vec<str>, priv more: str = "", priv promises: Vec<str> = [] }
+/// `more` in both: more keys, as they stand in the file.
+priv struct Draft { priv name: str, priv steps: Vec<str>, priv others: Vec<str>, priv flows: Vec<DraftFlow>, priv more: str = "", priv notes: Vec<str> = [], priv promises: Vec<str> = [], priv cases: Vec<str> = [] }
+
+/// The tests write JSON with ' and not with ".
+priv fn json(text: str) -> str { text.replace("'", "\"") }
+priv fn kettle_md(number: str, line: u64) -> str { a_source("kettle.md", number, line) }
+priv fn lamp_md(number: str, line: u64) -> str { a_source("lamp.md", number, line) }
+
+// The keys of the format stand in the functions up to `file_of`, and in the few texts of the tests: `n`, `step`, `status`,
+// `response`, `next`, `as`, `not`, `after`, `said`, and the wrong keys.
+priv fn a_source(doc: str, number: str, line: u64) -> str { json("{'doc':'$doc','number':'$number','line':$line}") }
+/// Who does a step, and the forms that it can answer with.
+priv fn a_step(step: str, by: str, forms: Vec<str>, source: str) -> str {
+    let names: Vec<str> = ["'$f'" for f in forms]
+    json("{'name':'$step','by':'$by','answers':[${std.text.join(names, ",")}],'source':$source}")
+}
+/// `what`: its status, its response and its next status, as they stand in the file.
+priv fn an_entry(n: u64, step: str, what: str, source: str) -> str {
+    json("{'n':$n,'step':'$step',${if what == "" { "" } else { "$what," }}'source':$source}")
+}
+/// A line of the notes. `steps`: what it watches, and empty for every step. `fits`: its status and its response, as they stand in the file. `next`: the notes that it writes.
+priv fn a_note(steps: Vec<str>, fits: str, next: str, line: u64) -> str {
+    json("{${if steps.is_empty() { "" } else { "'steps':${names(steps)}," }}${if fits == "" { "" } else { "$fits," }}'next':$next,'source':${kettle_md("Notes", line)}}")
+}
+/// A line of a promise that says "always", and one that says "in the end". `what`: what the facts and the notes are never like.
+priv fn never(promise: str, what: str, line: u64) -> str { json("{'promise':'$promise','when':'Always','never':$what,'source':${kettle_md(promise, line)}}") }
+priv fn in_the_end(promise: str, what: str, line: u64) -> str { never(promise, what, line).replace("\"Always\"", "\"InTheEnd\"") }
+/// A single case, and the promises that it names.
+priv fn a_case(step: str, response: str, line: u64, promises: Vec<str> = []) -> str {
+    json("{'criterion':'AC9',${promises_text(promises)}'step':'$step','response':$response,'source':${kettle_md("AC9", line)}}")
+}
+priv fn promises_text(promises: Vec<str>) -> str { if promises.is_empty() { "" } else { json("'promises':${names(promises)},") } }
+priv fn names(all: Vec<str>) -> str { "[${std.text.join(["\"$x\"" for x in all], ",")}]" }
+priv fn flow_text(f: DraftFlow) -> str { json("{'criterion':'${f.criterion}',${promises_text(f.promises)}${f.more}'entries':[${std.text.join(f.entries, ",\n")}]}") }
+/// The data file.
+priv fn file_of(d: Draft) -> str {
+    let flows: Vec<str> = [flow_text(f) for f in d.flows]
+    // Without a line, the key of a new list isn't in the file.
+    let new = ""
+    let lists: Vec<(str, Vec<str>)> = [("notes", d.notes.clone()), ("promises", d.promises.clone()), ("cases", d.cases.clone())]
+    for (key, lines) in lists { if !lines.is_empty() { new.push(",\n'$key':[${std.text.join(lines, ",\n")}]") } }
+    json("{'island':'${d.name}',${d.more}'steps':[${std.text.join(d.steps, ",\n")}],\n'others':[${std.text.join(d.others, ",\n")}],\n'flows':[${std.text.join(flows, ",\n")}]$new}\n")
+}
+
+// The names of the new parts, in a result and in a refusal. `line` 0: the part has no source.
+priv fn note_at(place: u64, line: u64) -> str { "notes, line $place${from(line)}" }
+priv fn promise_at(promise: str, place: u64, line: u64) -> str { "promises, line $place, $promise${from(line)}" }
+/// The same for a promise that breaks and has only this line in the data: the text doesn't need its place there.
+priv fn broken_at(promise: str, line: u64) -> str { "$promise${from(line)}" }
+priv fn case_at(place: u64, line: u64) -> str { "cases, line $place${from(line)}" }
+priv fn from(line: u64) -> str { if line == 0 { "" } else { " (kettle.md:$line)" } }

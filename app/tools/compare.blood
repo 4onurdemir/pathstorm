@@ -20,7 +20,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         pathstorm.plan.BadPlan { mistakes } => { std.sys.Stdio.eprintln(std.text.join(mistakes, "\n")); 2 },
     }
 }
-priv fn compared(program: str, folder: str, mutants: bool, from: u64, to: u64) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, pathstorm.plan.BadPlan } {
+priv fn compared(program: str, folder: str, mutants: bool, from: u64, to: u64) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, pathstorm.plan.BadPlan } {
     let twins: Vec<pathstorm.plan.PlanFile> = []
     if mutants { for f in std.sys.Fs.list("tests/plan/twins")? { if f.name.ends_with(".json") && f.name != "expected.json" { twins.push(pathstorm.plan.read_plan("tests/plan/twins/${f.name}")?) } } }
     let words: Vec<Count> = []

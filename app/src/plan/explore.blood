@@ -88,7 +88,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, limit: u64
     all
 }
 /// Everything that disagrees about this move here: entries, lines of the notes, or single cases.
-priv fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashAt) -> Vec<Clash> {
+pub fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashAt) -> Vec<Clash> {
     if c.case is .Some(case) {
         let all: Vec<Clash> = if w.reply_of(n, p, case) is .Some(reply) { w.note_clashes(n, id, p.cases[case].step, reply) } else { [] }
         for k in case + 1..p.cases.len() { if w.cases_differ(n, p, case, k) { all.push(Clash { one: case, other: k, about: .Response }) } }
