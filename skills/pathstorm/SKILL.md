@@ -31,6 +31,8 @@ It is not enough when something outside the database takes part (payment, mail, 
 
 ## 3. The order that broke it
 
+`pathstorm holds --init <php|typescript|python>` writes a test and settings that run as they are, on a small example. Run it once, then change the places marked CHANGE. For another language use the closest one as a pattern.
+
 Write one test program in the project's own language that plays an order by its id. It has to call the **real code**, on a throwaway database and folder, with stand-ins only for outside services. [orders.md](orders.md) shows how to stop a request at a point, kill it for real, and write the evidence. Read it before you write the test.
 
 `pathstorm holds --help` prints a complete settings file and all lines of evidence. Put the settings beside the test, for example `tests/holds/<name>.json`:
@@ -42,6 +44,8 @@ Write one test program in the project's own language that plays an order by its 
 ```sh
 pathstorm holds tests/holds/pay.json --only two-clicks
 ```
+
+A run that cannot count is not repeated, so `--only` answers quickly while you work on the test. Slow tests: `"parallel": 2` plays neighbours side by side, but only with `sharesNothing`, the reason why two runs cannot meet (own database, own folder, no common port or queue). In doubt leave it out.
 
 If the old code does not turn red, stop and find out why: the test misses the moment, or the cause is another one. A fix for a bug nobody has shown proves nothing.
 
@@ -90,6 +94,8 @@ In this order, short:
 3. The neighbouring orders that were tried, one line each, by what the user would see.
 4. **What was not tried**, and what you ruled out and why. Never leave this out, also when all is green.
 5. If it did not hold: the shortest order as numbered steps, and what you did about it.
+
+The last line of `holds` names a command, `pathstorm open <run>`. Run it once, at the end, and give the user the address. The page is filled by the tool; write nothing for it.
 
 Leave the test in the project. If the user only asked for a review, change no code: hand over the verdict, the order and the test.
 

@@ -2,6 +2,18 @@
 
 Back to the [README](../README.md).
 
+## Did the fix hold?
+
+`pathstorm holds <settings.json>` needs no map. Your agent writes one test that can play an order of events by its name, and a settings file that names the old and the new code, every place that writes the data, and the orders. The tool runs the test, three times for each order:
+
+1. The reported order on the old code. It must break, and the same work without the disturbance must be fine.
+2. The same order on the new code. It must hold.
+3. The neighbouring orders on the new code. If one breaks, it is played on the old code as well, to tell whether the fix brought it.
+
+While it runs, the test writes one line for each event, in the order in which things happen. From these lines the tool reads whether the disturbance really took place. A run in which nobody died, or in which the two requests never met, counts as not tried. All rules: [orders.md](../skills/pathstorm/orders.md).
+
+The rest of this page is about maps, the second use.
+
 ## The idea
 
 Take two requests that each do three things: read, decide, write. They can mix in 20 different orders. Add a retry, a crash and a background job, and nobody can list the orders by hand.

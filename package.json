@@ -1,7 +1,7 @@
 {
   "name": "pathstorm",
-  "version": "0.3.1",
-  "description": "Makes coding agents use model checking correctly: the agent writes a small map of the code, the tool explores every order of steps and judges.",
+  "version": "0.4.0",
+  "description": "Checks whether a fix really held: runs your test on the old and the new code, first the order of events that broke it, then the orders beside it, and lists what was not tried.",
   "type": "module",
   "bin": {
     "pathstorm": "dist/cli/main.js"

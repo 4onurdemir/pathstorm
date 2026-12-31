@@ -276,3 +276,17 @@ test('a decision: one row, one file, only with the token, from this page and abo
   assert.equal((await post(s, path, say('S1', 'plan'))).status, 409)
   assert.deepEqual((await shown()).decisions, {})
 })
+
+test('results of "holds" are in the list, need the token, and are found by name only', async (t) => {
+  const b = project(), s = await serve(t, b), id = 'held-20261231-120000-ab12'
+  const side = { kind: 'holds', runs: 3, brokenSeen: false, lines: [], output: '' }, order = { id: 'o', kind: 'twice', steps: ['x'] }
+  mkdirSync(join(b.dir, '.pathstorm/holds'), { recursive: true })
+  const record = { schema: 1, runId: id, startedAt: '2026-12-31T12:00:00.000Z', finishedAt: '2026-12-31T12:01:00.000Z', again: 'x', settings: { mustNotHappen: 'charged twice' }, result: { verdict: 'unknown', breaking: { order, old: side, new: side }, neighbours: [], reasons: [], gaps: [], maybeWriters: [], doubts: {} } }
+  writeFileSync(join(b.dir, `.pathstorm/holds/${id}.json`), JSON.stringify(record)); writeFileSync(join(b.dir, '.pathstorm/holds/held-20261231-120001-ab12.json'), '{"schema":1')
+  assert.equal((await ask(s, `/api/runs/${id}`)).status, 401)
+  const { runs } = JSON.parse((await ask(s, '/api/runs', bearer(s))).body) as { runs: { runId: string; held?: string; title: string }[] }
+  assert.deepEqual(runs.map((r) => [r.runId, r.held, r.title]), [[id, 'unknown', 'charged twice']], 'a damaged result hides no other')
+  assert.equal(JSON.parse((await ask(s, `/api/runs/${id}`, bearer(s))).body).held.runId, id)
+  assert.equal((await ask(s, '/api/runs/held-20261231-120001-ab12', bearer(s))).status, 404)
+  assert.equal((await ask(s, `/api/show/${id}`, bearer(s))).status, 200); assert.equal((await ask(s, '/api/show/held-20261231-120009-ab12', bearer(s))).status, 404)
+})

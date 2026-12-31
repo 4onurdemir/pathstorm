@@ -1,6 +1,6 @@
 {
   "name": "pathstorm",
-  "description": "Helps coding agents use model checking correctly: the agent draws a small map of the code, the tool tries every order of steps and judges. Needs the pathstorm command (see docs/install.md).",
+  "description": "Checks whether a fix really held: runs your test on the old and the new code, first the order of events that broke it, then the orders beside it, and lists what was not tried. Needs the pathstorm command (see docs/install.md).",
   "license": "SEE LICENSE IN LICENSE",
   "keywords": ["model-checking", "concurrency", "race-conditions", "testing", "mcp"],
   "mcpServers": { "pathstorm": { "command": "pathstorm", "args": ["mcp"] } }

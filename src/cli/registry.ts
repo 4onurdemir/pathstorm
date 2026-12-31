@@ -154,9 +154,12 @@ const EXITS: Record<Lang, string> = {
   en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial, undecided, or a draft that found nothing, 5 broken map, 6 something is missing here.',
   tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım, kararsız ya da bir şey bulmayan taslak, 5 harita bozuk, 6 burada bir şey eksik.',
 }
+const FIRST = ['holds', 'open', 'setup', 'language', 'doctor', 'update']
+const MAPS: Record<Lang, string> = { en: 'For maps, mostly of a design without code:', tr: 'Haritalar için, çoğunlukla kodu olmayan bir tasarımda:' }
 export function overview(lang: Lang): string {
   const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length)) + 2
-  return [`${product.bin} <command> [--json] [--lang en|tr] [--help]`, '', ...Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(width)}${v[lang]}`), '', EXITS[lang]].join('\n')
+  const row = (k: string) => `  ${k.padEnd(width)}${COMMANDS[k]![lang]}`
+  return [`${product.bin} <command> [--json] [--lang en|tr] [--help]`, '', ...FIRST.map(row), '', MAPS[lang], ...Object.keys(COMMANDS).filter((k) => !FIRST.includes(k)).map(row), '', EXITS[lang]].join('\n')
 }
 export function helpFor(name: string, lang: Lang): string {
   const k = COMMANDS[name]!, flags = Object.entries(k.flags)

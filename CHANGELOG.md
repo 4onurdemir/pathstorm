@@ -4,7 +4,15 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+## 0.4.0
+
+A trial version with a new main job: checking whether a fix held.
+
 - New: `pathstorm holds <settings.json>` answers "did the fix hold?" without a map and without an approval. It runs the project's own test, in any language and with any database, on the old and the new code: the order that broke it, then the neighbouring orders on the new code (dies behind each write, same job twice, another writer, lock runs out, tries used up, late answer, record of the old version). The answer is HELD (in the orders that were tried), DID NOT HOLD (shortest order and command) or UNKNOWN. Runs in which the disturbance did not happen, unstable runs, hanging runs and tests that are red for another reason never count, and what was not tried is always listed. With MySQL the tool can hold a request at a statement and sees by itself that the other one waits.
+- `pathstorm open <run>` shows the result of `holds` on the local page: the verdict, the old and the new code side by side, step by step, and a door for every order that was tried, not tried or said to be impossible. The page is filled from the runs; the agent writes nothing for it. In English and Turkish, light and dark. Pages of maps look as before.
+- `pathstorm holds --init php|typescript|python` writes a test and a settings file that run at once on a small example. While the example is in place the answer is never HELD.
+- `holds` does not repeat a run that cannot count, for example one that hangs. Orders run side by side only with `parallel` and a written reason why they share nothing; whatever does not go well there is played again alone.
+- The page no longer shows another run than its address names when the address changes while it is opening.
 - The skill is about that question now. The former way over maps is in `maps.md`, for designs without code. No command was removed.
 - `explore --pick` tries a small throwaway map of any stakes without the user's ok, only to pick orders for `holds`.
 

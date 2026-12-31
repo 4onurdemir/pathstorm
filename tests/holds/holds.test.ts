@@ -1,5 +1,6 @@
 /** Every way a claim "the fix holds" can be wrong gets its own small project, and the right verdict. */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,8 @@ import { after, test } from 'node:test'
 import { run } from '../../src/cli/main.ts'
 import { realTools } from '../../src/cli/tools.ts'
 import { judge } from '../../src/holds/evidence.ts'
+import { doorsOf, pairUp } from '../../src/holds/doors.ts'
+import { loadHolds } from '../../src/holds/store.ts'
 import { HOLDS_HELP, KINDS, type Order } from '../../src/holds/settings.ts'
 
 const shop = join(import.meta.dirname, 'shop'), made: string[] = []
@@ -134,4 +137,53 @@ test('the example of the help is a valid settings file', async () => {
   const r = await holds({ ...HOLDS_HELP }); assert.equal(r.code, 2)
   assert.doesNotMatch(r.json.error, /unknown|is needed/)
   assert.ok(existsSync(join(import.meta.dirname, '../../skills/pathstorm/orders.md'))); assert.ok(readFileSync(join(import.meta.dirname, '../../skills/pathstorm/SKILL.md'), 'utf8').split('\n').length <= 160)
+})
+
+test('a run that cannot count is not repeated, an answer is', async () => {
+  const r = await holds({ repeats: 3, breaking: { ...overlap, id: 'crashes' } })
+  assert.equal(r.json.breaking.old.runs, 1); assert.equal(r.json.neighbours[0].new.runs, 3)
+})
+
+test('side by side only with a reason, and with the same answers', async () => {
+  const no = await holds({ parallel: 3 }); assert.equal(no.code, 2); assert.match(no.json.error, /sharesNothing/)
+  const sharesNothing = 'every run keeps all its data in memory'
+  assert.match((await holds({ parallel: 2, sharesNothing, mysql: {} })).json.error, /not with "mysql"/)
+  const good = await holds({ parallel: 3, sharesNothing }); assert.equal(good.json.verdict, 'held')
+  assert.match(await good.text('en'), /Up to 3 orders ran side by side.*in memory/)
+  const bad = await holds({ parallel: 3, sharesNothing, new: 'takeover' }); assert.equal(bad.json.verdict, 'not-held'); assert.equal(bad.json.shortest.order.id, 'dies-charged')
+  assert.equal(bad.json.neighbours.find((n: { order: Order }) => n.order.id === 'dies-charged').new.calm.kind, 'holds')
+})
+
+test('the result is kept, and the page gets it as doors: nothing that was left out is missing', async () => {
+  const r = await holds({ new: 'takeover', notPossible: { exhausted: 'nothing counts the tries' }, notTried: { late: 'no way to hold the answer yet' }, neighbours: [...Object.values(neighbours), order('empty', { ...neighbours.job })].map((o, i) => (i === 4 ? { ...o, id: 'empty' } : o)) })
+  const record = loadHolds(join(r.dir, '.pathstorm'), r.json.runId)!
+  assert.equal(record.result.verdict, 'not-held'); assert.equal(readFileSync(join(r.dir, '.pathstorm/holds/.gitignore'), 'utf8'), '*\n')
+  const doors = doorsOf(record), of = (id: string) => doors.find((d) => d.id === id)
+  assert.equal(doors[0]!.reported, true); assert.equal(of('overlap')!.state, 'held')
+  assert.deepEqual([of('dies-charged')!.state, of('dies-charged')!.since], ['broken', 'before']); assert.equal(of('empty')!.state, 'not-counted')
+  assert.equal(of('out-exhausted')!.reason, 'nothing counts the tries'); assert.equal(of('gap-late')!.reason, 'no way to hold the answer yet'); assert.equal(of('gap-leftover')!.reason, undefined)
+  assert.equal(new Set(doors.map((d) => d.id)).size, doors.length)
+  const since = await holds({ new: 'stuck' }), got = doorsOf(loadHolds(join(since.dir, '.pathstorm'), since.json.runId)!).find((d) => d.id === 'dies-charged')!
+  assert.equal(got.state, 'stuck')
+  assert.equal(loadHolds(join(r.dir, '.pathstorm'), '../../x'), null)
+})
+
+test('two courses of events stand side by side, and what only one did stands alone', () => {
+  assert.deepEqual(pairUp(['begin a x', 'end b ok', 'end a ok', 'rule broken n=2'], ['begin a x', 'waited b', 'end a ok', 'end b busy', 'rule holds n=1']), [
+    ['begin a x', 'begin a x'], ['end b ok', null], [null, 'waited b'], ['end a ok', 'end a ok'], [null, 'end b busy'], ['rule broken n=2', 'rule holds n=1']])
+})
+
+const has = (program: string, ...args: string[]) => { try { execFileSync(program, args, { stdio: 'pipe' }); return true } catch { return false } }
+const runs: Record<string, string | false> = {
+  typescript: false, python: process.platform !== 'win32' && has('python3', '-c', 'import sqlite3') ? false : 'no python3',
+  php: process.platform !== 'win32' && has('php', '-r', 'exit(extension_loaded("pdo_sqlite") ? 0 : 1);') ? false : 'no php with pdo_sqlite',
+}
+for (const [language, skip] of Object.entries(runs)) test(`--init ${language}: the skeleton runs as it is, with real deaths, and is never called held`, { skip: process.platform === 'win32' ? 'signals differ on Windows' : skip }, async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'init-'))); made.push(dir)
+  const cli = async (...argv: string[]) => { const out: string[] = []; const code = await run(['holds', ...argv, '--json'], { cwd: dir, env: process.env, home: dir, tools: realTools, log: () => {}, announce: () => {}, stdin: async () => '' }, (l) => out.push(l), () => {}); return { code, json: JSON.parse(out.join('\n')) } }
+  const wrote = await cli('--init', language); assert.equal(wrote.code, 0); assert.equal((await cli('--init', language)).code, 2, 'writes over nothing')
+  const file = join(dir, 'tests/holds/holds.json'), settings = JSON.parse(readFileSync(file, 'utf8')); settings.repeats = 2; writeFileSync(file, JSON.stringify(settings))
+  const r = await cli('tests/holds/holds.json')
+  assert.equal(r.json.verdict, 'unknown'); assert.deepEqual(r.json.reasons.map((x: { key: string }) => x.key), ['sample'], JSON.stringify(r.json.reasons)); assert.equal(r.json.breaking.old.kind, 'broken')
+  for (const n of r.json.neighbours) { assert.equal(n.new.kind, 'holds', n.order.id); if (n.order.kind === 'dies') assert.ok(n.new.lines.includes('killed a SIGKILL')) }
 })

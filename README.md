@@ -5,55 +5,35 @@
 
 # Pathstorm
 
-**Finds bugs that appear only when things happen in an unlucky order, before your users do.**
+**Checks whether a fix really held, before anyone says "fixed".**
 
-*Working name, early version. [Türkçe](docs/README_TR.md)*
+*Trial version. [Türkçe](docs/README_TR.md)*
 
-Pathstorm is a tool for people who write software with a coding agent such as Claude Code, Codex, Cursor, Gemini CLI or Qwen Code. The agent draws a small map of how your code behaves. Pathstorm walks through every order in which the steps on that map can happen and reports the ones that break a rule. Then the agent checks each problem in your real code and fixes it.
+Pathstorm is for people who write software with a coding agent such as Claude Code, Codex, Cursor, Gemini CLI or Qwen Code. It is about bugs that happen only sometimes: something was charged twice, a record got lost, a job got stuck.
 
-This method is called model checking. It has been around for decades, but writing the map by hand takes time and practice. Here your agent writes it, and a program that contains no AI does the judging.
+After a fix for such a bug, the agent runs `pathstorm holds`. The tool plays the order of events that caused the bug on your old code, where it must break, and on your new code, where it must not. Then it plays the orders beside it. You see what was tried, and what was not.
 
-![Every order of events spreads out like a storm on a weather radar; the ones that break a rule are pink](docs/assets/storm.jpg)
+![The page of a fix that did not hold: the verdict, the old and the new code side by side, and a door for every order](docs/assets/held.jpg)
 
-![One bug, step by step: who did what, and where the rule breaks](docs/assets/bug.jpg)
+## The locksmith and the guard
 
-## Did the fix hold?
+Think of a building with 140 doors. Your agent is a skilled locksmith: show it a door and it locks it. When it says "done", it has looked at the doors that seemed important. Pathstorm is the guard who walks along and tries the handles. The guard is not clever and cannot fit a lock. But he does not say "that one is surely locked", and he writes down which doors he did not try.
 
-After a fix for a bug of this kind the agent runs `pathstorm holds`. It plays the order that caused the bug on the old code, where it must fail, and on the new code, where it must not. Then it plays the orders beside it: the program dies one line later, another job writes the same record, the lock runs out, the answer comes late. You read one of three answers: **held** in the orders that were tried, **did not hold** with the shortest order that breaks it, or **unknown**. What was not tried is always listed. This works with the project's own test command, in any language, and needs no map.
+**The agent makes the list of doors.** A door that is not on the list, the guard does not see either.
 
-## What goes wrong in ordinary code
+## What you do
 
-A test usually runs steps in one order: upload, then finish. Real life mixes them. A user presses Cancel while the upload is ending. A payment answer gets lost and the request is sent again. The server restarts between two writes. A nightly job deletes something a slow request is still using.
+You ask as before: "Fix the double charge, and show me that the fix holds." The agent writes the fix and one test. The tool runs the test and gives one of three answers:
 
-Each part can be fine alone and pass its tests. The bug lives in the order, and there are too many orders to write a test for each. These are the bugs people describe as "it happens sometimes".
+| You read | It means |
+|---|---|
+| **Held**, in the orders that were tried | The old code broke in the reported order, the new code did not, and the important neighbouring orders were tried and held |
+| **Did not hold** | An order still breaks the new code. You see it step by step, and whether the old code was like that too or the fix brought it |
+| **Unknown** | The old code could not be shown to break, the code could not be run, or too much was left untried |
 
-## A short example
+The neighbouring orders are always the same seven questions: does it die halfway and start again, does the same work come twice, does another path write in between, does the lock run out, are the tries used up, does the answer come late, is there a record the old version left behind?
 
-This is the cleanup job from [examples/file-upload](examples/file-upload). It removes uploads that were abandoned for more than an hour:
-
-```ts
-const old = await db.all("SELECT id, user FROM uploads WHERE status = 'uploading' AND started < now() - ?", OLD)
-for (const { id, user } of old) {
-  // ...
-  await t.run("UPDATE uploads SET status = 'expired' WHERE id = ?", id)
-  // ... and the file is deleted
-}
-```
-
-It looks right. The agent wrote a map of the upload, the cancel button and this job, with the rule "if an upload the user saw as finished disappears, that is a bug". Pathstorm found this path:
-
-| | Who | What happens |
-|---|---|---|
-| 1 | Upload | starts |
-| 2 | Upload | the file arrives on the disk |
-| 3 | Upload | is slow, and by now older than an hour |
-| 4 | Cleanup job | reads the list of abandoned uploads; this one is on it |
-| 5 | Upload | is marked ready, and the user sees "finished" |
-| 6 | Cleanup job | removes the upload it read in step 4. **The finished file is gone** |
-
-The job decides in step 4 and acts in step 6 without looking again. The fix is to add `AND status = 'uploading'` to the `UPDATE`, and to go on only if a row was changed. With that change on the map, no path breaks this rule any more.
-
-Up to here it is a *possible* bug: it exists on the map. It becomes a *confirmed* bug only when the real code does the same. [examples/file-upload/story](examples/file-upload/story) does that with a small program and a real MySQL database, then applies the fix and tries again. The example was written for this repository; it does not come from a customer.
+`pathstorm open <run>` shows the result on a local page. Nothing leaves your computer.
 
 ## Install
 
@@ -61,53 +41,28 @@ Tell your coding agent:
 
 > Install https://github.com/4onurdemir/pathstorm and set it up for me. Read docs/for-agents.md first.
 
-It asks in which language you want the maps and reports, checks your system, shows you what will be added to your agent's settings, installs the tool and runs a self-test. If a program is missing, it asks first. Start a new session afterwards.
+It asks in which language you want the results, checks your system, shows you what will be added to your agent's settings, installs the tool and runs a self-test. If a program is missing, it asks first. Start a new session afterwards.
 
 By hand, or if something does not work: [docs/install.md](docs/install.md)
 
-## What using it looks like
-
-You ask for things as before: "let users cancel an export". You do not need to know when model checking helps. For each task the agent decides whether it is worth it, and for most small tasks the answer is no.
-
-If it is, you get one short message:
-
-```
-I have drawn the map, so you know.
-Actors: User, Export worker, Job that deletes old files
-Rules:
-- If a cancelled export still shows up as ready, that is a bug.
-- If an export stays "in progress" forever, that is a bug.
-What I will try:
-- cancelling at every moment
-- a worker that dies
-- two workers taking the same export
-If you want to change anything, write it. If not, say "ok" and I will start.
-```
-
-Nothing is explored until you answer. After your "ok" the agent does the rest: it tries every order, compares the map with your code, confirms the bugs, fixes them, and tells you what it did and what it did not check. It does not commit, push, or touch live systems or real payments unless you say so.
-
-## What a result means
-
-| You read | It means |
-|---|---|
-| **Possible bug** | A path on the map breaks a rule. It may turn out that the map or the rule was wrong |
-| **Confirmed bug** | Shown in your real code: it fails when the requests overlap and works when they come one at a time. After the fix, the same overlap has to pass |
-| **No bug path** | Every path on this map was tried, with these sizes and assumptions, and none breaks these rules |
-| **Partial** or **undecided** | The run did not finish, or something was not really tested. It is never shown as clean |
-
-Each result also says whether the map was compared with your real code. There is no single green tick.
-
 ## What it does not promise
 
-- It does not show that your code is correct. It speaks about the map, the rules and the sizes that were tried.
-- It cannot see behavior that is missing from the map, or notice every rule nobody wrote down.
-- It is not made for speed, load, looks, price calculations or parsing.
-- Your agent can still misread your code. The tool catches some of those mistakes, not all.
+- It never says that your code is correct. It speaks about the orders that were tried.
+- It does not claim to find more bugs than a good agent that is asked the right question. It makes sure the question is asked, runs the answer on the real old and new code, and shows what was left out.
+- The test reports by itself what happened during a run. A careless test can mislead the tool, so the test belongs to what you review.
+- What the agent calls impossible is shown as that. The tool does not check it.
+- It is not made for bugs that happen every time, speed, looks or price calculations.
 
-The full list: [What it cannot catch](docs/what-it-cannot-catch.md)
+More: [What it cannot catch](docs/what-it-cannot-catch.md)
 
-<!-- RESULTS: measured results go here once the test series has been run. Until then, make no claims about how many bugs it finds. -->
-We have not published measurements yet. When we do, they will include the bugs it missed and its false alarms.
+<!-- RESULTS: measured results go here once they are published. Until then, make no claims about how many bugs it finds. -->
+We have not published measurements yet.
+
+## Second use: a design without code
+
+If a design would be expensive to undo, the agent can draw a small map of it, and the tool tries every order of steps on that map. This is called model checking. You see the map in one short message first, and nothing starts before your "ok". [How it works](docs/how-it-works.md)
+
+![Every order of events spreads out like a storm on a weather radar; the ones that break a rule are pink](docs/assets/storm.jpg)
 
 ## Supported systems
 
@@ -119,7 +74,7 @@ We have not published measurements yet. When we do, they will include the bugs i
 | Windows, x64 | Experimental. Maps are tested automatically on Windows Server 2025. Comparing with running code is not tested there, and the engine's makers call their Windows version experimental |
 | Mac with an Intel processor, Alpine Linux | Not supported |
 
-You need Node.js 22.18 or newer and clang. The map can describe code in any language. Comparing it with running code is ready for PHP, Python and TypeScript, and overlapping requests are tested with MySQL 8.4 only. PostgreSQL is not supported yet. [Details](skills/pathstorm/docs/binding.md)
+You need Node.js 22.18 or newer. `holds` runs the project's own test command, so it works with any language and database; `pathstorm holds --init` writes a test to start from for PHP, TypeScript and Python. It has been run on macOS and not yet on Windows. clang and the engine are needed only for maps. Holding a request at a database statement by itself works with MySQL 8.4 only.
 
 ## Privacy
 

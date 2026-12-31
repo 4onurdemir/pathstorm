@@ -42,7 +42,7 @@ Never use `npm install -g git+https://...` instead. Stop at the first command th
 
 Then go **back to the user's project folder** and:
 
-0. Ask the user one question, and wait for the answer: **"In which language should I write the maps and reports?"** Do not guess it from the chat or the system, also if it looks obvious. You need the code of the language, for example `en`, `tr` or `de`. Everything a person reads will be in it; `pathstorm language <code>` changes it later. If the user named the language when asking for the installation, that is the answer.
+0. Ask the user one question, and wait for the answer: **"In which language should I write the results?"** Do not guess it from the chat or the system, also if it looks obvious. You need the code of the language, for example `en`, `tr` or `de`. Everything a person reads will be in it; `pathstorm language <code>` changes it later. If the user named the language when asking for the installation, that is the answer.
 1. Run `pathstorm setup --language <code> --dry-run`. It only shows what it would change in the settings of the agents it finds. Tell the user in one or two lines.
 2. Run `pathstorm setup --language <code> --yes`. The engine is a download of about 140 MB. The user can take the changes back with `pathstorm setup --undo`.
 3. `setup` also shows a short reminder text for the project's agent instruction file. Show it to the user and ask. Only after a yes, run `pathstorm setup --write-reminder --yes` in the project folder. Without an answer, leave it out and finish the rest.
@@ -58,7 +58,7 @@ pathstorm selftest
 
 Both must end with exit code 0. The self-test can take a minute. Lines marked "optional" in `doctor` are not errors. If `doctor` prints a repair, apply it under the rules at the top of this page and run it again. If `selftest` fails, stop and tell the user that the results cannot be trusted. Do not call the tool installed.
 
-MySQL is optional. Without it, maps work, but overlapping requests cannot be played against real code. Mention it only if the user's project uses MySQL.
+MySQL is optional. `pathstorm holds` runs the project's own test command and works without it; with it the tool can hold requests at a statement by itself. Mention it only if the user's project uses MySQL.
 
 ## 4. Restart the session
 
@@ -69,8 +69,8 @@ New skills and tools are usually read when a session starts. Do not try to use t
 Keep it short, and say only what you saw:
 
 > It is installed, and its self-test passed. I connected it to <agents>. The source is in <folder>.
-> Please start a new session. You do not have to do anything special after that: work as usual. If a task needs it, I will draw a map, show it to you in one short message and wait for your "ok".
-> Not available here: <only what is missing, for example comparing overlapping requests, because MySQL is not installed>.
+> Please start a new session. You do not have to do anything special after that: work as usual. After a fix for something that happens only sometimes, I will play it on the old and the new code and tell you whether it held, and what was not tried. This is a trial version.
+> Not available here: <only what is missing, for example holding requests at a MySQL statement, because MySQL is not installed>.
 
 If something did not work, say that first, with the exact error and the next step.
 

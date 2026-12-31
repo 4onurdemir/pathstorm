@@ -11,7 +11,9 @@ Back to the [README](../README.md). The easiest way is to ask your coding agent;
 | clang | On a Mac: `xcode-select --install` |
 | Disk and network | The engine is downloaded once, about 140 MB |
 
-To play overlapping requests against real code you also need MySQL 8.4 on your computer (the `mysqld` program). The tool starts its own temporary server and does not use your existing databases.
+`pathstorm holds` itself needs only Node.js and whatever your project's tests need. clang and the engine are for maps.
+
+If the tool shall hold requests at a MySQL statement by itself, it also needs MySQL 8.4 on your computer (the `mysqld` program). It starts its own temporary server and does not use your existing databases.
 
 **Linux** x64 (glibc 2.27 or newer, clang 16 or newer) is tested automatically on Ubuntu 24.04. For arm64 an engine exists, but we have not tested it. **Windows** x64 is experimental: maps are tested automatically on Windows Server 2025, comparing with running code is not, and the makers of the engine call its Windows package experimental. It needs clang 16 or newer with the Visual Studio Build Tools (C++ workload and Windows SDK). Linux inside WSL2 may work; nobody has tried that. **Intel Macs and Alpine Linux** are not supported.
 
@@ -36,7 +38,16 @@ Then `setup` does two things:
 
 `doctor` looks for missing parts and prints the command that repairs them. `selftest` runs maps with known answers. If it fails, do not trust any result.
 
-To see the tool at work without an own project: make an empty folder and run `pathstorm example` in it. It puts an example there, code included, and explores it. (In a folder with files of your own, `pathstorm example` only lists the examples; give a name to put one there.) `pathstorm example --proof` also shows its bugs in the real code; that needs MySQL and downloads the package `mysql2` into a temporary folder, after asking you.
+To see the tool at work without an own project: make an empty folder and run
+
+```sh
+pathstorm holds --init python        # or typescript, php
+pathstorm holds tests/holds/holds.json
+```
+
+It writes a small example with a test and plays it: the old code breaks, the new code stands. The answer is UNKNOWN, because it is the example and not your code. The last line names the command that shows the result on a page.
+
+For a map: make an empty folder and run `pathstorm example` in it. It puts an example there, code included, and explores it. (In a folder with files of your own, `pathstorm example` only lists the examples; give a name to put one there.) `pathstorm example --proof` also shows its bugs in the real code; that needs MySQL and downloads the package `mysql2` into a temporary folder, after asking you.
 
 Then **start a new session** in your coding agent. A running session usually does not see new tools.
 
@@ -64,7 +75,7 @@ If one constraint or a few ordinary tests settle it, use those.
 
 ## In your projects
 
-The tool writes to one folder, `.pathstorm/`. The rules and maps in it are worth keeping with your code. The `runs/` folder inside can be deleted at any time; you lose the old reports.
+The tool writes to one folder, `.pathstorm/`. The rules and maps in it are worth keeping with your code. The folders `holds/` and `runs/` inside can be deleted at any time; you lose the old results. The test and settings of `holds` lie where your agent put them, usually in `tests/holds/`, and belong to your project.
 
 ## Update
 
