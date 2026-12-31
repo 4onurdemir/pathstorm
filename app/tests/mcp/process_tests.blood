@@ -19,7 +19,7 @@ fn Talk.start(path: str, home: str, folder: str) -> Talk needs { std.sys.Process
     let cmd = std.sys.command(path)
     std.sys.arg(mut cmd, "mcp")
     std.sys.in_dir(mut cmd, folder)
-    cmd.env = .Some(["HOME=$home", "LANG=C", "PATHSTORM_NO_WINDOW=1", "PATHSTORM_WAIT_SECONDS=1", "TMPDIR=$home", "PATH=${std.sys.Env.var("PATH") ?? ""}"])
+    cmd.env = .Some(["HOME=$home", "LANG=C", "PATHSTORM_NO_WINDOW=1", "PATHSTORM_WAIT_MS=200", "TMPDIR=$home", "PATH=${std.sys.Env.var("PATH") ?? ""}"])
     let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
     Talk { child: std.sys.spawn_io(cmd, options)?, heard: std.bytes.Bytes.new() }
 }
@@ -121,7 +121,7 @@ fn converse(mut t: Talk, dir: str) needs { std.sys.Fs, std.test.Asserts } fails 
     let id = slow.split("id \"")[1].split("\"")[0]
     assert pathstorm.cli.text_in(t.ask("{\"id\":\"still-here\",\"method\":\"ping\"}")?, "id") == "still-here"
     let end = slow
-    for _ in 0..60 { if end.starts_with("STILL RUNNING") { end = t.call("more", "{\"id\":\"$id\"}")? } }
+    for _ in 0..300 { if end.starts_with("STILL RUNNING") { end = t.call("more", "{\"id\":\"$id\"}")? } }
     assert end.starts_with("[exit 4]")
     assert t.call("more", "{\"id\":$id,\"offset\":100000000}")?.starts_with("[exit") == false
 
@@ -130,6 +130,13 @@ fn converse(mut t: Talk, dir: str) needs { std.sys.Fs, std.test.Asserts } fails 
     t.send("{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":70}}")?
     let next = (std.num.parse_u64(id) ?? 0) + 1
     assert t.call("more", "{\"id\":\"$next\"}")?.contains("stopped before")
+}
+
+/// Is no command of this program left?
+fn nothing_runs(path: str) -> bool needs { std.sys.Process } {
+    let look = std.sys.command("pgrep")
+    for a in ["-f", "$path plan"] { std.sys.arg(mut look, a) }
+    try { std.sys.Process.run_status(look)?.stdout == "" } catch { std.sys.IoError { .. } => false }
 }
 
 test "a whole conversation with the real program" {
@@ -151,9 +158,16 @@ test "a whole conversation with the real program" {
         talked?
         asked?
         assert over.status == .Code { code: 0 } && over.stderr == ""
-        let left = std.sys.command("pgrep")
-        for a in ["-f", "$path plan"] { std.sys.arg(mut left, a) }
-        assert std.sys.Process.run_status(left)?.stdout == ""
+        assert nothing_runs(path)
+
+        // Told to end from outside, it takes its command along as well.
+        let u = Talk.start(path, home, work)?
+        let began = u.call("plan", "{\"plan\":\"plan.json\",\"long\":true,\"project\":\"$dir/big\"}") ?? ""
+        let there = !nothing_runs(path)
+        let told = try std.sys.Process.kill(u.child.pid().to_u64(), 15)
+        let last = std.sys.IoChild.wait(move u.child)?
+        assert began.starts_with("STILL RUNNING") && there && told.is_ok() && last == .Code { code: 0 }
+        assert nothing_runs(path)
         for e in std.sys.Fs.list(home)? { assert !e.name.starts_with("pathstorm-") }
     }? }
 }

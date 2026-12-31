@@ -101,7 +101,7 @@ pub fn Jobs.stop(mut j: Jobs, wanted: u64) needs { std.sys.Process } {
     for r in move before {
         let Running { id, child } = move r
         if id != wanted { std.Vec.push_linear(mut j.running, Running { id, child: move child }); continue }
-        std.sys.IoChild.abort(move child)
+        end(move child)
         for x in mut j.all { if x.id == id { x.done = true; x.code = pathstorm.cli.UNSURE.to_u64(); x.text = "stopped before it had a result" } }
     }
 }
@@ -111,6 +111,16 @@ pub fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
     let Jobs { running, .. } = move j
     for r in move running {
         let Running { child, .. } = move r
-        std.sys.IoChild.abort(move child)
+        end(move child)
     }
+}
+
+/// How long a command may tidy up: `follow` and `holds` have programs of the project running.
+const TIDY_UP: u64 = 1500000000
+
+/// Asks first, as Ctrl+C would, and then ends it with everything in its group.
+fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
+    let asked = try std.sys.Process.kill(child.pid().to_u64(), std.sys.Signal.Int.number())
+    if asked.is_ok() { let _ = child.wait_within(TIDY_UP) ?? .None }
+    std.sys.IoChild.abort(move child)
 }

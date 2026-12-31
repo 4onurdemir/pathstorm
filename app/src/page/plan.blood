@@ -39,8 +39,8 @@ fn plan_sheet(shown: PlanShown, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     // A mistake that no promise forbids is a gap in the promises, so it stands with what was not settled.
     for u in r.unforbidden {
         let answer = u.answer.text(lang)
-        let source = source_shown(u.source, shown.sentences, lang)
-        sheet.untried.push(lang.say("No promise forbids this wrong answer: $answer ($source)", "Şu yanlış cevabı hiçbir söz yasaklamıyor: $answer ($source)"))
+        // The answer names its sentence itself.
+        sheet.untried.push(lang.say("No promise forbids this wrong answer: $answer", "Şu yanlış cevabı hiçbir söz yasaklamıyor: $answer"))
     }
     for d in r.doubts { sheet.untried.push(d.text(lang)) }
     sheet

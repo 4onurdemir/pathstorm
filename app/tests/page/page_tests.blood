@@ -118,14 +118,14 @@ test "every word of a result has its sentence, and each finding has its steps" {
         .NeverEnds { way: [], circle: [turn.clone(), turn.clone()] },
     ]
     for (word, shown) in [(pathstorm.plan.Word.Holds, "HOLDS"), (.Breaks, "BREAKS"), (.Hole, "HOLE"), (.Disagree, "DISAGREE"), (.NeverEnds, "NEVER ENDS"), (.Unsure, "UNSURE")] {
-        let result = pathstorm.plan.PlanResult { word, findings: findings.clone(), doubts: [pathstorm.plan.Sentence { en: "nobody tried it", tr: "kimse denemedi" }], assumed: [], situations: 5, unforbidden: [], stamp: "" }
+        let result = pathstorm.plan.PlanResult { word, findings: findings.clone(), doubts: [pathstorm.plan.Sentence { en: "nobody tried it", tr: "kimse denemedi" }], assumed: [], situations: 5, unforbidden: [pathstorm.plan.Unforbidden { answer: pathstorm.plan.Sentence { en: "AC1, \"Pay\": paid = false", tr: "" }, source: source.clone(), way: [] }], stamp: "" }
         let shown_plan = PlanShown { name: "p", sentences: said.clone(), result }
         // Through JSON and back, as `open` reads it.
         let again = std.json.decode<PlanShown>(std.json.encode(shown_plan))?
         let html = page(plan_sheet(again, "p", .En))
         assert in_order(html, [
             ">$shown<", "3 things were found", "Where the plan is silent", "missing in 3 situations", "Cancel", "No sentence says what happens now.", "At this moment: paid = false",
-            "Two sentences that do not fit together", "one says paid", "AC1: the first sentence", "AC9, line 12 of the plan", "What repeats for ever", "nobody tried it",
+            "Two sentences that do not fit together", "one says paid", "AC1: the first sentence", "AC9, line 12 of the plan", "What repeats for ever", "No promise forbids this wrong answer: AC1", "nobody tried it",
         ])
     }
 }
