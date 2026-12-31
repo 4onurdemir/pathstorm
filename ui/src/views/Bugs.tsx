@@ -30,7 +30,7 @@ export function Bugs({ r, id, at, telling, go, onStep }: { r: Result; id?: strin
   return <>
     {list.length > 1 && <nav class="bug-switch" aria-label={t.bug.list}>
       <p>{step(list[k - 1], t.bug.previousBug, <Left />)}<b>{t.bug.which(k + 1, list.length)}</b>{step(list[k + 1], t.bug.nextBug, <Right />)}</p>
-      <ol>{list.map((x) => <li key={x.id}><a href={go(`bugs/${x.id}`)} aria-current={x === f ? 'true' : undefined}><Mark kind={x.status} /><span>{x.harm}</span></a></li>)}</ol>
+      <ol>{list.map((x, i) => <li key={x.id}><a href={go(`bugs/${x.id}`)} aria-current={x === f ? 'true' : undefined}><Mark kind={x.status} /><span><b>{t.bug.name(i + 1)}</b>{x !== f && <> {x.harm}</>}</span></a></li>)}</ol>
     </nav>}
     <article key={f.id}>
       <h1>{wrong(f)}</h1>
@@ -78,7 +78,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
   const second = r.explorations.find((e) => e.variant === 'after'), held = second?.rules.find((x) => x.id === f.ruleId)?.outcome === 'held', planned = onlyPlanned(r)
   const title = after ? (planned ? t.bug.titlePlanned : t.bug.titleAfter) : t.bug.titleBug
   return <section class={`player${after ? ' is-after' : ''}`} aria-label={title}>
-    <header><h2>{title}</h2><p>{wrong(f)}</p></header>
+    <header><h2>{title}</h2><p>{t.bug.name(ordered(r).indexOf(f) + 1)}</p></header>
     {second && home.side === 'before' && <div class="switch" role="group" aria-label={t.bug.tellings}>
       <a href={href(`bugs/${f.id}`)} aria-current={!after ? 'true' : undefined}>{t.bug.viewBug}</a><a href={href(`bugs/${f.id}/${again?.path.length ?? 0}/after`)} aria-current={after ? 'true' : undefined}>{planned ? t.bug.viewPlanned : t.bug.viewAfter}</a>
     </div>}
@@ -104,7 +104,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
       <input type="range" min={0} max={n} value={at} aria-label={t.bug.scrub} aria-valuetext={cur ? `${t.bug.of(at, n)}: ${cur.label}` : t.bug.start} onInput={(e) => { setPlay(false); go(+e.currentTarget.value) }} />
       <span class="where">{at ? t.bug.of(at, n) : t.bug.start}</span>
     </div>
-    {at === n && !after && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {wrong(f)}</span></p>}
+    {at === n && !after && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {ruleText(r, f.ruleId)}</span></p>}
     {at === n && after && <p class="stops"><Mark kind="held" /><span><b>{again?.refused ? t.bug.stopsHere : t.bug.endsWell}</b> {held ? t.bug.heldEverywhere(t.n(second!.states)) : t.bug.notHeld}</span></p>}
     {cur && <div class="state" aria-live="polite">
       <table><caption>{t.bug.state}</caption><thead><tr><td /><th scope="col">{t.bug.was}</th><th scope="col">{t.bug.now}</th></tr></thead>

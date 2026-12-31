@@ -150,23 +150,28 @@ export function spot(l: Layout, i: number, peak: number, relief: number): [numbe
 }
 
 /** Points per step on the bug path. */
-export const SEG = 16
-/** One smooth line through the dots of a path (centripetal Catmull-Rom, which cannot loop or form a cusp). */
+export const SEG = 24
+/**
+ * One flowing line through the dots of a path; every dot stays exactly where it is.
+ * At each dot the line runs along the middle between the way in and the way out, seen as directions only. So even where
+ * the path turns back on itself, or a short step meets a long one, it swings round instead of making a corner.
+ */
 export function smoothLine(p: [number, number, number][]): Float32Array {
-  const out: number[] = [...(p[0] ?? [])]
-  for (let k = 0; k + 1 < p.length; k++) {
-    const b = p[k], c = p[k + 1]
-    const ends = (q: number[], r: number[]) => q.map((v, i) => 2 * v - r[i])
-    const a = p[k - 1] ?? ends(b, c), d = p[k + 2] ?? ends(c, b)
-    const gap = (q: number[], r: number[]) => Math.max(1e-4, Math.sqrt(Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2])))
-    const t0 = 0, t1 = t0 + gap(a, b), t2 = t1 + gap(b, c), t3 = t2 + gap(c, d)
+  const n = p.length, out: number[] = [...(p[0] ?? [])]
+  const len = p.slice(1).map((q, k) => Math.max(1e-4, Math.hypot(q[0] - p[k][0], q[1] - p[k][1], q[2] - p[k][2])))
+  const dir = len.map((l, k) => p[k].map((v, i) => (p[k + 1][i] - v) / l))
+  const unit = (v: number[]) => { const l = Math.hypot(...v); return l > 1e-3 ? v.map((x) => x / l) : null }
+  const mean = p.map((_, k) => (k === 0 || k === n - 1 ? null : unit(dir[k - 1].map((v, i) => v + dir[k][i])) ?? unit([-dir[k][1], dir[k][0], 0]) ?? [1, 0, 0]))
+  // The ends continue the bend of their neighbour.
+  const ends = (d: number[], m: number[] | null) => { if (!m) return d; const c = d[0] * m[0] + d[1] * m[1] + d[2] * m[2]; return unit(d.map((v, i) => 2 * c * v - m[i])) ?? d }
+  if (n > 1) { mean[0] = ends(dir[0], mean[1]); mean[n - 1] = ends(dir[n - 2], mean[n - 2]) }
+  for (let k = 0; k + 1 < n; k++) {
+    // A short step next to a long one gets a wider swing, or the turn would look like a corner from afar.
+    const pull = (other: number | undefined) => Math.min(2.4 * len[k], 1.15 * Math.sqrt(len[k] * Math.max(len[k], other ?? len[k])))
+    const a = p[k], b = p[k + 1], ma = mean[k]!, mb = mean[k + 1]!, pa = pull(len[k - 1]), pb = pull(len[k + 1])
     for (let s = 1; s <= SEG; s++) {
-      const t = t1 + ((t2 - t1) * s) / SEG
-      for (let i = 0; i < 3; i++) {
-        const m = (x: number, y: number, u: number, v: number) => (x * (v - t) + y * (t - u)) / (v - u)
-        const A1 = m(a[i], b[i], t0, t1), A2 = m(b[i], c[i], t1, t2), A3 = m(c[i], d[i], t2, t3)
-        out.push(m(m(A1, A2, t0, t2), m(A2, A3, t1, t3), t1, t2))
-      }
+      const t = s / SEG, t2 = t * t, t3 = t2 * t, h = [2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t, 3 * t2 - 2 * t3, t3 - t2]
+      for (let i = 0; i < 3; i++) out.push(s === SEG ? b[i] : h[0] * a[i] + h[1] * ma[i] * pa + h[2] * b[i] + h[3] * mb[i] * pb)
     }
   }
   return new Float32Array(out)
