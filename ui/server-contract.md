@@ -117,19 +117,14 @@ Replace `null` with the result as JSON, with every `<` written as `\u003c`. Use 
 - `finding.summary` is the sentence shown as title of a bug, in the player, beside the storm and in the opening. Without it the page uses `harm`.
 - `finding.actual` is shown as it is, unless `automatic` names it or it is a raw list like `A = Expired, file A = false`. Then the page says which values the last step changed, using `map.fields`.
 
-## Wanted: the same order after the fix
+## The same order after the fix
 
-The page has a second view of a bug: the same order of events on the fixed map, up to where it stops. The sample cannot answer this, because a step that is missing in a sample may still be possible. So the engine has to say it, as an optional field of a finding:
+The second view of a bug reads `finding.afterFix` (docs/CONTRACT.md). It shows the steps that are still possible, then:
+- `differs`: the step after which things stand differently, with the values without and with the fix, and `because`;
+- `refused`: the step that is not possible any more, with `instead`; with `replaced` it says that the order does not exist any more;
+- `breaks`: the fix only moved the bug. This is shown as a broken rule, never as a good end.
 
-```ts
-afterFix?: {
-  path: PathStep[]                                             // the steps of finding.path that are still possible, in order, with their new states
-  refused: { step: string; actor: string; label: string } | null   // the first step that is not possible any more; null when the whole order still runs
-  instead: { step: string; actor: string; label: string }[]    // what the same actor can do at that point; [] when nothing
-}
-```
-
-The states along `afterFix.path` should be part of `sample` of the `after` exploration, so that the path can be drawn. While the field is missing, the page says that the rule held in all situations of the fixed map, and that the step at which the order stops was not recorded.
+Without the field the page says that the rule held in all situations of the fixed map and that the replay was not recorded. The states along `afterFix.path` should be part of the `sample` of the `after` exploration, so that the path can be drawn.
 
 ## Development
 

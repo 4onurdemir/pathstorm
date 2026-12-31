@@ -75,6 +75,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
   const cur = at > 0 ? steps[at - 1] : null, prev = at > 1 ? steps[at - 2].state : start
   const keys = Object.keys(cur?.state ?? start ?? {}), hit = keys.filter((k) => cur?.changed.includes(k)), rest = keys.filter((k) => !cur?.changed.includes(k))
   const line = (k: string, on: boolean) => <tr key={k} class={on ? 'on' : ''}><th scope="row">{fieldLabel(r.map, k)}</th><td>{fieldValue(r.map, k, prev?.[k], t)}</td><td>{fieldValue(r.map, k, (cur?.state ?? start)?.[k], t)}</td></tr>
+  const apart = after ? again?.differs : undefined, moved = after && !!again?.breaks?.length
   const second = r.explorations.find((e) => e.variant === 'after'), held = second?.rules.find((x) => x.id === f.ruleId)?.outcome === 'held', planned = onlyPlanned(r)
   const title = after ? (planned ? t.bug.titlePlanned : t.bug.titleAfter) : t.bug.titleBug
   return <section class={`player${after ? ' is-after' : ''}`} aria-label={title}>
@@ -89,7 +90,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
         const k = i + 1
         return <li key={i} class={`${k === at ? 'now ' : ''}${k > at ? 'later ' : ''}${k === n && !after ? 'last' : ''}`} style={lane(s.actor)}>
           <button type="button" onClick={() => { setPlay(false); go(k) }} aria-current={k === at ? 'step' : undefined}>
-            <span class="num">{k}</span><span class="what"><span class="who">{actorLabel(r, s.actor)}</span>{s.label}</span>
+            <span class="num">{k}</span><span class="what"><span class="who">{actorLabel(r, s.actor)}</span>{s.label}{apart?.index === i && <small>{t.bug.differs}</small>}</span>
           </button>
         </li>
       })}
@@ -105,7 +106,13 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
       <span class="where">{at ? t.bug.of(at, n) : t.bug.start}</span>
     </div>
     {at === n && !after && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {ruleText(r, f.ruleId)}</span></p>}
-    {at === n && after && <p class="stops"><Mark kind="held" /><span><b>{again?.refused ? t.bug.stopsHere : t.bug.endsWell}</b> {held ? t.bug.heldEverywhere(t.n(second!.states)) : t.bug.notHeld}</span></p>}
+    {at === n && moved && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.moved}</b> {again!.breaks.map((id) => ruleText(r, id)).join(' ')}</span></p>}
+    {at === n && after && !moved && <p class="stops"><Mark kind="held" /><span><b>{again?.replaced ? t.bug.gone : again?.refused ? t.bug.stopsHere : t.bug.endsWell}</b> {held ? t.bug.heldEverywhere(t.n(second!.states)) : t.bug.notHeld}</span></p>}
+    {apart && at > apart.index && <div class="state differs">
+      <table><caption>{t.bug.differsAt(apart.index + 1)}</caption><thead><tr><td /><th scope="col">{t.bug.without}</th><th scope="col">{t.bug.withIt}</th></tr></thead>
+        <tbody>{apart.fields.map((k) => <tr class="on" key={k}><th scope="row">{fieldLabel(r.map, k)}</th><td>{fieldValue(r.map, k, split(f.path).steps[apart.index]?.state[k], t)}</td><td>{fieldValue(r.map, k, steps[apart.index]?.state[k], t)}</td></tr>)}</tbody></table>
+      {!!again?.because?.length && <p>{t.bug.because}: {again.because.join('; ')}</p>}
+    </div>}
     {cur && <div class="state" aria-live="polite">
       <table><caption>{t.bug.state}</caption><thead><tr><td /><th scope="col">{t.bug.was}</th><th scope="col">{t.bug.now}</th></tr></thead>
         <tbody>{hit.map((k) => line(k, true))}{!hit.length && <tr><td colSpan={3}>{t.bug.nothing}</td></tr>}{all && rest.map((k) => line(k, false))}</tbody></table>

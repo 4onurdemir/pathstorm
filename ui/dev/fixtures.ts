@@ -71,7 +71,7 @@ function build(runId: string, l: L, size: Size, kind: 'fixed' | 'possible' | 'un
   const afterFix = (k: number): Finding['afterFix'] => {
     if (!before?.routes[k]) return undefined
     const again = replay(fixed, before.routes[k])
-    return { path: path(k).slice(0, again.done.length), refused: again.refused && named(again.refused), instead: again.instead.map(named) }
+    return { path: path(k).slice(0, again.done.length), refused: again.refused && named(again.refused), instead: again.instead.map(named), breaks: [] }
   }
   const path = (k: number) => first.rules[k].path ?? []
   const fix = {

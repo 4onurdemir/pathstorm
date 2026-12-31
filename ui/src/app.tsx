@@ -117,7 +117,7 @@ function Report({ r, route }: { r: Result; route: Route }) {
   const told = finding ? (after ? finding.afterFix?.path ?? [] : finding.path) : [], len = split(told).steps.length
   const at = Math.min(route.at ?? len, len)
   const onStep = (n: number) => { if (finding) { history.replaceState(null, '', href(`bugs/${finding.id}/${n}${after ? '/after' : ''}`)); dispatchEvent(new HashChangeEvent('hashchange')) } }
-  const aim = useMemo<Aim>(() => finding && len ? { kind: 'path', ruleId: after ? undefined : finding.ruleId, path: told, at, side: after ? 'after' : home?.side, start: home?.start, goesWrong: !after, says: after ? t.bug.saysAfter : wrong(finding) || ruleText(r, finding.ruleId) }
+  const aim = useMemo<Aim>(() => finding && len ? { kind: 'path', ruleId: after ? undefined : finding.ruleId, path: told, at, side: after ? 'after' : home?.side, start: home?.start, goesWrong: !after || !!finding.afterFix?.breaks?.length, says: after ? (finding.afterFix?.breaks?.length ? ruleText(r, finding.afterFix.breaks[0]) : t.bug.saysAfter) : wrong(finding) || ruleText(r, finding.ruleId) }
     : view === 'rules' && arg ? { kind: 'rule', id: arg } : view === 'map' && arg ? { kind: 'step', id: arg } : { kind: 'all' }, [finding, at, view, arg, after, t])
 
   useEffect(() => { document.title = `${r.map.title}, ${product.name}` }, [r])
