@@ -1,31 +1,33 @@
-/** Takes the money for an order once, also if the request comes twice or the process dies halfway. */
-import { randomUUID } from 'node:crypto'
+/** Takes the money for an order once, although the request can come twice at the same time and the process can die at any moment. */
 import { DatabaseSync } from 'node:sqlite'
 
-export function openStore(file) {
+export function openShop(file, bank) {
   const db = new DatabaseSync(file)
-  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS payments (order_id TEXT PRIMARY KEY, amount INTEGER NOT NULL, bank_key TEXT NOT NULL, state TEXT NOT NULL)')
-  return db
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, amount INTEGER NOT NULL, paid INTEGER NOT NULL DEFAULT 0)')
+  // What this process is working on right now. A death empties it.
+  return { db, bank, working: new Set() }
 }
 
-/** A customer pays. The payment is written down, with its key for the bank, before the bank hears of it. */
-export async function pay(db, bank, orderId, amount) {
-  const added = db.prepare("INSERT INTO payments VALUES (?, ?, ?, 'open') ON CONFLICT DO NOTHING").run(orderId, amount, randomUUID())
-  if (added.changes === 0) return 'known'
-  await settle(db, bank, orderId)
-  return 'paid'
+/** The customer pays. `attempt`: 1, or 2 when the same request comes again. */
+export async function pay(shop, order, amount, attempt) {
+  // Saved before the bank hears of it, so that a worker can find it after a death.
+  shop.db.prepare('INSERT INTO orders (id, amount) VALUES (?, ?) ON CONFLICT DO NOTHING').run(order, amount)
+  await work(shop, order, attempt)
 }
 
-/** Runs when the program starts: a payment that is still open was cut off. */
-export async function finishOpen(db, bank) {
-  const open = db.prepare("SELECT order_id FROM payments WHERE state = 'open'").all()
-  for (const { order_id } of open) await settle(db, bank, order_id)
-  return open.length
+/** The worker looks from time to time for orders that are not paid and that nobody works on. It takes the place of the first attempt. */
+export async function resume(shop) {
+  const open = shop.db.prepare('SELECT id FROM orders WHERE paid = 0').all().filter(({ id }) => ![1, 2].some((n) => shop.working.has(`${id}/${n}`)))
+  await Promise.all(open.map(({ id }) => work(shop, id, 1)))
 }
 
-async function settle(db, bank, orderId) {
-  const { amount, bank_key } = db.prepare('SELECT amount, bank_key FROM payments WHERE order_id = ?').get(orderId)
-  // The bank takes the money for one key only once.
-  await bank.charge({ amount, key: bank_key })
-  db.prepare("UPDATE payments SET state = 'paid' WHERE order_id = ?").run(orderId)
+async function work(shop, order, attempt) {
+  const { amount, paid } = shop.db.prepare('SELECT amount, paid FROM orders WHERE id = ?').get(order), me = `${order}/${attempt}`
+  if (paid || shop.working.has(me)) return
+  shop.working.add(me)
+  try {
+    // The bank takes the money for one key only once, whoever asks and however often.
+    await shop.bank.charge({ key: order, amount })
+    shop.db.prepare('UPDATE orders SET paid = 1 WHERE id = ?').run(order)
+  } finally { shop.working.delete(me) }
 }

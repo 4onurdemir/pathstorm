@@ -1,11 +1,10 @@
 namespace pathstorm.follow
 
-@derive(Copy, Eq)
-pub enum Lang { En, Tr }
-pub fn pick(lang: Lang, en: str, tr: str) -> str { match lang { .En => en.clone(), .Tr => tr.clone() } }
+pub fn pick(lang: pathstorm.plan.Lang, en: str, tr: str) -> str { match lang { .En => en.clone(), .Tr => tr.clone() } }
+priv fn both_ways(en: str, tr: str) -> pathstorm.plan.Sentence { pathstorm.plan.Sentence { en: en.clone(), tr: tr.clone() } }
 
 /// Every reason not to know. `at`: the move, or "start" or "resume". `who`: empty if it could not be found out.
-@derive(Eq, std.Json)
+@derive(Eq)
 pub enum Doubt {
     PlanNotSettled { word: str }
     Cut
@@ -37,39 +36,38 @@ pub enum Doubt {
     Output { text: str }
 }
 
-/// A sentence for people.
-pub fn Doubt.say(d: Doubt, lang: Lang) -> str {
+pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
     match d {
-        .PlanNotSettled(word) => pick(lang, "The plan itself does not hold yet ($word). Settle the plan first; before that, nothing in the code can be compared with it.", "Planın kendisi henüz tutmuyor ($word). Önce planı düzeltin; ondan önce kod neyle karşılaştırılacağını bilmez.")
-        .Cut => pick(lang, "The list of moves was cut off at a limit, so some moves are missing from it.", "Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
-        .NoMoves => pick(lang, "The plan gave no move to play.", "Plandan denenecek hiçbir hareket çıkmadı.")
-        .NotAllPlayed { missing, of, which } => pick(lang, "$missing of $of moves were not played: $which", "$of hareketin $missing tanesi denenmedi: $which")
-        .WaysTooShort { moves, held } => pick(lang, "The plan counts $moves different moves, but its ways hold only $held.", "Plan $moves ayrı hareket sayıyor, ama yollarında yalnız $held hareket var.")
-        .GaveUp(ways) => pick(lang, "After $ways ways that ended in trouble the rest was not played.", "Sorunla biten $ways yoldan sonra kalanlar denenmedi.")
-        .NothingCompared => pick(lang, "Nothing was compared that changes in the plan: no fact and no note. The answers alone prove little.", "Planda değişen hiçbir olgu ya da not karşılaştırılmadı. Yalnız cevaplara bakmak yetmez.")
-        .Late { at, seconds } => pick(lang, "The driver gave no reply to \"$at\" within $seconds s.", "Sürücü \"$at\" için $seconds saniye içinde cevap vermedi.")
-        .Failed { at, said } => pick(lang, "The driver reported an error at \"$at\": $said", "Sürücü \"$at\" sırasında hata bildirdi: $said")
-        .Ended { at, how } => pick(lang, "The driver ended by itself at \"$at\" ($how).", "Sürücü \"$at\" sırasında kendiliğinden kapandı ($how).")
-        .NotStopped { at, said } => pick(lang, "The driver was asked to stand still inside \"$at\" and did not say that it does. It said: $said", "Sürücüden \"$at\" işinin ortasında durması istendi, durduğunu söylemedi. Söylediği: $said")
-        .WentOn(at) => pick(lang, "The driver said that it stands still inside \"$at\" and then went on.", "Sürücü \"$at\" işinin ortasında durduğunu söyledi, sonra çalışmaya devam etti.")
-        .NotKilled(at) => pick(lang, "The process could not be killed at \"$at\", so it is not known what a death leaves behind.", "Süreç \"$at\" sırasında öldürülemedi; yarıda ölmenin geride ne bıraktığı bilinmiyor.")
+        .PlanNotSettled(word) => both_ways("The plan itself does not hold yet ($word). Settle the plan first; before that, nothing in the code can be compared with it.", "Planın kendisi henüz tutmuyor ($word). Önce planı düzeltin; ondan önce kod neyle karşılaştırılacağını bilmez.")
+        .Cut => both_ways("The list of moves was cut off at a limit, so some moves are missing from it.", "Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+        .NoMoves => both_ways("The plan gave no move to play.", "Plandan denenecek hiçbir hareket çıkmadı.")
+        .NotAllPlayed { missing, of, which } => both_ways("$missing of $of moves were not played: $which", "$of hareketin $missing tanesi denenmedi: $which")
+        .WaysTooShort { moves, held } => both_ways("The plan counts $moves different moves, but its ways hold only $held.", "Plan $moves ayrı hareket sayıyor, ama yollarında yalnız $held hareket var.")
+        .GaveUp(ways) => both_ways("After $ways ways that ended in trouble the rest was not played.", "Sorunla biten $ways yoldan sonra kalanlar denenmedi.")
+        .NothingCompared => both_ways("Nothing was compared that changes in the plan: no fact and no note. The answers alone prove little.", "Planda değişen hiçbir olgu ya da not karşılaştırılmadı. Yalnız cevaplara bakmak yetmez.")
+        .Late { at, seconds } => both_ways("The driver gave no reply to \"$at\" within $seconds s.", "Sürücü \"$at\" için $seconds saniye içinde cevap vermedi.")
+        .Failed { at, said } => both_ways("The driver reported an error at \"$at\": $said", "Sürücü \"$at\" sırasında hata bildirdi: $said")
+        .Ended { at, how } => both_ways("The driver ended by itself at \"$at\" ($how).", "Sürücü \"$at\" sırasında kendiliğinden kapandı ($how).")
+        .NotStopped { at, said } => both_ways("The driver was asked to stand still inside \"$at\" and did not say that it does. It said: $said", "Sürücüden \"$at\" işinin ortasında durması istendi, durduğunu söylemedi. Söylediği: $said")
+        .WentOn(at) => both_ways("The driver said that it stands still inside \"$at\" and then went on.", "Sürücü \"$at\" işinin ortasında durduğunu söyledi, sonra çalışmaya devam etti.")
+        .NotKilled(at) => both_ways("The process could not be killed at \"$at\", so it is not known what a death leaves behind.", "Süreç \"$at\" sırasında öldürülemedi; yarıda ölmenin geride ne bıraktığı bilinmiyor.")
         .Outlived { at, who } => {
-            let name = if who.is_empty() { pick(lang, "not known which; it holds the output of the driver open", "hangisi olduğu bilinmiyor; sürücünün çıktısını açık tutuyor") } else { who.clone() }
-            pick(lang, "Something that the driver had started outlived the kill at \"$at\" ($name). It could go on with the work. Start servers before the driver, not from it.", "Sürücünün başlattığı bir şey \"$at\" sırasındaki öldürmeden sağ çıktı ($name). İşe devam etmiş olabilir. Sunucuları sürücüden değil, ondan önce başlatın.")
+            let unknown = who.is_empty()
+            both_ways("Something that the driver had started outlived the kill at \"$at\" (${if unknown { "not known which; it holds the output of the driver open" } else { who.clone() }}). It could go on with the work. Start servers before the driver, not from it.", "Sürücünün başlattığı bir şey \"$at\" sırasındaki öldürmeden sağ çıktı (${if unknown { "hangisi olduğu bilinmiyor; sürücünün çıktısını açık tutuyor" } else { who.clone() }}). İşe devam etmiş olabilir. Sunucuları sürücüden değil, ondan önce başlatın.")
         }
-        .Elsewhere(program) => pick(lang, "The command goes through \"$program\". The kill ends that program here, not the process that does the work there.", "Komut \"$program\" üzerinden gidiyor. Öldürülen buradaki program olur, orada işi yapan süreç değil.")
-        .NoStatus(at) => pick(lang, "The driver gave no status at \"$at\".", "Sürücü \"$at\" için durumu bildirmedi.")
-        .Missing { at, names } => pick(lang, "The status at \"$at\" lacks what the plan has: $names", "Planda olan şu alanlar \"$at\" sonrasındaki durumda yok: $names")
-        .UnknownField { at, names } => pick(lang, "The status at \"$at\" has what the plan does not know: $names", "\"$at\" sonrasındaki durumda planın bilmediği alanlar var: $names")
-        .NoAnswer(step) => pick(lang, "The driver did not say what the answer to \"$step\" was.", "Sürücü \"$step\" için cevabın ne olduğunu söylemedi.")
-        .AnswerParts { answer, names } => pick(lang, "The parts of the answer \"$answer\" are not those of the plan: $names", "\"$answer\" cevabının parçaları plandakiler değil: $names")
-        .WrongStart { name, expected, got } => pick(lang, "The driver does not begin where the plan begins: $name should be $expected and is $got.", "Sürücü planın başladığı yerden başlamıyor: $name $expected olmalı, $got geldi.")
-        .Constant { name, value } => pick(lang, "\"$name\" was $value in every reply although the plan changes it. Either the code never writes it, or the driver does not look.", "Plan \"$name\" değerini değiştirdiği hâlde her cevapta $value geldi. Ya kod onu hiç yazmıyor ya da sürücü oraya bakmıyor.")
-        .Unstable(way) => pick(lang, "The same moves gave something else the second time: $way", "Aynı hareketler ikinci kez başka sonuç verdi: $way")
-        .NotRed(code) => pick(lang, "The code that is known to be wrong ($code) was not told apart from the plan, so a good result says nothing.", "Hatalı olduğu bilinen kodda ($code) hiçbir fark görülmedi; bu yüzden iyi bir sonuç da bir şey göstermez.")
-        .ChangedMeanwhile(files) => pick(lang, "These files changed while the exam was running: $files", "Sınav sürerken şu dosyalar değişti: $files")
-        .Stale { word, files } => pick(lang, "An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
-        .Output(text) => pick(lang, "Last output of the driver: $text", "Sürücünün son çıktısı: $text")
+        .Elsewhere(program) => both_ways("The command goes through \"$program\". The kill ends that program here, not the process that does the work there.", "Komut \"$program\" üzerinden gidiyor. Öldürülen buradaki program olur, orada işi yapan süreç değil.")
+        .NoStatus(at) => both_ways("The driver gave no status at \"$at\".", "Sürücü \"$at\" için durumu bildirmedi.")
+        .Missing { at, names } => both_ways("The status at \"$at\" lacks what the plan has: $names", "Planda olan şu alanlar \"$at\" sonrasındaki durumda yok: $names")
+        .UnknownField { at, names } => both_ways("The status at \"$at\" has what the plan does not know: $names", "\"$at\" sonrasındaki durumda planın bilmediği alanlar var: $names")
+        .NoAnswer(step) => both_ways("The driver did not say what the answer to \"$step\" was.", "Sürücü \"$step\" için cevabın ne olduğunu söylemedi.")
+        .AnswerParts { answer, names } => both_ways("The parts of the answer \"$answer\" are not those of the plan: $names", "\"$answer\" cevabının parçaları plandakiler değil: $names")
+        .WrongStart { name, expected, got } => both_ways("The driver does not begin where the plan begins: $name should be $expected and is $got.", "Sürücü planın başladığı yerden başlamıyor: $name $expected olmalı, $got geldi.")
+        .Constant { name, value } => both_ways("\"$name\" was $value in every reply although the plan changes it. Either the code never writes it, or the driver does not look.", "Plan \"$name\" değerini değiştirdiği hâlde her cevapta $value geldi. Ya kod onu hiç yazmıyor ya da sürücü oraya bakmıyor.")
+        .Unstable(way) => both_ways("The same moves gave something else the second time: $way", "Aynı hareketler ikinci kez başka sonuç verdi: $way")
+        .NotRed(code) => both_ways("The code that is known to be wrong ($code) was not told apart from the plan, so a good result says nothing.", "Hatalı olduğu bilinen kodda ($code) hiçbir fark görülmedi; bu yüzden iyi bir sonuç da bir şey göstermez.")
+        .ChangedMeanwhile(files) => both_ways("These files changed while the exam was running: $files", "Sınav sürerken şu dosyalar değişti: $files")
+        .Stale { word, files } => both_ways("An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
+        .Output(text) => both_ways("Last output of the driver: $text", "Sürücünün son çıktısı: $text")
     }
 }
 /// Ends a way. The plan and the code could not be compared from there on.

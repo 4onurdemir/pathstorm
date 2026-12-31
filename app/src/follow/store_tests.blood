@@ -9,7 +9,7 @@ fn saved(dir: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.Io
         word: .Same, played: 15, moves: 15, kills: 9, can_turn_red: .Some(true), stamps: stamps_of(dir, file, read_follow(file, dir)?, pay_plan())
         // Not in a real SAME; here to see that everything survives the file.
         differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }, pathstorm.plan.Move { step: "Dies", stop: .None }], what: "taken", expected: "1", got: "2", sources: [here("AC3", 5)] }]
-        doubts: [.Late { at: "start", seconds: 3 }, .Cut]
+        doubts: [Doubt.Late { at: "start", seconds: 3 }.say(), Doubt.Cut.say()]
     }
     save_follow("$dir/.pathstorm", "pay-once", file, result)?
 }
@@ -24,7 +24,7 @@ test "a saved result comes back as it was while nothing has changed" {
         let .Some(kept) = load_follow(at) else { assert false; return }
         assert kept.result == kept.record.result && kept.result.word == .Same && kept.record.settings == "follow.json"
         assert move_name(kept.result.differences[0].moves[0]) == "Charges:after-answer" && kept.result.differences[0].moves[1].stop.is_none() && kept.result.differences[0].sources == [here("AC3", 5)]
-        assert kept.result.doubts == [.Late { at: "start", seconds: 3 }, .Cut]
+        assert kept.result.doubts == [Doubt.Late { at: "start", seconds: 3 }.say(), Doubt.Cut.say()]
         assert std.text.join([s.file.clone() for s in kept.result.stamps], " ") == "plan.json plan.md follow.json driver.mjs code/pay.mjs"
         assert std.sys.Fs.read_text("$dir/.pathstorm/plans/.gitignore")? == "*\n"
     }
@@ -73,6 +73,6 @@ test "a file that changes while the exam runs makes its result unknown" {
         let tmp = std.r#test.TempDir.with_prefix("store")?
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), liar("edits-the-plan"))?
-        assert r.word == .Unknown && r.doubts == [.ChangedMeanwhile("plan.md")]
+        assert r.word == .Unknown && r.doubts == [Doubt.ChangedMeanwhile("plan.md").say()]
     }
 }

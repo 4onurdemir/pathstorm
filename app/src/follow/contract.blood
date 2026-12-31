@@ -63,7 +63,7 @@ pub struct FollowResult {
     /// The shortest first. With `Unknown`: seen, but not counted.
     pub differences: Vec<Difference> = []
     /// Why it is not known.
-    pub doubts: Vec<Doubt> = []
+    pub doubts: Vec<pathstorm.plan.Sentence> = []
     pub played: u64
     pub moves: u64
     /// Processes that were really killed.
@@ -72,8 +72,6 @@ pub struct FollowResult {
     pub not_played: Vec<Reason> = []
     /// Did the exam turn red on `broken`? `.None`: no wrong code was given, and the text says so.
     pub can_turn_red: Option<bool> = .None
-    /// What went wrong on `broken` if it did not turn red.
-    pub broken_doubts: Vec<Doubt> = []
     /// Plan, its words, settings, driver and code, as they were.
     pub stamps: Vec<Stamp>
 }
@@ -86,27 +84,3 @@ pub fn stop_name(s: pathstorm.plan.Stop) -> str { match s { .AfterAnswer => "aft
 /// `Charges`, `Charges:after-answer`: also what stands in `not_played`.
 pub fn move_name(m: pathstorm.plan.Move) -> str { match m.stop { .Some(s) => "${m.step}:${stop_name(s)}", .None => m.step.clone() } }
 
-/// In a saved result a move is its name, and a source is `AC3:5`.
-impl std.Json for pathstorm.plan.Move {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(move_name(x), mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { move_of(std.Json.from_json(bytes, mut at)?) }
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } { move_of(std.Json.from_json_at(bytes, mut at, depth)?) }
-    fn absent() -> Self fails { std.json.Bad } { move_of(std.Json.absent()?) }
-}
-priv fn move_of(name: str) -> pathstorm.plan.Move {
-    for s in [pathstorm.plan.Stop.AfterAnswer, pathstorm.plan.Stop.AfterWrite] {
-        let end = ":${stop_name(s)}"
-        if name.ends_with(end) { return pathstorm.plan.Move { step: name[0..name.len() - end.len()].clone(), stop: .Some(s) } }
-    }
-    pathstorm.plan.Move { step: name.clone(), stop: .None }
-}
-impl std.Json for pathstorm.plan.Source {
-    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json("${x.number}:${x.line}", mut out, mut at) }
-    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { source_of(std.Json.from_json(bytes, mut at)?) }
-    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } { source_of(std.Json.from_json_at(bytes, mut at, depth)?) }
-    fn absent() -> Self fails { std.json.Bad } { source_of(std.Json.absent()?) }
-}
-priv fn source_of(text: str) -> pathstorm.plan.Source {
-    let halves = text.split(":")
-    pathstorm.plan.Source { number: halves[0].clone(), line: if halves.len() > 1 { std.num.parse_u64(halves[1]) ?? 0 } else { 0 } }
-}

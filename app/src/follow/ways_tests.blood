@@ -1,5 +1,5 @@
-/// For the tests of `follow`: the pay-once plan with its ways, worked out by hand so that nothing is needed from src/plan, and the
-/// example as a project of its own.
+/// For the tests of `follow`: the plan of the small shop in testdata with its ways, worked out by hand so that nothing is needed from
+/// src/plan, and the shop as a project of its own.
 namespace pathstorm.follow
 
 priv fn text(s: str) -> pathstorm.plan.Value { .Text(s.clone()) }
@@ -67,9 +67,8 @@ fn settings_text(g: Given) -> str {
 /// A driver that lies, with nothing that could give it away but the exam itself.
 fn liar(mode: str) -> Given { Given { command: "node liar.mjs $mode", code: "liar.mjs", broken: "" } }
 
-/// The example, the plan of these tests and the lying drivers in `dir`.
+/// A small shop with its plan, its driver, a wrong version of it, and the drivers that lie.
 fn lay_out(dir: str, g: Given) needs { std.sys.Fs } fails { std.sys.IoError } {
-    copy_entry(std.sys.Fs.resolve("../examples/pay-once")?, dir)?
     copy_entry(std.sys.Fs.resolve("src/follow/testdata")?, dir)?
     std.sys.write_text("$dir/follow.json", settings_text(g))?
 }
@@ -84,7 +83,5 @@ fn play_all(dir: str, g: Given) -> FollowResult needs { std.sys.Fs, std.sys.Proc
     run_exam(dir, pay_ways(), .Holds)?
 }
 fn doubts_text(r: FollowResult) -> str {
-    let lines = [d.say(.En) for d in r.doubts]
-    for d in r.broken_doubts { lines.push("broken: ${d.say(.En)}") }
-    std.text.join(lines, "\n")
+    std.text.join([d.en.clone() for d in r.doubts], "\n")
 }

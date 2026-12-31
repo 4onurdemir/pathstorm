@@ -8,8 +8,8 @@
   },
   "dies": { "forgets": [] },
   "steps": [
-    { "name": "Asks", "by": "Others", "source": { "number": "AC1", "line": 3 } },
-    { "name": "Charges", "by": "Product", "source": { "number": "AC3", "line": 5 } }
+    { "name": "Asks", "by": "Others", "answers": ["Accepted", "Known"], "source": { "number": "AC1", "line": 3 } },
+    { "name": "Charges", "by": "Product", "answers": ["Charged"], "source": { "number": "AC3", "line": 5 } }
   ],
   "flows": [
     { "criterion": "AC1", "entries": [{ "step": "Asks", "status": { "record": "None" }, "response": "Accepted", "next": { "record": "Open" }, "first": "write", "source": { "number": "AC1", "line": 3 } }] },

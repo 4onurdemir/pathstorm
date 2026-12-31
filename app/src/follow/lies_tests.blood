@@ -75,3 +75,4 @@ test "names that the plan does not have are refused" {
         assert mistakes.contains("notCompared.token: the plan has no such fact") && mistakes.contains("notPlayed.Chargse: the plan has no such move")
     }
 }
+test "a driver that is gone before it is killed: its end is no kill" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { seconds: 2, ..liar("leaves-when-idle") }, .Some(.Unknown), "The process could not be killed at \"Dies\"")? } }

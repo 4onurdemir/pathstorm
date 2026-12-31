@@ -1,6 +1,6 @@
 /// "Does the real code do what the plan says?" Plays all ways of the plan on the real code, some of them twice, and says what that is worth.
 ///
-/// settings: what the project gives. driver, family: runs and kills its driver. play: one way. compare: the driver against the plan.
+/// settings: what the project gives. driver, family: runs and kills its driver. play: one way. compare: the driver against the plan. shorter: the way to a difference.
 /// broken: the wrong code. store: keeps a result. words: tells it.
 namespace pathstorm.follow
 
@@ -12,7 +12,7 @@ const TROUBLES: u64 = 3
 const ELSEWHERE: str = "docker docker-compose podman kubectl ssh sail ddev lando"
 
 /// `solid`: seen twice, and not only a value the driver never changes. `weak`: seen twice, but of a value that was always the same.
-priv struct Exam { priv solid: Vec<Difference>, priv weak: Vec<Difference>, priv doubts: Vec<Doubt>, priv done: Vec<str>, priv kills: u64 }
+priv struct Exam { priv solid: Vec<Difference>, priv weak: Vec<Difference>, priv doubts: Vec<Doubt>, priv done: Set<str>, priv kills: u64 }
 
 priv fn add(mut all: Vec<Doubt>, more: Vec<Doubt>) { for d in more { if !all.contains(d) { all.push(d.clone()) } } }
 /// The moves of a way, up to where it differed.
@@ -33,21 +33,34 @@ priv fn holds_again(mut p: Player, route: pathstorm.plan.Route, first: Played, m
     false
 }
 
+/// The same difference on the shortest way there is, if it shows there as well, twice.
+priv fn shown_sooner(mut p: Player, routes: Vec<pathstorm.plan.Route>, i: u64, first: Played, mut done: Set<str>) -> Vec<Difference> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let turns = routes[i].turns.slice(0, first.differences[0].moves.len())
+    let .Some(way) = shorter(routes, routes[i].id, turns) else { return first.differences.clone() }
+    let again = p.play(way)?
+    for k in again.done { done.insert(k.clone()) }
+    let ignored: Vec<Doubt> = []
+    if again.differences.is_empty() || !holds_again(mut p, way, again, mut ignored)? { return first.differences.clone() }
+    again.differences.clone()
+}
+
 /// `until_red`: one difference that counts is enough.
 priv fn examine(move stage: Stage, routes: Vec<pathstorm.plan.Route>, until_red: bool) -> Exam needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
     let seed = std.sys.Clock.now() ^ (std.sys.Process.pid().to_u64() << 32)
     let p = Player.new(move stage, seed)
     defer Player.close(move p)
     let doubts: Vec<Doubt> = []
-    let done: Vec<str> = []
+    let done: Set<str> = []
     let found: Vec<Difference> = []
     let well: Vec<(u64, Played)> = []
     let troubles: u64 = 0
     for i in 0..routes.len() {
         let played = p.play(routes[i])?
-        for k in played.done { note(mut done, k) }
+        for k in played.done { done.insert(k.clone()) }
         add(mut doubts, played.doubts)
-        if !played.differences.is_empty() { if holds_again(mut p, routes[i], played, mut doubts)? { found.append_cloned(played.differences) } }
+        if !played.differences.is_empty() {
+            if holds_again(mut p, routes[i], played, mut doubts)? { found.append_move(if until_red { played.differences.clone() } else { shown_sooner(mut p, routes, i, played, mut done)? }) }
+        }
         else if played.doubts.is_empty() { well.push((i, played)) }
         else { troubles += 1 }
         if until_red { let (solid, weak) = split(p.fields, found); if !solid.is_empty() { return Exam { solid, weak, doubts: [], done, kills: p.kills } } }
@@ -67,9 +80,12 @@ priv fn examine(move stage: Stage, routes: Vec<pathstorm.plan.Route>, until_red:
 priv fn shortest(all: Vec<Difference>) -> Vec<Difference> {
     let kept: Vec<Difference> = []
     for d in all { if !kept.any({ k => k.moves == d.moves && k.what == d.what && k.got == d.got }) { kept.push(d.clone()) } }
-    kept.sort_by { a, b => a.moves.len().cmp(b.moves.len()) }
+    // Of two that are equally long, the one with fewer deaths is easier to understand.
+    kept.sort_by { a, b => weight(a).cmp(weight(b)) }
     kept
 }
+
+priv fn weight(d: Difference) -> u64 { let deaths = [m.clone() for m in d.moves if is_death(m)]; d.moves.len() * 1000 + deaths.len() }
 
 priv fn check_names(plan: pathstorm.plan.PlanFile, settings: FollowSettings) fails { BadFollow } {
     let steps = [s.name.clone() for s in plan.steps]
@@ -85,25 +101,24 @@ priv fn check_names(plan: pathstorm.plan.PlanFile, settings: FollowSettings) fai
 }
 
 /// How many moves there are, and what is to be said about those that nobody made.
-priv fn unplayed(routes: pathstorm.plan.Routes, done: Vec<str>) -> (u64, Vec<Doubt>) {
-    let all: Vec<str> = []
+priv fn unplayed(routes: pathstorm.plan.Routes, done: Set<str>) -> (u64, Vec<Doubt>) {
+    let all: Set<str> = []
     let rest: Vec<str> = []
     for r in routes.routes { for t in r.turns {
         let key = key_of(t)
-        if all.contains(key) { continue }
+        if !all.insert(key.clone()) { continue }
         if !done.contains(key) {
             let has = ["${h.name}=${show(h.value)}" for h in t.from.facts]
             for h in t.from.notes { has.push("${h.name}=${show(h.value)}") }
             rest.push("${move_name(t.move_)} (${std.text.join(has, " ")})")
         }
-        all.push(key)
     } }
     let of = std.num.max(routes.moves, all.len())
     let doubts: Vec<Doubt> = []
     if routes.moves > all.len() { doubts.push(.WaysTooShort { moves: routes.moves, held: all.len() }) }
     if !rest.is_empty() {
-        let which = std.text.join(rest.slice(0, std.num.min(rest.len(), 5)), ", ")
-        doubts.push(.NotAllPlayed { missing: rest.len(), of, which: if rest.len() > 5 { "$which, +${rest.len() - 5}" } else { which } })
+        let which = std.text.join(rest.slice(0, std.num.min(rest.len(), 3)), ", ")
+        doubts.push(.NotAllPlayed { missing: rest.len(), of, which: if rest.len() > 3 { "$which, +${rest.len() - 3}" } else { which } })
     }
     (of, doubts)
 }
@@ -128,8 +143,8 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
         word: .Unknown, played: 0, moves: routes.moves, kills: 0, not_compared: settings.not_compared.clone(), not_played: settings.not_played.clone(),
         can_turn_red: if settings.broken.is_some() { .Some(false) } else { .None }, stamps: stamps.clone()
     }
-    if result.word != .Holds { out.doubts.push(.PlanNotSettled(plan_word(result.word))); return out }
-    if ways.is_empty() { out.doubts.push(.NoMoves); return out }
+    if result.word != .Holds { out.doubts = [Doubt.PlanNotSettled(plan_word(result.word)).say()]; return out }
+    if ways.is_empty() { out.doubts = [Doubt.NoMoves.say()]; return out }
 
     let work = new_folder()?
     defer remove_quiet(work)
@@ -138,22 +153,26 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
     let (moves, left) = unplayed(routes, exam.done)
     let turns: Vec<pathstorm.plan.Turn> = []
     for w in ways { turns.append_cloned(w.turns) }
-    if routes.cut { out.doubts.push(.Cut) }
-    add(mut out.doubts, exam.doubts)
-    add(mut out.doubts, left)
-    if !Fields.new(plan, settings.not_compared).compares(turns) { out.doubts.push(.NothingCompared) }
-    let kills = turns.any { t => (t.move_.stop.is_some() || t.move_.step == pathstorm.plan.DIES) && !is_left_out(t.move_, settings.not_played) }
-    if kills && elsewhere(settings.command) is .Some(program) { out.doubts.push(.Elsewhere(program)) }
+    let doubts: Vec<Doubt> = []
+    let on_wrong: Vec<Doubt> = []
+    if routes.cut { doubts.push(.Cut) }
+    add(mut doubts, exam.doubts)
+    add(mut doubts, left)
+    if !Fields.new(plan, settings.not_compared).compares(turns) { doubts.push(.NothingCompared) }
+    let kills = turns.any { t => is_death(t.move_) && !is_left_out(t.move_, settings.not_played) }
+    if kills && elsewhere(settings.command) is .Some(program) { doubts.push(.Elsewhere(program)) }
 
     if settings.broken is .Some(b) {
         let red = examine(Stage { folder: wrong, tmp: "$work/broken-tmp", plan: plan.clone(), settings: settings.clone() }, ways, true)?
         out.can_turn_red = .Some(!red.solid.is_empty())
-        if red.solid.is_empty() { out.doubts.push(.NotRed(b.code.clone())); out.broken_doubts = red.doubts.slice(0, std.num.min(red.doubts.len(), 2)) }
+        if red.solid.is_empty() { doubts.push(.NotRed(b.code.clone())); on_wrong = red.doubts.slice(0, std.num.min(red.doubts.len(), 2)) }
     }
     let changed = changed_between(stamps, stamps_of(home, at, settings, plan))
-    if !changed.is_empty() { out.doubts.push(.ChangedMeanwhile(std.text.join(changed, ", "))) }
+    if !changed.is_empty() { doubts.push(.ChangedMeanwhile(std.text.join(changed, ", "))) }
 
-    out.word = if !exam.solid.is_empty() { .Differs } else if !out.doubts.is_empty() { .Unknown } else { .Same }
+    out.word = if !exam.solid.is_empty() { .Differs } else if !doubts.is_empty() { .Unknown } else { .Same }
+    out.doubts = [d.say() for d in doubts]
+    for d in on_wrong { let s = d.say(); out.doubts.push(both_ways("On the code that is known to be wrong: ${s.en}", "Hatalı olduğu bilinen kodda: ${s.tr}")) }
     out.differences = shortest(exam.solid)
     out.differences.append_move(shortest(exam.weak))
     out.played = exam.done.len()

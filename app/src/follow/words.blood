@@ -4,7 +4,7 @@ namespace pathstorm.follow
 const FEW: u64 = 5
 const FILES: u64 = 12
 
-pub fn word_text(w: FollowWord, lang: Lang) -> str { match w { .Same => pick(lang, "SAME", "AYNI"), .Differs => pick(lang, "DIFFERS", "AYRILIYOR"), .Unknown => pick(lang, "UNKNOWN", "BİLMİYORUM") } }
+pub fn word_text(w: FollowWord, lang: pathstorm.plan.Lang) -> str { match w { .Same => pick(lang, "SAME", "AYNI"), .Differs => pick(lang, "DIFFERS", "AYRILIYOR"), .Unknown => pick(lang, "UNKNOWN", "BİLMİYORUM") } }
 
 /// 15'inde, 20'sinde, 40'ında: the ending follows the way the number is read.
 priv fn in_of(n: u64) -> str {
@@ -13,7 +13,7 @@ priv fn in_of(n: u64) -> str {
     let end = if n % 10 > 0 { ones[n % 10] } else if n % 100 > 0 { tens[n % 100 / 10] } else if n % 1000 > 0 { "ünde" } else if n > 0 { "inde" } else { "ında" }
     "$n'$end"
 }
-priv fn first_line(r: FollowResult, lang: Lang) -> str {
+priv fn first_line(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
     let word = word_text(r.word, lang)
     match r.word {
         .Same => pick(lang, "$word, in ${r.played} of ${r.moves} moves that were tried: each time the code answered and left things as the plan says.", "$word (denenen ${r.moves} hareketin ${in_of(r.played)}): kod her seferinde planın dediği cevabı verdi ve planın dediği durumda kaldı.")
@@ -21,7 +21,7 @@ priv fn first_line(r: FollowResult, lang: Lang) -> str {
         .Unknown => pick(lang, "$word: it was not settled whether the code does what the plan says.", "$word: kodun planın dediğini yapıp yapmadığı anlaşılamadı.")
     }
 }
-priv fn move_text(m: pathstorm.plan.Move, lang: Lang) -> str {
+priv fn move_text(m: pathstorm.plan.Move, lang: pathstorm.plan.Lang) -> str {
     if m.step == pathstorm.plan.DIES { return pick(lang, "The process is killed.", "Süreç öldürülüyor.") }
     match m.stop {
         .None => m.step.clone()
@@ -29,10 +29,10 @@ priv fn move_text(m: pathstorm.plan.Move, lang: Lang) -> str {
         .Some(.AfterWrite) => pick(lang, "${m.step}: killed in the middle, it had written it down and not yet acted or answered outside.", "${m.step}: ortasında öldürülüyor; kaydını yazmış, dışarıdaki işi yapmamış ya da cevabı vermemiş.")
     }
 }
-priv fn what_of(d: Difference, lang: Lang) -> str { if d.what == "answer" { pick(lang, "the answer", "cevap") } else { d.what.clone() } }
+priv fn what_of(d: Difference, lang: pathstorm.plan.Lang) -> str { if d.what == "answer" { pick(lang, "the answer", "cevap") } else { d.what.clone() } }
 
 /// All that came out at one and the same place.
-priv fn place_text(same: Vec<Difference>, lang: Lang, mut out: Vec<str>) {
+priv fn place_text(same: Vec<Difference>, lang: pathstorm.plan.Lang, mut out: Vec<str>) {
     let moves = same[0].moves
     let n = moves.len()
     out.push(pick(lang, if n == 1 { "It shows after 1 step:" } else { "It shows after $n steps:" }, "$n adımda ortaya çıkıyor:"))
@@ -43,7 +43,7 @@ priv fn place_text(same: Vec<Difference>, lang: Lang, mut out: Vec<str>) {
     out.push("  ${pick(lang, "The plan says:", "Planın dediği:")} $plan${if sources.is_empty() { "" } else { " ($sources)" }}")
     out.push("  ${pick(lang, "The code did: ", "Kodun yaptığı:")} $code")
 }
-priv fn differences_text(r: FollowResult, lang: Lang, mut out: Vec<str>) {
+priv fn differences_text(r: FollowResult, lang: pathstorm.plan.Lang, mut out: Vec<str>) {
     let places: Vec<Vec<Difference>> = []
     for d in r.differences {
         let at = places.find_index { p => p[0].moves == d.moves }
@@ -72,7 +72,7 @@ priv fn reasons_text(title: str, none: str, given: Vec<Reason>, mut out: Vec<str
     out.push("$title:")
     for r in given { out.push("- ${r.name}: ${r.why}") }
 }
-priv fn red_text(r: FollowResult, lang: Lang) -> str {
+priv fn red_text(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
     let ask = pick(lang, "Can this exam find a mistake?", "Bu sınav hata bulabiliyor mu?")
     let told = match r.can_turn_red {
         .Some(true) => pick(lang, "Yes: on the code that is known to be wrong it found one.", "Evet: hatalı olduğu bilinen kodda buldu.")
@@ -82,13 +82,12 @@ priv fn red_text(r: FollowResult, lang: Lang) -> str {
     "$ask $told"
 }
 
-pub fn follow_text(r: FollowResult, lang: Lang) -> str {
+pub fn follow_text(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
     let out: Vec<str> = [first_line(r, lang), ""]
     differences_text(r, lang, mut out)
     if !r.doubts.is_empty() {
         out.push(if r.word == .Unknown { pick(lang, "Why:", "Neden:") } else { pick(lang, "Also open:", "Ayrıca açık kalan:") })
-        for d in r.doubts { out.push("- ${d.say(lang)}") }
-        for d in r.broken_doubts { out.push("- ${pick(lang, "On the code that is known to be wrong:", "Hatalı olduğu bilinen kodda:")} ${d.say(lang)}") }
+        for d in r.doubts { out.push("- ${d.text(lang)}") }
         out.push("")
     }
     let kills = if r.kills > 0 { pick(lang, "The process was really killed ${r.kills} times (kill -9) and started again.", "Süreç ${r.kills} kez gerçekten öldürüldü (kill -9) ve yeniden başlatıldı.") }

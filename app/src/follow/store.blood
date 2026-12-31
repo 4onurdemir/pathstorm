@@ -93,10 +93,9 @@ pub fn load_follow(file: str) -> Option<Kept> needs { std.sys.Fs } {
     let result = record.result.clone()
     if !stale.is_empty() {
         let word = pathstorm.follow.word_text(result.word, .En)
-        result.doubts = [.Stale { word, files: std.text.join([s.file.clone() for s in stale], ", ") }]
+        result.doubts = [Doubt.Stale { word, files: std.text.join([s.file.clone() for s in stale], ", ") }.say()]
         result.word = .Unknown
         result.differences = []
-        result.broken_doubts = []
     }
     .Some(Kept { record, stale, result })
 }

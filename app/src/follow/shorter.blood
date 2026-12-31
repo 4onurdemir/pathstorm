@@ -1,0 +1,42 @@
+/// A way that differs after many moves is hard to read. The same place in the plan can often be reached sooner.
+namespace pathstorm.follow
+
+priv fn place_of(s: pathstorm.plan.Situation) -> str { std.json.encode(s) }
+/// Where one can go from each situation: route and turn. Moves without a death come first, so they are taken if there is a choice.
+priv fn exits_of(routes: Vec<pathstorm.plan.Route>) -> Map<str, Vec<(u64, u64)>> {
+    let exits: Map<str, Vec<(u64, u64)>> = Map.new()
+    for calm in [true, false] {
+        for r in 0..routes.len() { for t in 0..routes[r].turns.len() {
+            let turn = routes[r].turns[t]
+            if is_death(turn.move_) == calm { continue }
+            let from = place_of(turn.from)
+            let all = exits.remove(from) ?? []
+            all.push((r, t))
+            exits.insert(from, all)
+        } }
+    }
+    exits
+}
+/// The shortest way over moves of these routes to the last of `turns`, and that one. `.None`: it is not shorter.
+priv fn shorter(routes: Vec<pathstorm.plan.Route>, id: str, turns: Vec<pathstorm.plan.Turn>) -> Option<pathstorm.plan.Route> {
+    let last = turns[turns.len() - 1]
+    let goal = place_of(last.from)
+    let exits = exits_of(routes)
+    // Each situation with the one before it and the move between them, in the order they are met.
+    let start = place_of(turns[0].from)
+    let queue: Vec<str> = [start.clone()]
+    let before: Map<str, (str, u64, u64)> = Map.new()
+    let i: u64 = 0
+    while i < queue.len() && queue[i] != goal {
+        let here = queue[i].clone()
+        for (r, t) in exits.get_cloned(here) ?? [] {
+            let to = place_of(routes[r].turns[t].to)
+            if to != start && !before.contains(to) { before.insert(to.clone(), (here.clone(), r, t)); queue.push(to) }
+        }
+        i += 1
+    }
+    let way: Vec<pathstorm.plan.Turn> = [last.clone()]
+    let at = goal.clone()
+    while before.lookup(at) is .Some(step) { way.insert(0, routes[step.1].turns[step.2].clone()) ?? (); at = step.0.clone() }
+    if at == start && way.len() < turns.len() { .Some(pathstorm.plan.Route { id: "$id-short", turns: way }) } else { .None }
+}

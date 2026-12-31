@@ -23,6 +23,8 @@ pub fn Player.new(move stage: Stage, seed: u64) -> Player {
     Player { stage, fields, driver: Vec.new_linear(), chance: std.rand.seeded(seed), kills: 0 }
 }
 pub fn is_left_out(m: pathstorm.plan.Move, not_played: Vec<Reason>) -> bool { is_named(not_played, m.step) || is_named(not_played, move_name(m)) }
+/// Does the tool kill the process in this move?
+priv fn is_death(m: pathstorm.plan.Move) -> bool { m.stop.is_some() || m.step == pathstorm.plan.DIES }
 /// A move and the situation it starts from.
 pub fn key_of(t: pathstorm.plan.Turn) -> str {
     let has = [std.json.encode("${h.name}=${show(h.value)}") for h in t.from.facts]
@@ -82,7 +84,7 @@ priv fn make(mut p: Player, turn: pathstorm.plan.Turn, mut heard: str) -> Vec<Of
     let off: Vec<Off> = []
     let reply = std.json.Value.Null
     let place = at.clone()
-    if turn.move_.stop.is_some() || turn.move_.step == pathstorm.plan.DIES {
+    if is_death(turn.move_) {
         if turn.move_.stop is .Some(s) { stop_inside(mut p, turn.move_.step, stop_name(s), at)? }
         else { let family = family_now(p); die(mut p, at, family)? }
         reply = ask(mut p, "\"do\":\"resume\"", "resume")?
@@ -122,7 +124,7 @@ pub fn Player.play(mut p: Player, route: pathstorm.plan.Route) -> Played needs {
     if std.os.target() is .Windows { p.rest() }
     try { walk(mut p, route, mut out)? } catch {
         Trouble { doubt } => {
-            out.heard.push(doubt.say(.En))
+            out.heard.push(doubt.say().en)
             out.doubts.push(doubt)
             let said = if p.driver.is_empty() { "" } else { p.driver[0].last_words() }
             if !said.is_empty() { out.doubts.push(.Output(said)) }

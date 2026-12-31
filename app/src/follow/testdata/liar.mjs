@@ -1,5 +1,5 @@
 /**
- * Drivers that never touch real code. `mirror` acts the pay-once plan out without a flaw; every other mode is the
+ * Drivers that never touch real code. `mirror` acts plan.json out without a flaw; every other mode is the
  * mirror with one lie, so that what the tool says about a mode is about that lie and nothing else.
  */
 import { spawn } from 'node:child_process'
@@ -48,7 +48,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (mode === 'silent' || mode === 'interrupts') continue
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
-  if (what !== 'step') { if (what === 'start') { starts++; save(START) } say({ id, status: told(load()) }); continue }
+  if (what !== 'step') { if (what === 'start') { starts++; save(START); if (mode === 'leaves-when-idle') setTimeout(() => process.exit(0), 8) } say({ id, status: told(load()) }); continue }
   if (mode === 'skips-steps') { say({ id, status: told(load()) }); continue }
   const s = load(), { answer, write, outside } = plan(step, s), first = stop === 'after-answer' ? outside : write, rest = stop === 'after-answer' ? write : outside
   if (stop && mode !== 'ignores-stop') {
