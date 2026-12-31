@@ -1,0 +1,143 @@
+/// One line about a plan that two programs can be compared by: ours, and the original one that this meaning comes from.
+namespace pathstorm.plan
+
+/// `ways`: how long the ways are, or how many disagree, or what kinds of doubts there are, in the order of the alphabet.
+@derive(Eq, Show, std.Json)
+pub struct Summary { pub word: str, pub situations: u64, pub cut: u64, pub cases: u64, pub ways: str, pub heard: u64, pub others: u64 }
+
+pub fn Word.shown(w: Word) -> str { match w { .Breaks => "BREAKS", .Hole => "HOLE", .Disagree => "DISAGREE", .NeverEnds => "NEVER ENDS", .Unsure => "UNSURE", .Holds => "HOLDS" } }
+pub fn Doubt.kind(d: Doubt) -> str {
+    match d {
+        .NoPromise => "noPromise", .NoProductStep => "noStep", .Stopped { .. } => "stopped", .NotTried { .. } => "untried", .StopsStep { .. } => "stuckStep", .StopsNote { .. } => "stuckNote",
+        .NoEnd { .. } => "noEnd", .Unused { .. } => "unused", .NotNoticed { .. } => "unnoticed", .StoppedWithout { .. } => "stoppedWithout", .StoppedWrong { .. } => "stoppedWrong",
+        .StoppedHearing { .. } => "stoppedHearing", .NeverBreaks { .. } => "neverBreaks", .NotForIts { .. } => "forNothing", .UnusedNote { .. } => "unusedNote",
+    }
+}
+priv fn in_order(all: Vec<str>) -> str { let sorted = all.clone(); sorted.sort(); std.text.join(sorted, ",") }
+
+/// What we say about this plan. The original stops at its first word; we don't, so only the findings of this word count here.
+pub fn Summary.ours(plan: PlanFile, limit: u64) -> Summary {
+    let t = Tried.of(plan, limit)
+    let r = t.judged([], "")
+    let walk = t.exam.walk
+    let ways: Vec<str> = match r.word {
+        .Breaks => [if b.case.is_some() { "case" } else { "${walk.far[b.at]}" } for b in walk.breaks],
+        .Hole => ["${walk.far[h.at]}x${h.places}" for h in walk.holes],
+        .Disagree => ["${r.findings.filter({ f => f is .Disagree { .. } }).len()}"],
+        .NeverEnds => ["${walk.far[if t.exam.circle is .Some(c) { c.at } else { 0 }]}"],
+        .Unsure => [d.kind() for d in t.exam.doubts],
+        .Holds => [],
+    }
+    // A finding or a wrong answer that gave another result the second time is a doubt, so it would be seen here.
+    let heard = t.exam.heard.len()
+    Summary { word: if r.doubts.any({ d => d.en.contains(" a second time") }) { "DIFFERS" } else { r.word.shown() }, situations: r.situations, cut: walk.cut, cases: plan.cases.len(), ways: in_order(ways), heard, others: t.exam.others }
+}
+
+// ---------- The original
+
+/// The beginning or a part of each reason of the original, and what we call it.
+priv const REASONS: Vec<(str, str)> = [
+    ("nobody tried", "untried"), ("the walk stopped", "stopped"), ("the walk reached no end", "noEnd"), ("the island has no promise", "noPromise"), ("the product does no step", "noStep"),
+    ("nothing uses", "unused"), ("nobody would notice", "unnoticed"), ("the walk without", "stoppedWithout"), ("a type stops", "stuckStep"), ("a note stays", "stuckNote"),
+    ("the walk for", "stoppedWrong"), ("the search for", "stoppedHearing"), ("no way changes a note", "unusedNote"),
+]
+priv fn reason_of(text: str) -> str {
+    for (begins, kind) in REASONS { if text.starts_with(begins) { return kind.clone() } }
+    if text.contains(" breaks for no wrong answer, and also") { "neverBreaks" } else if text.contains(" names ") { "forNothing" } else { "? $text" }
+}
+/// The number in front of these words. 0: they aren't there.
+priv fn number_before(text: str, words: str) -> u64 {
+    let end = text.find(words) catch { NotFound { .. } => return 0 }
+    let before = text[0..end].clone().trim().split(" ")
+    std.num.parse_u64(before[before.len() - 1]) ?? 0
+}
+/// Reads the answer of the original.
+pub fn Summary.original(out: str) -> Summary {
+    let lines = out.lines()
+    let s = Summary { word: "NONE", situations: 0, cut: 0, cases: 0, ways: "", heard: 0, others: 0 }
+    let traces: Vec<str> = []
+    let places: Vec<str> = []
+    let doubts: Vec<str> = []
+    let signs: u64 = 0
+    let is_doubt = false
+    for l in lines {
+        if s.word == "NONE" && l.contains("] ") { s.word = l.split("[")[1].split("]")[0].clone(); continue }
+        if l.starts_with("  ? ") { doubts.push(l[4..l.len()].clone()); is_doubt = true; continue }
+        if is_doubt && l.starts_with("    ") { doubts[doubts.len() - 1].push(" ${l.trim()}"); continue }
+        is_doubt = false
+        if l.starts_with("  ≠ ") { signs += 1 }
+        if l.contains(" has no entry in ") { places.push("${number_before(l, " situation")}") }
+        if l.starts_with("  trace: ") {
+            let steps = if l.contains("the way to the circle") { number_before(l, " step") } else { let parts = l.split(", "); number_before(parts[parts.len() - 1], " step") }
+            traces.push(if l.contains("alone at the start") { "case" } else { "$steps" })
+        }
+        if l.starts_with("  ") && number_before(l, " situation") > 0 && !l.contains("has no entry") && s.situations == 0 {
+            s.situations = number_before(l, " situation")
+            s.cut = number_before(l, " where a type cut")
+            s.cases = number_before(l, " case")
+        }
+        s.heard = std.num.max(s.heard, number_before(l, " that people would hear"))
+        s.others = std.num.max(s.others, number_before(l, " where the walk would find"))
+    }
+    s.ways = match s.word {
+        "BREAKS" | "NEVER ENDS" => in_order(traces),
+        "HOLE" => in_order(["${traces[i]}x${places[i]}" for i in 0..traces.len()]),
+        "DISAGREE" => "${signs / 2}",
+        "UNSURE" => in_order([reason_of(d) for d in doubts]),
+        _ => "",
+    }
+    s
+}
+
+// ---------- The plan in the format of the original: types as schemas, a document in every source, a number for every entry
+
+priv fn quoted(name: str) -> str { std.json.encode(name) }
+priv fn list(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+priv fn fields(all: Vec<(str, str)>) -> str { "{${std.text.join(["${quoted(f.0)}:${f.1}" for f in all], ",")}}" }
+priv fn schema(values: Vec<Value>) -> str { if values == [.Flag(false), .Flag(true)] { "{\"type\":\"boolean\"}" } else { "{\"enum\":${list([v.json() for v in values])}}" } }
+priv fn properties(slots: Vec<Slot>) -> str { "{\"properties\":${fields([(s.name.clone(), schema(s.values)) for s in slots])}}" }
+priv fn starts(slots: Vec<Slot>) -> str { fields([(s.name.clone(), s.start.json()) for s in slots]) }
+pub fn PlanFile.original_types(p: PlanFile) -> str {
+    let says: Vec<str> = [if a.parts.is_empty() { "{\"const\":${quoted(a.name)}}" } else { "{\"properties\":${fields([(a.name.clone(), properties(a.parts))])}}" } for a in p.answers]
+    fields([("facts", properties(p.facts)), ("facts_start", starts(p.facts)), ("notes", properties(p.notes)), ("notes_start", starts(p.notes)), ("steps", "{\"enum\":${list([quoted(s.name) for s in p.steps])}}"), ("says", "{\"oneOf\":${list(says)}}")])
+}
+priv fn put_text(p: Put) -> str { match p { .Is(v) => v.json(), .Same(n) => "{\"as\":${quoted(n)}}", .After(n) => "{\"after\":${quoted(n)}}", .Said(n) => "{\"said\":${quoted(n)}}" } }
+priv fn changes_text(all: Vec<Change>) -> str { fields([(c.name.clone(), put_text(c.put)) for c in all]) }
+priv fn conditions_text(all: Vec<Condition>) -> str {
+    let found: Vec<(str, str)> = []
+    for c in all {
+        let any: Vec<str> = [match w { .Is(v) => v.json(), .Same(n) => "{\"as\":${quoted(n)}}" } for w in c.any]
+        let inner = if any.len() == 1 { any[0].clone() } else { list(any) }
+        found.push((c.name.clone(), if c.negate { "{\"not\":$inner}" } else { inner }))
+    }
+    fields(found)
+}
+priv fn answer_text(name: str, parts: str) -> str { if parts == "{}" { quoted(name) } else { fields([(name.clone(), parts.clone())]) } }
+priv fn source_text(s: Source) -> str { "{\"doc\":\"p.md\",\"number\":${quoted(s.number)},\"line\":${s.line}}" }
+priv fn entries_text(all: Vec<Entry>) -> str {
+    let found: Vec<str> = []
+    for i in 0..all.len() {
+        let e = all[i]
+        let keys: Vec<(str, str)> = [("n", "${i + 1}"), ("step", quoted(e.step)), ("status", conditions_text(e.status))]
+        if e.response is .Some(says) { keys.push(("response", answer_text(says.name, changes_text(says.parts)))) }
+        if !e.next.is_empty() { keys.push(("next", changes_text(e.next))) }
+        keys.push(("source", source_text(e.source)))
+        found.push(fields(keys))
+    }
+    list(found)
+}
+priv fn names_text(all: Vec<str>) -> str { list([quoted(x) for x in all]) }
+pub fn PlanFile.original_data(p: PlanFile) -> str {
+    let steps = [fields([("name", quoted(s.name)), ("by", if s.by == .Product { "\"Product\"" } else { "\"Others\"" }), ("answers", names_text(s.answers)), ("source", source_text(s.source))]) for s in p.steps]
+    let flows = [fields([("criterion", quoted(f.criterion)), ("promises", names_text(f.promises)), ("entries", entries_text(f.entries))]) for f in p.flows]
+    let notes: Vec<str> = []
+    for n in p.lines {
+        let keys: Vec<(str, str)> = [("status", conditions_text(n.status)), ("next", changes_text(n.next)), ("source", source_text(n.source))]
+        if !n.steps.is_empty() { keys.push(("steps", names_text(n.steps))) }
+        if n.response is .Some(heard) { keys.push(("response", answer_text(heard.name, conditions_text(heard.parts)))) }
+        notes.push(fields(keys))
+    }
+    let promises = [fields([("promise", quoted(x.promise)), ("when", if x.when == .Always { "\"Always\"" } else { "\"InTheEnd\"" }), ("never", conditions_text(x.never)), ("source", source_text(x.source))]) for x in p.promises]
+    let cases = [fields([("criterion", quoted(c.criterion)), ("promises", names_text(c.promises)), ("step", quoted(c.step)), ("response", answer_text(c.response.name, changes_text(c.response.parts))), ("source", source_text(c.source))]) for c in p.cases]
+    fields([("island", quoted(p.name)), ("steps", list(steps)), ("others", entries_text(p.others)), ("flows", list(flows)), ("notes", list(notes)), ("promises", list(promises)), ("cases", list(cases))])
+}

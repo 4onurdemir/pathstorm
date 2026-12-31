@@ -1,0 +1,24 @@
+/// The example islands of the original tool, with the answers that it gave about them.
+namespace pathstorm.plan
+
+/// The folder of these tests. `blood test` runs in the folder of the package or above it.
+priv fn folder(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    for way in ["", "app/"] { if std.sys.Fs.exists("${way}tests/plan/$name")? { return "${way}tests/plan/$name" } }
+    "tests/plan/$name"
+}
+
+test "the 13 example islands get the word, the situations, the ways, the reasons and the numbers of the original" {
+    provide { std.sys.SystemFs } {
+        let twins = folder("twins")?
+        let expected = std.json.decode<Map<str, Summary>>(std.sys.Fs.read_text("$twins/expected.json")?)?
+        assert expected.len() == 13
+        for (name, want) in expected.entries() {
+            let plan = read_plan("$twins/$name.json")?
+            assert Summary.ours(plan, 200000) == want
+            let r = explore_plan(plan, twins, Limits {})?
+            assert r.word.shown() == want.word
+            assert r.situations == want.situations
+            assert r.stamp.len() == 64
+        }
+    }
+}

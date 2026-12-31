@@ -1,0 +1,33 @@
+{
+ "name": "two_islands-lamp",
+ "doc": "two_islands-lamp.md",
+ "types": {"facts":{"on":{"values":[false,true],"start":false},"lit":{"values":[false,true],"start":false},"color":{"values":["White","Red"],"start":"White"}},"notes":{"was_lit":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Lights":{"color":["White","Red"]},"Dark":{}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyPresses","by":"Others","answers":[],"source":{"number":"Use","line":2}},
+  {"name":"SomebodyTurns","by":"Others","answers":[],"source":{"number":"Use","line":2}},
+  {"name":"LampLights","by":"Product","answers":["Lights"],"source":{"number":"Use","line":2}},
+  {"name":"LampGoesDark","by":"Product","answers":["Dark"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "entries": [
+   {"step":"LampLights","status":{"on":true,"lit":false},"response":{"Lights":{"color":{"as":"color"}}},"next":{"lit":true},"source":{"number":"AC1","line":3}},
+   {"step":"LampLights","status":{"on":false},"source":{"number":"AC1","line":3}},
+   {"step":"LampLights","status":{"lit":true},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC2", "entries": [
+   {"step":"LampGoesDark","status":{"on":false,"lit":true},"response":"Dark","next":{"lit":false},"source":{"number":"AC2","line":4}},
+   {"step":"LampGoesDark","status":{"on":true},"source":{"number":"AC2","line":4}},
+   {"step":"LampGoesDark","status":{"lit":false},"source":{"number":"AC2","line":4}}
+  ]},
+  {"criterion": "AC3", "entries": [
+   {"step":"LampLights","status":{"on":true,"lit":false,"color":"Red"},"response":{"Lights":{"color":"White"}},"source":{"number":"AC3","line":5}}
+  ]}
+ ],
+ "others": [
+  {"step":"SomebodyPresses","status":{"on":false},"next":{"on":true},"source":{"number":"Use","line":2}},
+  {"step":"SomebodyPresses","status":{"on":true},"next":{"on":false},"source":{"number":"Use","line":2}},
+  {"step":"SomebodyTurns","next":{"color":{"after":"color"}},"source":{"number":"Use","line":2}}
+ ],
+ "promises": []
+}

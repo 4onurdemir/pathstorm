@@ -1,0 +1,40 @@
+{
+ "name": "parcel_locker-door",
+ "doc": "parcel_locker-door.md",
+ "types": {"facts":{"wrong":{"values":["None","One","Two","Three"],"start":"None"},"open":{"values":[false,true],"start":false}},"notes":{"opened_wrongly":{"values":[false,true],"start":false},"answered_when_locked":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Opens":{"for_right_code":[false,true]},"Refuses":{"counted":[false,true]}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"SomebodyTypesRightCode","by":"Others","answers":["Opens","Refuses"],"source":{"number":"Use","line":2}},
+  {"name":"SomebodyTypesWrongCode","by":"Others","answers":["Refuses"],"source":{"number":"Use","line":2}},
+  {"name":"SomebodyClosesDoor","by":"Others","source":{"number":"Use","line":2}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P1","P4"], "entries": [
+   {"step":"SomebodyTypesRightCode","status":{"wrong":["None","One","Two"],"open":false},"response":{"Opens":{"for_right_code":true}},"next":{"open":true,"wrong":"None"},"source":{"number":"AC1","line":3}},
+   {"step":"SomebodyTypesRightCode","status":{"wrong":["None","One","Two"],"open":true},"source":{"number":"AC1","line":3}}
+  ]},
+  {"criterion": "AC2", "entries": [
+   {"step":"SomebodyTypesWrongCode","status":{"wrong":["None","One","Two"],"open":false},"response":{"Refuses":{"counted":true}},"next":{"wrong":{"after":"wrong"}},"source":{"number":"AC2","line":4}}
+  ]},
+  {"criterion": "AC3", "promises": ["P2"], "entries": [
+   {"step":"SomebodyTypesWrongCode","status":{"wrong":"Three"},"response":{"Refuses":{"counted":false}},"source":{"number":"AC3","line":5}},
+   {"step":"SomebodyTypesRightCode","status":{"wrong":"Three"},"response":{"Refuses":{"counted":false}},"source":{"number":"AC3","line":5}}
+  ]},
+  {"criterion": "AC5", "entries": [
+   {"step":"SomebodyTypesWrongCode","status":{"wrong":["None","One","Two"],"open":true},"source":{"number":"AC5","line":6}}
+  ]}
+ ],
+ "others": [
+  {"step":"SomebodyClosesDoor","status":{"open":true},"next":{"open":false},"source":{"number":"Use","line":2}},
+  {"step":"SomebodyClosesDoor","status":{"open":false},"source":{"number":"Use","line":2}}
+ ],
+ "notes": [
+  {"steps":["SomebodyTypesRightCode","SomebodyTypesWrongCode"],"response":{"Opens":{"for_right_code":false}},"next":{"opened_wrongly":true},"source":{"number":"P1","line":7}},
+  {"steps":["SomebodyTypesRightCode","SomebodyTypesWrongCode"],"status":{"wrong":"Three"},"response":{"Refuses":{"counted":true}},"next":{"answered_when_locked":true},"source":{"number":"P2","line":8}}
+ ],
+ "promises": [
+  {"promise":"P1","when":"Always","never":{"opened_wrongly":true},"source":{"number":"P1","line":7}},
+  {"promise":"P2","when":"Always","never":{"answered_when_locked":true},"source":{"number":"P2","line":8}},
+  {"promise":"P4","when":"Always","never":{"wrong":"Three","open":true},"source":{"number":"P4","line":9}}
+ ]
+}

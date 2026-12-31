@@ -1,0 +1,178 @@
+/// The plan as numbers: every name and every value is its place in a list. Only a plan without mistakes comes here.
+namespace pathstorm.plan
+
+/// The value of `slot` is one of `values`, or the value of one of the facts and notes in `same`. With `negate` it is none of them.
+/// `slot` is a place in a situation, or a part of the answer that a line of the notes watches.
+pub struct Cond { priv slot: u64, priv negate: bool, priv values: Vec<u64>, priv same: Vec<u64> }
+/// Where a new value comes from: it stands in the file, or it is the value of a fact or a note, or the next one of its list after that.
+@derive(Copy, Eq)
+pub enum Give { Value(u64), Same(u64), After(u64) }
+/// A new value for a fact, or for a part of the answer.
+@derive(Copy, Eq)
+pub struct Gift { priv slot: u64, priv give: Give }
+/// Can a death come between the answer and the writes? `Only`: the code does this one first, so the other death can't happen.
+@derive(Copy, Eq)
+pub enum Tears { Both, Never, Only(First) }
+
+/// `flow` and `entry`: its place in the file. `criterion`: `.None` if it stands in `others`, and then `flow` says nothing.
+/// `form`: the answer that it names, `.None` if it names none.
+pub struct Rule { priv id: u64, priv flow: u64, priv entry: u64, priv source: Source, priv criterion: Option<u64>, priv step: u64, priv status: Vec<Cond>, priv form: Option<u64>, priv parts: Vec<Gift>, priv next: Vec<Gift>, priv tears: Tears }
+/// It says "nothing happens": no change, and no answer or the one that means silence.
+pub fn Rule.is_quiet(r: Rule) -> bool { r.next.is_empty() && (r.form ?? 0) == 0 }
+
+/// What a line of the notes writes into a note: a new value as an entry gives it, or the value of this part of the answer.
+@derive(Copy)
+pub enum Write { New(Give), Said(u64) }
+/// Without steps it watches every step, and without a form every answer. `parts`: the conditions on the parts of this form.
+pub struct NoteRule { priv steps: Vec<u64>, priv status: Vec<Cond>, priv form: Option<u64>, priv parts: Vec<Cond>, priv next: Vec<(u64, Write)> }
+pub struct PromiseRule { priv when: When, priv never: Vec<Cond> }
+/// `id`: its place in the file.
+pub struct CaseRule { priv id: u64, priv criterion: u64, priv step: u64, priv form: u64, priv parts: Vec<Gift> }
+
+pub struct Numbers {
+    priv plan: PlanFile
+    /// The facts, and behind them the notes.
+    priv slots: Vec<Slot>
+    priv facts: u64
+    priv start: Vec<u64>
+    priv product: Vec<bool>
+    priv rules: Vec<Rule>
+    priv notes: Vec<NoteRule>
+    priv promises: Vec<PromiseRule>
+    priv cases: Vec<CaseRule>
+    /// The criterion of each flow and each case, once.
+    priv criteria: Vec<str>
+    /// Each criterion with each promise that it names, once.
+    priv named: Vec<(u64, str)>
+    /// The facts that a death sets back. `.None`: the process can't die.
+    priv forgets: Option<Vec<u64>>
+}
+
+pub fn Numbers.of(p: PlanFile) -> Numbers {
+    let slots = p.facts.clone()
+    slots.append_cloned(p.notes)
+    let criteria: Vec<str> = []
+    let named: Vec<(u64, str)> = []
+    let rules: Vec<Rule> = []
+    for i in 0..p.others.len() { rules.push(rule_of(p, slots, p.others[i], rules.len(), 0, i, .None)) }
+    for f in 0..p.flows.len() {
+        let flow = p.flows[f]
+        let criterion = criterion_of(flow.criterion, flow.promises, mut criteria, mut named)
+        for i in 0..flow.entries.len() { rules.push(rule_of(p, slots, flow.entries[i], rules.len(), f, i, .Some(criterion))) }
+    }
+    let cases: Vec<CaseRule> = []
+    for i in 0..p.cases.len() {
+        let c = p.cases[i]
+        let form = form_of(p, c.response.name)
+        cases.push(CaseRule { id: i, criterion: criterion_of(c.criterion, c.promises, mut criteria, mut named), step: step_of(p, c.step), form, parts: gifts_of(slots, p.answers[form].parts, c.response.parts) })
+    }
+    Numbers {
+        plan: p.clone()
+        start: [place_of(s.values, s.start) for s in slots]
+        product: [s.by == .Product for s in p.steps]
+        notes: [note_rule_of(p, slots, n) for n in p.lines]
+        promises: [PromiseRule { when: x.when, never: conds_of(slots, slots, x.never) } for x in p.promises]
+        forgets: match p.dies { .Forgets(names) => .Some([slot_of(slots, name) for name in names]), .Cannot(_) => .None }
+        facts: p.facts.len()
+        slots, rules, cases, criteria, named
+    }
+}
+
+// The lists have every name and every value, or the plan would have been refused.
+priv fn place_of(values: Vec<Value>, v: Value) -> u64 { values.find_index({ x => x == v }) ?? 0 }
+priv fn slot_of(slots: Vec<Slot>, name: str) -> u64 { slots.find_index({ s => s.name == name }) ?? 0 }
+priv fn step_of(p: PlanFile, name: str) -> u64 { p.steps.find_index({ s => s.name == name }) ?? 0 }
+priv fn form_of(p: PlanFile, name: str) -> u64 { p.answers.find_index({ a => a.name == name }) ?? 0 }
+priv fn criterion_of(name: str, promises: Vec<str>, mut criteria: Vec<str>, mut named: Vec<(u64, str)>) -> u64 {
+    let known = criteria.find_index({ c => c == name })
+    if known.is_none() { criteria.push(name.clone()) }
+    let criterion = known ?? criteria.len() - 1
+    for x in promises { if !named.contains((criterion, x.clone())) { named.push((criterion, x.clone())) } }
+    criterion
+}
+/// `targets`: where the names of the conditions stand. It is `slots`, or the parts of an answer.
+priv fn conds_of(slots: Vec<Slot>, targets: Vec<Slot>, all: Vec<Condition>) -> Vec<Cond> {
+    let found: Vec<Cond> = []
+    for c in all {
+        let slot = slot_of(targets, c.name)
+        let cond = Cond { slot, negate: c.negate, values: [], same: [] }
+        for w in c.any { match w { .Is(v) => cond.values.push(place_of(targets[slot].values, v)), .Same(name) => cond.same.push(slot_of(slots, name)) } }
+        found.push(cond)
+    }
+    found
+}
+priv fn give_of(slots: Vec<Slot>, target: Slot, put: Put) -> Give {
+    match put { .Is(v) => .Value(place_of(target.values, v)), .Same(name) => .Same(slot_of(slots, name)), .After(name) => .After(slot_of(slots, name)), .Said(_) => .Value(0) }
+}
+priv fn gifts_of(slots: Vec<Slot>, targets: Vec<Slot>, all: Vec<Change>) -> Vec<Gift> {
+    let found: Vec<Gift> = []
+    for c in all { let slot = slot_of(targets, c.name); found.push(Gift { slot, give: give_of(slots, targets[slot], c.put) }) }
+    found
+}
+priv fn rule_of(p: PlanFile, slots: Vec<Slot>, e: Entry, id: u64, flow: u64, entry: u64, criterion: Option<u64>) -> Rule {
+    let form: Option<u64> = if e.response is .Some(says) { .Some(form_of(p, says.name)) } else { .None }
+    let parts: Vec<Gift> = if e.response is .Some(says) { gifts_of(slots, p.answers[form ?? 0].parts, says.parts) } else { [] }
+    let tears: Tears = if e.together.is_some() { .Never } else if e.first is .Some(first) { .Only(first) } else { .Both }
+    Rule { id, flow, entry, source: e.source.clone(), criterion, step: step_of(p, e.step), status: conds_of(slots, slots, e.status), form, parts, next: gifts_of(slots, slots, e.next), tears }
+}
+priv fn note_rule_of(p: PlanFile, slots: Vec<Slot>, n: NoteLine) -> NoteRule {
+    let form: Option<u64> = if n.response is .Some(heard) { .Some(form_of(p, heard.name)) } else { .None }
+    let targets = p.answers[form ?? 0].parts.clone()
+    let next: Vec<(u64, Write)> = []
+    for c in n.next {
+        let slot = slot_of(slots, c.name)
+        next.push((slot, if c.put is .Said(part) { .Said(slot_of(targets, part)) } else { .New(give_of(slots, slots[slot], c.put)) }))
+    }
+    NoteRule { steps: [step_of(p, s) for s in n.steps], status: conds_of(slots, slots, n.status), form, parts: if n.response is .Some(heard) { conds_of(slots, targets, heard.parts) } else { [] }, next }
+}
+
+// ---------- What one part of the plan says in one situation
+
+/// Does this value of a fact, a note or a part of the answer meet the condition? `now`: the value of each fact, and then of each note.
+pub fn Cond.is_met(c: Cond, now: [u64], value: u64) -> bool {
+    for v in c.values { if v == value { return !c.negate } }
+    for s in c.same { if now[s] == value { return !c.negate } }
+    c.negate
+}
+priv fn fits(now: [u64], status: Vec<Cond>) -> bool {
+    for c in status { if !c.is_met(now, now[c.slot]) { return false } }
+    true
+}
+/// The new value, read before the step. `.None`: it is the one after the last value of its list.
+priv fn value_of(now: [u64], give: Give, target: Slot) -> Option<u64> {
+    match give {
+        .Value(v) => .Some(v),
+        .Same(slot) => .Some(now[slot]),
+        .After(slot) => if now[slot] + 1 < target.values.len() { .Some(now[slot] + 1) } else { .None },
+    }
+}
+
+/// What two entries give differently: if anything happens at all, the answer, a part of this answer, or a fact.
+/// Or the note into which two lines of the notes write different values, by its place in a situation, or the whole answer of two cases.
+@derive(Copy, Eq)
+pub enum About { Happens, Form, Part { form: u64, part: u64 }, Fact(u64), Note(u64), Response }
+/// Two entries, two lines of the notes or two cases that disagree, by their numbers.
+@derive(Copy, Eq)
+pub struct Clash { priv one: u64, priv other: u64, priv about: About }
+
+/// Everything that these entries, which all fit here, give differently, two by two. What stands after the last value of a list differs from every value of it.
+/// "Nothing happens" is no value: it disagrees with every answer and every change, also with one that would change nothing here.
+pub fn Numbers.clashes(n: Numbers, now: [u64], here: Vec<view Rule>) -> Vec<Clash> {
+    let found: Vec<Clash> = []
+    for i in 0..here.len() { for k in i + 1..here.len() {
+        let a = here[i]
+        let b = here[k]
+        if a.is_quiet() != b.is_quiet() { found.push(Clash { one: a.id, other: b.id, about: .Happens }); continue }
+        if a.form is .Some(f) && b.form is .Some(g) {
+            if f == g { for part in differing(now, a.parts, b.parts, n.plan.answers[f].parts) { found.push(Clash { one: a.id, other: b.id, about: .Part { form: f, part } }) } }
+            else { found.push(Clash { one: a.id, other: b.id, about: .Form }) }
+        }
+        for fact in differing(now, a.next, b.next, n.slots) { found.push(Clash { one: a.id, other: b.id, about: .Fact(fact) }) }
+    } }
+    found
+}
+priv fn differing(now: [u64], a: Vec<Gift>, b: Vec<Gift>, slots: Vec<Slot>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for x in a { for y in b { if x.slot == y.slot && value_of(now, x.give, slots[x.slot]) != value_of(now, y.give, slots[y.slot]) { found.push(x.slot) } } }
+    found
+}

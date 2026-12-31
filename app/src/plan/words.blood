@@ -1,0 +1,5 @@
+/// The result for people: the verdict, the sentence of the plan that breaks, the steps to it, and what was taken for granted.
+namespace pathstorm.plan
+
+/// `words`: the plan in words. Empty: nobody can read them, and then only numbers and lines are shown.
+pub fn plan_text(result: PlanResult, plan: PlanFile, words: str, lang: Lang) -> str { "$words${result.situations}${plan.name}${lang == .En}" }

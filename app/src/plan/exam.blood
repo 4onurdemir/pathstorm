@@ -1,0 +1,225 @@
+/// Does the plan prove anything? The tool takes away one criterion at a time, and changes one answer at a time, only in memory.
+/// If nothing goes wrong then, a criterion doesn't count, or a promise can't break, and "it holds" would be worth nothing.
+namespace pathstorm.plan
+
+/// Why nobody knows. A new reason is a new variant.
+@derive(Copy, Eq)
+pub enum Doubt {
+    /// The plan has no promise.
+    NoPromise,
+    /// The product does no step, in no place of the walk and in no case, and it answers no step of others.
+    NoProductStep,
+    Stopped { limit: u64 },
+    /// This case can't happen at the start, so nobody tried it.
+    NotTried { case: u64 },
+    /// A list ends too early for an entry of this step, so nobody knows what the product does there.
+    StopsStep { step: u64 },
+    /// The same for this line of the notes, so nobody knows the real value of its note.
+    StopsNote { line: u64 },
+    /// The walk reached no end, so nobody checked this line about it.
+    NoEnd { line: u64 },
+    /// The step of this entry happens in no place that it covers.
+    Unused { rule: u64 },
+    /// The walk without this criterion proves nothing wrong, so nobody would notice that it is gone.
+    NotNoticed { criterion: u64 },
+    /// The walk without this criterion stopped, so nobody knows about the rest of it.
+    StoppedWithout { criterion: u64, limit: u64 },
+    /// So many walks for a wrong answer stopped.
+    StoppedWrong { walks: u64, limit: u64 },
+    /// So many searches for what people can hear stopped.
+    StoppedHearing { searches: u64, limit: u64 },
+    /// This line of a promise breaks for no wrong answer, and also not when a criterion is gone.
+    NeverBreaks { line: u64 },
+    /// A criterion names a promise that breaks for none of its own wrong answers. `named`: the place of the two in the list.
+    NotForIts { named: u64 },
+    /// This line of the notes changes a note in no walk and for no case.
+    UnusedNote { line: u64 },
+}
+
+/// One value that a criterion gives: a part of the answer or a fact of the next status of a rule, or a part of the answer of a case. `at`: its place there.
+@derive(Copy, Eq)
+pub enum Given { Part { rule: u64, at: u64 }, Next { rule: u64, at: u64 }, Case { case: u64, at: u64 } }
+/// One wrong answer: another value in place of this one.
+@derive(Copy, Eq)
+pub struct Wrong { priv given: Given, priv give: Give }
+/// A wrong answer that people would hear and no promise forbids, and the shortest way to hear it. A case needs no way.
+pub struct HeardWrong { priv wrong: Wrong, priv way: Vec<Act> }
+
+pub struct Exam {
+    priv walk: Walk
+    priv circle: Option<CircleAt>
+    priv look: Look
+    priv doubts: Vec<Doubt>
+    priv heard: Vec<HeardWrong> = []
+    /// For so many wrong answers the walk finds something else than a broken promise.
+    priv others: u64 = 0
+}
+/// Something is wrong with the plan itself.
+pub fn Exam.found(e: Exam) -> bool { e.walk.found() || e.circle.is_some() }
+
+/// What the walks proved. `broke`: each criterion with each line of a promise that broke without it, or for a wrong answer of it. `idle`: the lines of the notes that changed no note so far.
+priv struct Proved { priv broke: Vec<(u64, u64)>, priv idle: Vec<u64> }
+priv fn Proved.add(mut p: Proved, criterion: u64, breaks: Vec<BreakAt>, wrote: Vec<u64>) {
+    for b in breaks { if !p.broke.contains((criterion, b.line)) { p.broke.push((criterion, b.line)) } }
+    if !wrote.is_empty() { p.idle.retain({ l => !wrote.contains(l) }) }
+}
+
+pub fn World.examine(mut w: World, n: Numbers, limit: u64) -> Exam {
+    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let walk = w.walk(n, p, limit, false)
+    let circle = w.circle(n, p, walk)
+    let look = w.look(n, p, walk)
+    let e = Exam { walk, circle, look, doubts: [] }
+    let found = e.found()
+    // Each reason, because UNSURE names them all.
+    if !found && n.promises.is_empty() { e.doubts.push(.NoPromise) }
+    if !found && !e.walk.stopped && !e.look.acts { e.doubts.push(.NoProductStep) }
+    if e.walk.stopped { e.doubts.push(.Stopped { limit }) }
+    for case in e.walk.untried { e.doubts.push(.NotTried { case }) }
+    for step in e.look.stuck_steps { e.doubts.push(.StopsStep { step }) }
+    for line in e.look.stuck_lines { e.doubts.push(.StopsNote { line }) }
+    // What a plan proves is a question only if its walk found nothing.
+    if found { return e }
+    if !e.walk.ended { for line in 0..n.promises.len() { if n.promises[line].when == .InTheEnd { e.doubts.push(.NoEnd { line }) } } }
+    // Behind its limit the walk can still come to an entry that it didn't use yet.
+    if !e.walk.stopped { for rule in 0..n.rules.len() { if !e.look.used[rule] { e.doubts.push(.Unused { rule }) } } }
+    let proved = Proved { broke: [], idle: [l for l in 0..n.notes.len()] }
+    let wrote = w.wrote(n, p, e.walk, proved.idle)
+    proved.idle.retain({ l => !wrote.contains(l) })
+    for criterion in 0..n.criteria.len() { w.leave_out(n, p, criterion, limit, mut e, mut proved) }
+    // A wrong answer shows something only if everything else is right.
+    if e.doubts.is_empty() { w.try_wrong_answers(n, p, limit, mut e, mut proved) }
+    e
+}
+
+/// Walks the plan without this criterion. It counts if this walk finds something wrong.
+priv fn World.leave_out(mut w: World, n: Numbers, p: Product, criterion: u64, limit: u64, mut e: Exam, mut proved: Proved) {
+    let tables = w.tables.len()
+    let other = w.without(n, p, criterion)
+    let walk = w.walk(n, other, limit, false)
+    if walk.stopped { e.doubts.push(.StoppedWithout { criterion, limit }) } else {
+        proved.add(criterion, walk.breaks, w.wrote(n, other, walk, proved.idle))
+        if !walk.found() && w.circle(n, other, walk).is_none() { e.doubts.push(.NotNoticed { criterion }) }
+    }
+    w.tables.truncate(tables)
+}
+
+// ---------- One wrong answer after the other
+
+/// Every wrong answer. An entry that says "nothing happens" gives no value, and what others do by themselves is no answer of the product.
+pub fn Numbers.wrong_answers(n: Numbers) -> Vec<Wrong> {
+    let all: Vec<Wrong> = []
+    for r in n.rules {
+        if r.criterion.is_none() { continue }
+        for at in 0..r.parts.len() { n.add_wrong(.Part { rule: r.id, at }, r.parts[at], n.plan.answers[r.form ?? SILENT].parts, mut all) }
+        for at in 0..r.next.len() { n.add_wrong(.Next { rule: r.id, at }, r.next[at], n.slots, mut all) }
+    }
+    for c in n.cases { for at in 0..c.parts.len() { n.add_wrong(.Case { case: c.id, at }, c.parts[at], n.plan.answers[c.form].parts, mut all) } }
+    all
+}
+/// Every other value of the list, and the value that each fact with this list has before the step. For a change this can be the same fact, and then the product forgets the change.
+/// Only what stands in the file is left out. Another one can still say the same in some places, and then the walk shows no difference there.
+priv fn Numbers.add_wrong(n: Numbers, given: Given, right: Gift, slots: Vec<Slot>, mut all: Vec<Wrong>) {
+    let values = slots[right.slot].values
+    let gives: Vec<Give> = [.Value(v) for v in 0..values.len()]
+    for f in 0..n.facts { if n.slots[f].values == values { gives.push(.Same(f)) } }
+    for give in gives { if give != right.give { all.push(Wrong { given, give }) } }
+}
+
+priv fn World.try_wrong_answers(mut w: World, n: Numbers, p: Product, limit: u64, mut e: Exam, mut proved: Proved) {
+    let walks: u64 = 0
+    let searches: u64 = 0
+    for wrong in n.wrong_answers() {
+        let tables = w.tables.len()
+        let r = match wrong.given {
+            .Case { case, at } => { w.try_wrong_case(n, p, wrong, case, at, mut e, mut proved); continue },
+            .Part { rule, at } => { let r = n.rules[rule].clone(); r.parts[at].give = wrong.give; r },
+            .Next { rule, at } => { let r = n.rules[rule].clone(); r.next[at].give = wrong.give; r },
+        }
+        let other = w.with_rule(n, p, r)
+        let walk = w.walk(n, other, limit, false)
+        if walk.stopped { walks += 1 } else {
+            proved.add(r.criterion ?? 0, walk.breaks, w.wrote(n, other, walk, proved.idle))
+            if !walk.breaks.is_empty() {}
+            else if walk.found() || w.circle(n, other, walk).is_some() { e.others += 1 }
+            else {
+                match w.way_to_hear(n, p, other, limit) { .Way(way) => e.heard.push(HeardWrong { wrong, way: way.clone() }), .Nobody => {}, .Stopped => { searches += 1 } }
+            }
+        }
+        w.tables.truncate(tables)
+    }
+    if walks > 0 { e.doubts.push(.StoppedWrong { walks, limit }) }
+    if searches > 0 { e.doubts.push(.StoppedHearing { searches, limit }) }
+    // Behind a walk that stopped, each line could still break or change a note. So nobody says that it doesn't.
+    if walks > 0 { return }
+    for line in 0..n.promises.len() { if !proved.broke.any({ b => b.1 == line }) { e.doubts.push(.NeverBreaks { line }) } }
+    for named in 0..n.named.len() {
+        let (criterion, promise) = n.named[named]
+        if !proved.broke.any({ b => b.0 == criterion && n.plan.promises[b.1].promise == promise }) { e.doubts.push(.NotForIts { named }) }
+    }
+    for line in proved.idle { e.doubts.push(.UnusedNote { line }) }
+}
+/// A wrong answer of a case is tried alone, and nothing is walked. People hear it at once.
+priv fn World.try_wrong_case(mut w: World, n: Numbers, p: Product, wrong: Wrong, case: u64, at: u64, mut e: Exam, mut proved: Proved) {
+    let c = p.cases[case].clone()
+    c.parts[at].give = wrong.give
+    // Only this case, so that nothing else counts for it.
+    let other = Product { tables: p.tables.clone(), cases: [c.clone()], walked: [], own: [] }
+    let start = w.start
+    let heard = w.reply_of(n, p, case) != w.reply_of(n, other, 0)
+    match w.tried(n, other, 0) {
+        .Clash => { e.others += 1 },
+        .To(next) => {
+            // The start breaks no line here, or nobody would try a wrong answer.
+            let lines = w.forbids(n, next, .Always)
+            let breaks = [BreakAt { line, at: 0, case: .Some(case) } for line in w.lists[lines]]
+            let wrote: Vec<u64> = []
+            if w.reply_of(n, other, 0) is .Some(reply) { w.changed_at(n, start, c.step, reply, proved.idle, mut wrote) }
+            proved.add(c.criterion, breaks, wrote)
+            if breaks.is_empty() && heard { e.heard.push(HeardWrong { wrong, way: [] }) }
+        },
+        _ => { if heard { e.heard.push(HeardWrong { wrong, way: [] }) } },
+    }
+}
+
+// ---------- What people hear
+
+/// The shortest way on which the right and the wrong product give different answers, if there is one.
+priv enum Hearing { Way(Vec<Act>), Nobody, Stopped }
+/// Both products make the same moves, side by side, and only their facts count. If a step can't happen in the wrong one, that one is silent, and its facts stay.
+priv fn World.way_to_hear(mut w: World, n: Numbers, right: Product, wrong: Product, limit: u64) -> Hearing {
+    let first = w.facts_of[w.start]
+    let seen: Map<(u64, u64), (u64, Act)> = Map.new()
+    seen.insert((first, first), (0, .Dies))
+    let i: u64 = 0
+    while i < seen.len() {
+        let (a, b) = seen.keys_view()[i]
+        let next: Vec<(u64, u64, Act)> = []
+        for s in right.walked {
+            let .Goes(x) = w.deed(n, right.tables[s], a) else { continue }
+            let other = w.deed(n, wrong.tables[s], b)
+            let reply = if other is .Goes(y) { y.reply } else { SILENT }
+            if x.reply != reply { return .Way(way_back(seen, i, .Does(s))) }
+            let dead = if other is .Goes(_) || n.forgets.is_none() { b } else { w.facts_dead(n, b) }
+            let (after, answered, wrote) = if other is .Goes(y) { (y.after, y.answered, y.wrote) } else { (b, dead, dead) }
+            next.push((x.after, after, .Does(s)))
+            if x.dies_answered { next.push((x.answered, answered, .Answers(s))) }
+            if x.dies_wrote { next.push((x.wrote, wrote, .Writes(s))) }
+        }
+        if n.forgets.is_some() { next.push((w.facts_dead(n, a), w.facts_dead(n, b), .Dies)) }
+        for (x, y, act) in next {
+            if seen.contains((x, y)) { continue }
+            if seen.len() >= limit { return .Stopped }
+            seen.insert((x, y), (i, act))
+        }
+        i += 1
+    }
+    .Nobody
+}
+priv fn way_back(seen: Map<(u64, u64), (u64, Act)>, at: u64, last: Act) -> Vec<Act> {
+    let way: Vec<Act> = [last]
+    let i = at
+    while i != 0 { let (from, act) = seen.values_view()[i]; way.push(act); i = from }
+    way.reverse()
+    way
+}

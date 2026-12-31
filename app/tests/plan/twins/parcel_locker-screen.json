@@ -1,0 +1,19 @@
+{
+ "name": "parcel_locker-screen",
+ "doc": "parcel_locker-screen.md",
+ "types": {"facts":{"lit":{"values":[false,true],"start":false}},"notes":{"rude":{"values":[false,true],"start":false}},"answers":{"Nothing":{},"Greets":{"friendly":[false,true]}}},
+ "dies": {"cannot":"the original knows no death of the process"},
+ "steps": [
+  {"name":"ScreenGreets","by":"Product","answers":["Greets"],"source":{"number":"Use","line":2}}
+ ],
+ "flows": [],
+ "notes": [
+  {"steps":["ScreenGreets"],"response":{"Greets":{"friendly":false}},"next":{"rude":true},"source":{"number":"P3","line":4}}
+ ],
+ "promises": [
+  {"promise":"P3","when":"Always","never":{"rude":true},"source":{"number":"P3","line":4}}
+ ],
+ "cases": [
+  {"criterion":"AC4","promises":["P3"],"step":"ScreenGreets","response":{"Greets":{"friendly":true}},"source":{"number":"AC4","line":3}}
+ ]
+}
