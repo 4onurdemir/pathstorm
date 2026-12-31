@@ -1,6 +1,5 @@
 /** Reads a value table and says everything that is wrong with it at once. */
 import { readFile } from 'node:fs/promises'
-import { isDeepStrictEqual } from 'node:util'
 import { canHold } from './pairwise.ts'
 import { ENVIRONMENT, NORMAL, type ValueTable } from './types.ts'
 
@@ -21,6 +20,11 @@ export function valueTableProblems(value: unknown): string[] {
     for (const key of required) if (!isText(bag[key])) out.push(`${at}: ${key} is missing or not a text`)
     for (const key of optional) if (bag[key] !== undefined && !isText(bag[key])) out.push(`${at}: ${key} must be a text; leave it out if there is none`)
   }
+  const steps = (at: string, bag: Bag, mayBeEmpty: boolean) => {
+    if (bag.at === undefined) return
+    if (!Array.isArray(bag.at) || !bag.at.every(isText)) out.push(`${at}: at must be a list of step ids`)
+    else if (bag.at.length === 0 && !mayBeEmpty) out.push(`${at}: at is empty; leave it out if no step fits`)
+  }
   const list = (key: string, required: boolean): unknown[] => {
     if (value[key] === undefined && !required) return []
     if (Array.isArray(value[key])) return value[key]
@@ -32,8 +36,9 @@ export function valueTableProblems(value: unknown): string[] {
   list('fields', true).forEach((field, i) => {
     if (!isBag(field)) { out.push(`fields[${i}] must be an object`); return }
     const at = isText(field.field) ? `field ${field.field}` : `fields[${i}]`
-    keys(at, field, ['field', 'text', 'classes'])
-    texts(at, field, ['field', 'text'], [])
+    keys(at, field, ['field', 'text', 'classes', 'at', 'with', 'ordinary', 'note'])
+    texts(at, field, ['field', 'text'], ['ordinary', 'note'])
+    steps(at, field, false)
     if (field.field === ENVIRONMENT) out.push(`${at}: the name "${ENVIRONMENT}" is reserved for conditions; choose another`)
     const names = new Set<string>()
     if (isText(field.field)) {
@@ -41,33 +46,35 @@ export function valueTableProblems(value: unknown): string[] {
       else known.set(field.field, names)
     }
     if (!Array.isArray(field.classes) || field.classes.length === 0) { out.push(`${at}: classes must be a list with at least one class`); return }
-    const values: { name: string; value: unknown }[] = []
     let valid = false, unclear = false
     field.classes.forEach((c: unknown, j) => {
       if (!isBag(c)) { out.push(`${at}, classes[${j}] must be an object`); unclear = true; return }
       const name = isText(c.class) ? c.class : `classes[${j}]`, here = `${at}, class ${name}`
-      keys(here, c, ['class', 'value', 'valid', 'expected', 'changesOrder', 'source'])
-      texts(here, c, ['class', 'source'], ['expected', 'changesOrder'])
+      keys(here, c, ['class', 'value', 'valid', 'expected', 'changesOrder', 'at', 'source', 'note'])
+      texts(here, c, ['class', 'source'], ['expected', 'changesOrder', 'note'])
+      steps(here, c, true)
       if (names.has(name)) out.push(`${here} appears twice`)
       names.add(name)
       if (c.value === undefined) out.push(`${here}: value is missing; write the value itself, null is allowed`)
-      else {
-        const same = values.find((v) => isDeepStrictEqual(v.value, c.value))
-        if (same) out.push(`${here} has the same value as class ${same.name}`)
-        else values.push({ name, value: c.value })
-      }
       if (typeof c.valid !== 'boolean') { out.push(`${here}: valid must be true or false`); unclear = true }
       else valid ||= c.valid
     })
     if (!valid && !unclear) out.push(`${at}: needs at least one valid class, otherwise no other field can be tried without an error in this one`)
+    if (isText(field.ordinary) && !field.classes.some((c: unknown) => isBag(c) && c.class === field.ordinary && c.valid === true)) out.push(`${at}: ordinary must name one of its valid classes`)
   })
+  for (const field of Array.isArray(value.fields) ? value.fields : []) {
+    if (!isBag(field) || field.with === undefined) continue
+    if (!Array.isArray(field.with)) { out.push(`field ${field.field}: with must be a list of field names`); continue }
+    for (const other of field.with) if (other === field.field || !known.has(other)) out.push(`field ${field.field}: with names ${other === field.field ? 'the field itself' : `unknown field ${JSON.stringify(other)}`}`)
+  }
 
   const conditions = new Set<string>()
   list('environment', false).forEach((c, i) => {
     if (!isBag(c)) { out.push(`environment[${i}] must be an object`); return }
     const at = isText(c.condition) ? `condition ${c.condition}` : `environment[${i}]`
-    keys(at, c, ['condition', 'text', 'expected', 'source'])
-    texts(at, c, ['condition', 'text', 'source'], ['expected'])
+    keys(at, c, ['condition', 'text', 'expected', 'at', 'source', 'note'])
+    texts(at, c, ['condition', 'text', 'source'], ['expected', 'note'])
+    steps(at, c, false)
     if (!isText(c.condition)) return
     if (c.condition === NORMAL) out.push(`${at}: the name "${NORMAL}" is reserved for "nothing is wrong"`)
     if (conditions.has(c.condition)) out.push(`${at} appears twice`)

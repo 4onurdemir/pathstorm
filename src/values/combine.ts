@@ -1,27 +1,36 @@
 /**
- * Puts the rows of a value table on scenarios that so far only have an order of steps. No product of the two:
- * at most one scenario per order plus one per row.
+ * Adds the values of a table to scenarios that so far only have an order of steps. The orders stay as they are;
+ * each row of values becomes one scenario of its own, so there is no product of the two.
  *
- * - A row of ordinary values goes onto an order that has none yet. Values that change the order choose first,
- *   among the orders with their step.
- * - A row with an invalid value or a condition always gets a copy of an order: it may stop the steps early, and
- *   the order itself must still be tried without it.
- * - Orders left over get a row again only if that brings a value that changes the order to a step it changes.
+ * - A valid value that changes the order goes on a whole order whose last two steps, the ones it was chosen for,
+ *   include the step it changes, if there is such an order: an ordinary order if there is one, and another one for each value of a field.
+ * - Any other value matters at one step only: the scenario is the shortest way there and ends there.
+ * - A value that belongs to no step is tried without an order: one step, layer "data" only.
  *
- * The result is ranked, and `limit` cuts it off at the end, so a smaller limit gives the start of the same list.
+ * With a limit every kind of scenario keeps a share, and what is left goes to the kinds in the order of `KINDS`.
  */
-import { pairwise, rowCovers, type Pair, type Pairwise, type Row, type ValueRef } from './pairwise.ts'
-import { ENVIRONMENT, NORMAL, type Expected, type Layer, type Scenario, type ValueTable } from './types.ts'
+import type { Lang } from '../cli/text.ts'
+import { pairwise, rowCovers, rowHas, sameValue, type Pair, type Pairwise, type Row, type ValueRef } from './pairwise.ts'
+import { ENVIRONMENT, UNDECIDED, type Expected, type Layer, type Scenario, type ValueTable } from './types.ts'
+import { valueWords, type ValueWords } from './words.ts'
 
-export type CombineOptions = { /** The most scenarios to return. */ limit?: number }
+/** Severe orders, values that change the order, other values at a step, other orders, values without a step. */
+export const KINDS = ['severe', 'changes', 'value', 'order', 'data'] as const
+export type Kind = typeof KINDS[number]
+export type CombineOptions = { /** The most scenarios to return. */ limit?: number; lang?: Lang }
 export type Coverage = {
-  /** `total`: pairs that can occur. `missing`: those of them that no returned scenario has. */
+  kinds: Record<Kind, { total: number; kept: number }>
+  /** Linked pairs that can occur; `missing`: those of them that no returned scenario has. */
   pairs: { total: number; covered: number; missing: Pair[]; impossible: Pairwise['impossible'] }
   /** `missing` includes the classes that the constraints never allow. */
   values: { total: number; covered: number; missing: ValueRef[] }
   orders: { total: number; covered: number; /** Ids. */ missing: string[] }
   /** For each value that changes the order: its steps, how many orders have one of them, and how many of those it is tried on. */
   changesOrder: (ValueRef & { how: string; steps: string[]; orders: number; tried: number })[]
+  /** Values that belong to no step. `lost`: `at` names steps, but no scenario has them. */
+  withoutStep: (ValueRef & { lost: boolean })[]
+  /** What the fields have that a scenario does not mention. */
+  ordinary: ValueRef[]
   /** Values and conditions without an expected result. */
   decisions: ValueRef[]
   /** The same in sentences, for a report. */
@@ -29,18 +38,47 @@ export type Coverage = {
 }
 export type Combined = { scenarios: Scenario[]; coverage: Coverage }
 
-type Change = ValueRef & { how: string; steps: string[]; /** Per order: 0 has no such step, 1 only refused, 2 accepted. */ weight: number[]; tried: Set<number> }
-type Candidate = { order: number; row: number | null; /** First scenario of this order. */ first: boolean; hits: number; repeat: boolean }
-const RANK = { high: 0, medium: 1, low: 2 }
-const say = (x: ValueRef) => `${x.field}=${x.class}`
-
-/** The step ids that a `changesOrder` text names: "send: two parts", or an id anywhere in the sentence. */
-function stepsIn(text: string, ids: Set<string>): string[] {
-  const head = text.split(':', 1)[0]!.trim()
-  if (ids.has(head)) return [head]
-  const words = new Set(text.match(/[\p{L}\p{N}_-]+/gu) ?? [])
-  return [...ids].filter((id) => words.has(id))
+type Entry = ValueRef & {
+  /** Field and class for a reader. */
+  label: string; name: string; value: string; expected?: string; note?: string; source: string
+  /** Steps where it matters, best first; those it changes; and whether `at` named only unknown ones. */
+  at: string[]; moves: string[][]; how?: string; lost: boolean
 }
+type Placed = { kind: Kind; order: number | null; row: Row | null; scenario: Scenario; group: string; sort: number }
+const RANK = { high: 0, medium: 1, low: 2 }
+
+/** The steps that a `changesOrder` text names, as alternatives: "send, stop > send: ...", or else ids anywhere in the sentence. */
+function stepsIn(text: string, ids: Set<string>): string[][] {
+  const head = text.split(':', 1)[0]!.split(',').map((x) => x.split('>').map((s) => s.trim()))
+  if (text.includes(':') && head.flat().every((x) => ids.has(x))) return head
+  const words = new Set(text.match(/[\p{L}\p{N}_-]+/gu) ?? [])
+  return [...ids].filter((id) => words.has(id)).map((id) => [id])
+}
+/** Where the last of these steps is done, if they are done one after the other; -1 if not. */
+function endOf(run: string[], steps: Scenario['steps'], refusedToo = false): number {
+  let at = -1
+  for (const step of run) {
+    at = steps.findIndex((s, i) => i > at && s.step === step && (refusedToo || s.result === 'accepted'))
+    if (at < 0) return -1
+  }
+  return at
+}
+/** Without the technical remark that a long name ends with. */
+const brief = (name: string) => name.replace(/\s*(\[[^\]]*\]|\([^()]*\))$/, '') || name
+
+function entriesOf(table: ValueTable, ids: Set<string>): Entry[] {
+  const known = (at: string[] | undefined) => ({ at: (at ?? []).filter((s) => ids.has(s)), lost: (at ?? []).length > 0 && !at!.some((s) => ids.has(s)) })
+  return [
+    ...table.fields.flatMap((f) => f.classes.map((c): Entry => ({
+      field: f.field, class: c.class, label: brief(f.text), name: brief(c.class), value: typeof c.value === 'string' ? c.value : JSON.stringify(c.value),
+      expected: c.expected, note: c.note, source: c.source, how: c.changesOrder, moves: c.changesOrder === undefined ? [] : stepsIn(c.changesOrder, ids), ...known(c.at ?? f.at),
+    }))),
+    ...table.environment.map((c): Entry => ({
+      field: ENVIRONMENT, class: c.condition, label: '', name: c.text.replace(/\.$/, ''), value: c.text, expected: c.expected, note: c.note, source: c.source, moves: [], ...known(c.at),
+    })),
+  ]
+}
+const say = (e: Entry) => e.label === '' ? e.name : `${e.label}: ${e.name}`
 
 function checkOrders(orders: Scenario[]) {
   const problems: string[] = [], seen = new Set<string>()
@@ -54,136 +92,187 @@ function checkOrders(orders: Scenario[]) {
   if (problems.length > 0) throw new Error(`cannot combine:\n${problems.map((p) => `- ${p}`).join('\n')}`)
 }
 
+function groupBy<T>(list: T[], key: (x: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>()
+  for (const x of list) { const k = key(x), of = out.get(k); if (of) of.push(x); else out.set(k, [x]) }
+  return out
+}
+
+/** Compares lists of numbers, the first difference decides. */
+const before = (x: number[], y: number[]) => { const i = x.findIndex((v, k) => v !== y[k]); return i < 0 ? 0 : x[i]! - y[i]! }
+function least<T>(list: T[], cost: (x: T) => number[] | null): T | undefined {
+  let best: { x: T; cost: number[] } | undefined
+  for (const x of list) { const c = cost(x); if (c && (!best || before(c, best.cost) < 0)) best = { x, cost: c } }
+  return best?.x
+}
+
 /** Expects a table without problems (`parseValueTable`). The same input always gives the same result. */
 export function combineScenarios(orders: Scenario[], table: ValueTable, options: CombineOptions = {}): Combined {
-  const { limit = Infinity } = options
+  const { limit = Infinity, lang = 'en' } = options, w = valueWords[lang]
   if (limit !== Infinity && (!Number.isInteger(limit) || limit < 1)) throw new Error('limit must be a whole number of at least 1')
   checkOrders(orders)
-  const { rows, pairs, impossible, neverUsed } = pairwise(table)
-  const ids = new Set(orders.flatMap((o) => o.steps.map((s) => s.step)))
-  const changes: Change[] = table.fields.flatMap((f) => f.classes.filter((c) => c.changesOrder !== undefined).map((c) => {
-    const steps = stepsIn(c.changesOrder!, ids)
-    const weight = orders.map((o) => Math.max(0, ...o.steps.filter((s) => steps.includes(s.step)).map((s) => s.result === 'accepted' ? 2 : 1)))
-    return { field: f.field, class: c.class, how: c.changesOrder!, steps, weight, tried: new Set<number>() }
-  }))
-  const changesOf = rows.map((row) => changes.filter((c) => row.classes[c.field] === c.class))
-  const hits = (order: number, row: number) => changesOf[row]!.reduce((n, c) => n + c.weight[order]!, 0)
+  const found = pairwise(table), entries = entriesOf(table, new Set(orders.flatMap((o) => o.steps.map((s) => s.step))))
+  const entry = (ref: ValueRef) => entries.find((e) => sameValue(e, ref))!
+  const taken = new Set(orders.map((o) => o.id)), uses = new Set<string>(), all = orders.map((_, i) => i)
 
-  // Which row goes on which order.
-  const uses = orders.map(() => 0), all: Candidate[] = []
-  const place = (order: number, row: number | null, repeat = false) => {
-    all.push({ order, row, first: row === null || (rows[row]!.alone === null && uses[order] === 0), hits: row === null ? 0 : hits(order, row), repeat })
-    if (row === null) return
-    uses[order]!++
-    for (const c of changesOf[row]!) if (c.weight[order]! > 0) c.tried.add(order)
+  const known = new Map<string, number[]>()
+  /** `endOf` for every order; the same few runs of steps are asked for again and again. */
+  const ends = (run: string[], refusedToo = false) => {
+    const key = `${refusedToo} ${run.join('>')}`, had = known.get(key) ?? orders.map((o) => endOf(run, o.steps, refusedToo))
+    known.set(key, had)
+    return had
   }
-  const best = (row: number) => orders.map((o, i) => ({ i, hits: hits(i, row), uses: uses[i]!, rank: RANK[o.severity] }))
-    .sort((x, y) => y.hits - x.hits || x.uses - y.uses || x.rank - y.rank || x.i - y.i)[0]!.i
-  const hasValues = (row: Row) => Object.entries(row.classes).some(([field, name]) => field !== ENVIRONMENT || name !== NORMAL)
-  const clean = rows.flatMap((row, i) => row.alone === null && hasValues(row) ? [i] : [])
-  const wanted = (row: number) => changesOf[row]!.some((c) => c.steps.length > 0)
-  for (const row of [...clean.filter(wanted), ...clean.filter((r) => !wanted(r))]) place(best(row), row)
-  orders.forEach((_, order) => {
-    if (uses[order]! > 0) return
-    // The value tried on the fewest orders so far goes next.
-    const fewest = (row: number) => Math.min(...changesOf[row]!.filter((c) => c.weight[order]! > 0).map((c) => c.tried.size))
-    const again = clean.filter((row) => hits(order, row) > 0).sort((x, y) => fewest(x) - fewest(y) || hits(order, y) - hits(order, x) || x - y)[0]
-    place(order, again ?? null, again !== undefined)
+  /** Some order really has the steps that this value changes. */
+  const movable = (e: Entry) => e.moves.some((run) => ends(run).some((at) => at >= 0))
+
+  /** A whole order for a value that changes it. */
+  const wholeOrder = (mover: Entry, others: Entry[]) => least(all, (i) => {
+    const { steps, severity } = orders[i]!, last = Math.max(-1, ...mover.moves.map((run) => ends(run)[i]!))
+    // Elsewhere in the order, or with a refused step at the end, the order is about something else.
+    if (last < Math.max(0, steps.length - 2) || steps.at(-1)!.result === 'refused' || !others.every((e) => e.at.length === 0 || e.at.some((s) => ends([s])[i]! >= 0))) return null
+    // Fewer actors: less that has nothing to do with the value.
+    return [uses.has(`${i} ${mover.field}`) ? 1 : 0, -RANK[severity], new Set(steps.map((s) => s.actor)).size, steps.length, i]
   })
-  rows.forEach((row, i) => { if (row.alone !== null) place(best(i), i) })
-
-  // Rank. Severe orders are never the ones to go; then new pairs; then orders that bring no new pair.
-  const pairsOf = rows.map((row) => pairs.flatMap((pair, i) => rowCovers(row, pair) ? [i] : []))
-  const tier = (c: Candidate) => c.first && orders[c.order]!.severity === 'high' ? 0 : c.row === null || c.repeat ? 3 : c.hits > 0 && rows[c.row]!.alone === null ? 1 : 2
-  const seen = new Set<number>(), ranked: { at: Candidate; fresh: number[] }[] = []
-  const freshOf = (c: Candidate) => c.row === null ? [] : pairsOf[c.row]!.filter((p) => !seen.has(p))
-  for (const level of [0, 1, 2, 3]) {
-    let left = all.filter((c) => tier(c) === level).map((at) => ({ at, fresh: freshOf(at) }))
-    while (left.length > 0) {
-      left.sort((x, y) => y.fresh.length - x.fresh.length || y.at.hits - x.at.hits || RANK[orders[x.at.order]!.severity] - RANK[orders[y.at.order]!.severity] || x.at.order - y.at.order || (x.at.row ?? -1) - (y.at.row ?? -1))
-      // Nothing new in any of them, and that cannot change any more: they stay in this order.
-      if (left[0]!.fresh.length === 0) { ranked.push(...left); break }
-      const next = left.shift()!
-      ranked.push(next)
-      for (const p of next.fresh) seen.add(p)
-      left = left.map((c) => c.fresh.some((p) => seen.has(p)) ? { at: c.at, fresh: freshOf(c.at) } : c)
+  /** The shortest way to where the values matter: which order, and where it is cut. */
+  const shortWay = (row: Entry[], alone: Entry | undefined) => {
+    for (const refusedToo of [false, true]) {
+      const needs = row.map((e) => ({ e, runs: (movable(e) && (e === alone || !alone) ? e.moves : e.at.map((s) => [s])).map((run) => ends(run, refusedToo)) })).filter((n) => n.runs.length > 0)
+      const cuts = all.flatMap((order) => {
+        let rank = 0, cut = 0
+        for (const { e, runs } of needs) {
+          const places = runs.map((at, r) => ({ r, at: at[order]! })).filter((p) => p.at >= 0)
+          // Next to an invalid value the others only have to be there; the way ends with the invalid one.
+          const place = alone && e !== alone ? least(places, (p) => [p.at]) : least(places, (p) => [p.r])
+          if (!place) return []
+          if (!alone || e === alone) rank += place.r
+          cut = Math.max(cut, place.at)
+        }
+        return [{ order, cut, rank }]
+      })
+      // The last step of a severe order breaks a rule, which is another matter than the value.
+      const best = least(cuts, (c) => [orders[c.order]!.severity === 'high' && c.cut === orders[c.order]!.steps.length - 1 ? 1 : 0, c.rank, c.cut, c.order])
+      if (best) return best
     }
+    return undefined
   }
-  const kept = ranked.slice(0, limit), taken = new Set(orders.map((o) => o.id))
-  const scenarios = kept.map(({ at, fresh }) => at.row === null ? orders[at.order]!
-    : build(orders[at.order]!, rows[at.row]!, at.row, changesOf[at.row]!.filter((c) => c.weight[at.order]! > 0), fresh.map((p) => pairs[p]!), table, taken))
-  return { scenarios, coverage: coverageOf(kept.map((k) => k.at), { orders, table, rows, pairs, impossible, neverUsed, changes, dropped: ranked.length - kept.length }) }
+
+  const placed: Placed[] = orders.map((o, i) => ({ kind: o.severity === 'high' ? 'severe' : 'order', order: i, row: null, scenario: o, group: '', sort: i }))
+  found.rows.forEach((row, number) => {
+    const values = row.values.map(entry), alone = row.alone ? values.find((e) => sameValue(e, row.alone!)) : undefined
+    const mover = alone ? undefined : values.find(movable), context = values.filter((e) => row.context.some((c) => sameValue(c, e)))
+    const lead = alone ?? (mover && !context.includes(mover) ? mover : undefined) ?? values.find((e) => !context.includes(e))!
+    let id = `V${number + 1}`
+    while (taken.has(id)) id += '_'
+    taken.add(id)
+    const whole = mover && wholeOrder(mover, values.filter((e) => e !== mover)), attached = values.some((e) => e.at.length > 0 || movable(e))
+    const way = whole === undefined && attached ? shortWay(values, alone) : undefined
+    if (whole !== undefined) uses.add(`${whole} ${mover!.field}`)
+    const base = whole !== undefined ? { order: orders[whole]!, cut: orders[whole]!.steps.length - 1 } : way ? { order: orders[way.order]!, cut: way.cut } : undefined
+    const scenario = build(id, values, alone, context, base, whole !== undefined, w)
+    placed.push({
+      kind: base === undefined ? 'data' : (movable(lead) || whole !== undefined ? 'changes' : 'value'), order: whole ?? way?.order ?? null, row, scenario, group: lead.field,
+      // Invalid values and conditions before valid ones, otherwise as in the table.
+      sort: (alone ? 0 : entries.length) + entries.indexOf(lead),
+    })
+  })
+
+  const kept = choose(placed, limit)
+  return { scenarios: kept.map((p) => p.scenario), coverage: coverageOf(kept, placed, orders, table, entries, found, w) }
 }
 
-function build(order: Scenario, row: Row, number: number, changes: Change[], fresh: Pair[], table: ValueTable, taken: Set<string>): Scenario {
-  const { alone } = row, values: Scenario['values'] = [], expected: Expected[] = [], why = [order.why]
-  const expect = (at: ValueRef, text: string, entry: { expected?: string; source: string }) => {
+/** Every kind keeps a share of a tight limit, and within a kind the fields take turns. */
+function choose(placed: Placed[], limit: number): Placed[] {
+  const queues = KINDS.map((kind) => {
+    const groups = [...groupBy(placed.filter((p) => p.kind === kind).sort((x, y) => x.sort - y.sort), (p) => p.group).values()]
+    return groups.flatMap((g) => g.map((p, turn) => ({ p, turn }))).sort((x, y) => x.turn - y.turn).map((x) => x.p)
+  })
+  const share = Math.max(1, Math.floor(limit / (2 * KINDS.length))), counts = queues.map(() => 0)
+  let left = limit
+  for (const most of [share, Infinity]) queues.forEach((q, i) => {
+    const more = Math.min(q.length - counts[i]!, most, left)
+    counts[i]! += more
+    left -= more
+  })
+  // Chosen in turns, shown field by field.
+  const at = new Map(placed.map((p, i) => [p, i]))
+  return queues.flatMap((q, i) => {
+    const part = q.slice(0, counts[i]!), fields = [...new Set(q.map((p) => p.group))]
+    return part.sort((x, y) => fields.indexOf(x.group) - fields.indexOf(y.group) || x.sort - y.sort || at.get(x)! - at.get(y)!)
+  })
+}
+
+const cutText = (s: string) => { const c = [...s.replace(/\s+/g, ' ')]; return c.length > 60 ? `${c.slice(0, 40).join('')}… (${[...s].length})` : c.join('') }
+
+function build(id: string, values: Entry[], alone: Entry | undefined, context: Entry[], base: { order: Scenario; cut: number } | undefined, whole: boolean, w: ValueWords): Scenario {
+  const expected: Expected[] = values.flatMap((e): Expected[] => {
     // The values next to an invalid one do not get their own result: the work stops, or may stop, before them.
-    if (alone && (alone.field !== at.field || alone.class !== at.class)) return
-    expected.push(entry.expected !== undefined ? { text: entry.expected, from: 'rule', rule: entry.source }
-      : { text: `Not decided: what must happen with ${say(at)} (${text})?`, from: 'decision-needed' })
-  }
-  for (const field of table.fields) {
-    const c = field.classes.find((x) => x.class === row.classes[field.field])!
-    values.push({ field: field.field, class: c.class, value: c.value })
-    expect({ field: field.field, class: c.class }, field.text, c)
-  }
-  const condition = table.environment.find((c) => c.condition === row.classes[ENVIRONMENT])
-  if (condition) {
-    values.push({ field: ENVIRONMENT, class: condition.condition, value: condition.text })
-    expect({ field: ENVIRONMENT, class: condition.condition }, condition.text, condition)
-  }
-  for (const c of changes) why.push(`${say(c)} changes the order: ${c.how}`)
-  if (alone) why.push(`${say(alone)} is the only thing wrong here; steps marked accepted may be refused because of it.`)
-  const layers = new Set<Layer>(order.layers)
-  if (table.fields.length > 0) layers.add('data')
-  if (condition) layers.add('environment')
-  let id = `${order.id}+v${number + 1}`
-  while (taken.has(id)) id += '_'
-  taken.add(id)
-  const named = alone ? [alone] : changes.length > 0 ? changes : values
+    // Neither does one that is here only to make another possible: its result holds for the ordinary case.
+    if ((alone && e !== alone) || context.includes(e)) return []
+    if (e.expected !== undefined && e.expected !== UNDECIDED) return [{ text: e.expected, from: 'rule', rule: e.source }]
+    return [{ text: [w.ask(say(e)), e.note].filter(Boolean).join(' '), from: 'decision-needed' }]
+  })
+  const layers = new Set<Layer>(base ? base.order.layers : [])
+  for (const e of values) layers.add(e.field === ENVIRONMENT ? 'environment' : 'data')
+  const shown = values.map((e) => e.field === ENVIRONMENT ? e.name : `${e.label} = "${cutText(e.value)}" (${e.name})`).join('; ')
+  const why = [w.tries(shown), ...(whole ? [w.sameOrder(base!.order.id)] : base ? [alone && alone.field !== ENVIRONMENT ? w.stopsInvalid : w.stops] : [w.noOrder])]
+  for (const e of values) if (e.moves.length > 0 && (!alone || e === alone)) why.push(w.changes(say(e), e.how!.replace(/^[\w\s,>-]*:\s*/, '')))
+  const names = values.map(say).join(' + '), lead = values[0]!
   return {
-    ...order, id, title: `${order.title} [${named.slice(0, 3).map(say).join(', ')}${named.length > 3 ? ', ...' : ''}]`,
-    layers: [...layers], values, expected: [...order.expected, ...expected], why: why.filter((w) => w !== '').join(' '),
-    covers: [...order.covers, ...fresh.map((p) => `pair:${say(p.a)},${say(p.b)}`)],
+    id, title: whole ? `${names} [${base!.order.title}]` : base ? names : `${w.noOrderTitle}: ${names}`, layers: [...layers],
+    steps: base ? base.order.steps.slice(0, base.cut + 1) : [{ step: `data:${lead.field}`, actor: '', text: w.useValue(names), result: 'accepted' }],
+    values: values.map((e) => ({ field: e.field, class: e.class, value: e.value })),
+    expected: whole ? [...expected, ...base!.order.expected] : expected, why: why.join(' '),
+    severity: whole && base!.order.severity === 'high' ? 'high' : alone || values.some((e) => e.moves.length > 0) ? 'medium' : 'low',
+    covers: [
+      ...(whole ? base!.order.covers : []), ...values.map((e) => `value:${e.field}=${e.class}`),
+      ...values.flatMap((a, i) => values.slice(i + 1).map((b) => `pair:${a.field}=${a.class}+${b.field}=${b.class}`)),
+    ],
   }
 }
 
-type Parts = Pick<Pairwise, 'rows' | 'pairs' | 'impossible' | 'neverUsed'> & { orders: Scenario[]; table: ValueTable; changes: Change[]; dropped: number }
-function coverageOf(kept: Candidate[], { orders, table, rows, pairs, impossible, neverUsed, changes, dropped }: Parts): Coverage {
-  const used = [...new Set(kept.flatMap((c) => c.row === null ? [] : [c.row]))].map((r) => rows[r]!)
-  const missingPairs = pairs.filter((pair) => !used.some((row) => rowCovers(row, pair)))
-  const refs: ValueRef[] = [...table.fields.flatMap((f) => f.classes.map((c) => ({ field: f.field, class: c.class }))), ...table.environment.map((c) => ({ field: ENVIRONMENT, class: c.condition }))]
-  const missingValues = refs.filter((v) => !used.some((row) => row.classes[v.field] === v.class))
-  const usedOrders = new Set(kept.map((c) => c.order)), missingOrders = orders.filter((_, i) => !usedOrders.has(i)).map((o) => o.id)
-  const changesOrder = changes.map((c) => ({
-    field: c.field, class: c.class, how: c.how, steps: c.steps, orders: c.weight.filter((w) => w > 0).length,
-    tried: new Set(kept.filter((k) => k.row !== null && c.weight[k.order]! > 0 && rows[k.row]!.classes[c.field] === c.class).map((k) => k.order)).size,
-  }))
-  const decisions: ValueRef[] = [
-    ...table.fields.flatMap((f) => f.classes.filter((c) => c.expected === undefined).map((c) => ({ field: f.field, class: c.class }))),
-    ...table.environment.filter((c) => c.expected === undefined).map((c) => ({ field: ENVIRONMENT, class: c.condition })),
-  ]
-  const some = (list: string[]) => list.slice(0, 5).join('; ') + (list.length > 5 ? `; and ${list.length - 5} more` : '')
-  const pairText = (p: { a: ValueRef; b: ValueRef }) => `${say(p.a)} with ${say(p.b)}`
-  const forbidden = impossible.filter((p) => p.why === 'constraints'), hidden = impossible.filter((p) => p.why === 'one-invalid')
-  const notCovered: string[] = []
-  if (dropped > 0) notCovered.push(`${dropped} scenarios were left out because of the limit.`)
-  if (missingOrders.length > 0) notCovered.push(`${missingOrders.length} of ${orders.length} orders are not in the list: ${some(missingOrders)}.`)
-  if (missingPairs.length > 0) notCovered.push(`${missingPairs.length} of ${pairs.length} possible pairs of values are not tried: ${some(missingPairs.map(pairText))}.`)
-  if (missingValues.length > 0) notCovered.push(`${missingValues.length} values or conditions are not tried at all: ${some(missingValues.map(say))}.`)
-  if (neverUsed.length > 0) notCovered.push(`The constraints never allow these, not even alone: ${some(neverUsed.map(say))}.`)
-  if (forbidden.length > 0) notCovered.push(`${forbidden.length} pairs are impossible because of the constraints: ${some(forbidden.map(pairText))}.`)
-  if (hidden.length > 0) notCovered.push(`${hidden.length} pairs are not tried because two invalid values or conditions would hide each other: ${some(hidden.map(pairText))}.`)
-  for (const c of changesOrder) {
-    if (c.steps.length === 0) notCovered.push(`${say(c)} is said to change the order ("${c.how}"), but the text names no step id of any scenario.`)
-    else if (c.tried < c.orders) notCovered.push(`${say(c)} is tried on ${c.tried} of the ${c.orders} orders with ${c.steps.join(' or ')}.`)
+function coverageOf(kept: Placed[], placed: Placed[], orders: Scenario[], table: ValueTable, entries: Entry[], found: Pairwise, w: ValueWords): Coverage {
+  const { pairs, impossible, neverUsed } = found, rows = kept.flatMap((p) => p.row ? [p.row] : [])
+  const missingPairs = pairs.filter((pair) => !rows.some((row) => rowCovers(row, pair))), ref = ({ field, class: name }: ValueRef): ValueRef => ({ field, class: name })
+  // A valid value seen only next to an invalid one has not been tried, unless there is no other way.
+  const tried = (e: ValueRef) => {
+    const clean = found.rows.some((row) => row.alone === null && rowHas(row, e))
+    return rows.some((row) => rowHas(row, e) && (!clean || row.alone === null))
   }
-  if (table.fields.length + (table.environment.length > 0 ? 1 : 0) > 2) notCovered.push('Three or more values that fail only together are not looked for; pairs are.')
+  const missingValues = entries.filter((e) => !tried(e)), complete = new Set(kept.flatMap((p) => p.row === null ? [p.order!] : []))
+  const missingOrders = orders.filter((_, i) => !complete.has(i)).map((o) => o.id)
+  const changesOrder = entries.filter((e) => e.how !== undefined).map((e) => ({
+    ...ref(e), how: e.how!, steps: e.moves.map((run) => run.join(' > ')), orders: orders.filter((o) => e.moves.some((run) => endOf(run, o.steps) >= 0)).length,
+    tried: new Set(kept.filter((p) => p.row && p.kind === 'changes' && rowHas(p.row, e)).map((p) => p.order)).size,
+  }))
+  const loose = entries.filter((e) => placed.some((p) => p.kind === 'data' && p.row && rowHas(p.row, e))), withoutStep = loose.map((e) => ({ ...ref(e), lost: e.lost }))
+  const decisions = entries.filter((e) => e.expected === undefined || e.expected === UNDECIDED).map(ref)
+  const ordinary = table.fields.map((f) => ({ field: f.field, class: f.ordinary ?? f.classes.find((c) => c.valid)!.class }))
+  const label = (r: ValueRef) => { const e = entries.find((x) => sameValue(x, r)); return e ? say(e) : `${r.field}=${r.class}` }
+  const some = (list: string[], most = 5) => list.slice(0, most).join('; ') + (list.length > most ? `; ${w.andMore(list.length - most)}` : '')
+  const both = (list: { a: ValueRef; b: ValueRef }[]) => some(list.map((p) => label(p.a) + w.with + label(p.b)))
+  const because = (why: Pairwise['impossible'][number]['why']) => impossible.filter((p) => p.why === why)
+  /** A field once with its number of values instead of every value. */
+  const byField = (list: Entry[]) => some([...groupBy(list, (e) => e.field === ENVIRONMENT ? e.name : e.label)].map(([name, of]) => of.length > 1 ? `${name} (${of.length})` : of[0]!.field === ENVIRONMENT ? name : say(of[0]!)), 20)
+
+  const notCovered: string[] = [], add = (n: number, text: () => string) => { if (n > 0) notCovered.push(text()) }
+  add(placed.length - kept.length, () => w.dropped(placed.length - kept.length, placed.length))
+  add(missingOrders.length, () => w.orders(missingOrders.length, orders.length, some(missingOrders)))
+  add(missingPairs.length, () => w.pairs(missingPairs.length, pairs.length, both(missingPairs)))
+  add(missingValues.length, () => w.values(missingValues.length, some(missingValues.map(say))))
+  add(neverUsed.length, () => w.never(some(neverUsed.map(label))))
+  for (const [why, text] of [['constraints', w.forbidden], ['one-invalid', w.hidden], ['too-many', w.tooMany]] as const) add(because(why).length, () => text(because(why).length, both(because(why))))
+  add(loose.filter((e) => !e.lost).length, () => w.noAt(byField(loose.filter((e) => !e.lost))))
+  add(loose.filter((e) => e.lost).length, () => w.lostAt(byField(loose.filter((e) => e.lost))))
+  for (const c of changesOrder) if (c.orders === 0) notCovered.push(c.steps.length === 0 ? w.lostChange(label(c), c.how) : w.noSuchOrder(label(c), c.steps.join(', ')))
+  const partly = changesOrder.filter((c) => c.tried < c.orders)
+  add(partly.length, () => w.someOrders(partly.length, some(partly.map((c) => w.ofOrders(label(c), c.tried, c.orders)))))
+  add(ordinary.length, () => w.ordinary(some(ordinary.map(label), 20)))
+  add(table.fields.length > 1 ? 1 : 0, () => w.onlyLinked)
+  const kinds = Object.fromEntries(KINDS.map((k) => [k, { total: placed.filter((p) => p.kind === k).length, kept: kept.filter((p) => p.kind === k).length }])) as Coverage['kinds']
   return {
-    pairs: { total: pairs.length, covered: pairs.length - missingPairs.length, missing: missingPairs, impossible },
-    values: { total: refs.length, covered: refs.length - missingValues.length, missing: missingValues },
+    kinds, pairs: { total: pairs.length, covered: pairs.length - missingPairs.length, missing: missingPairs, impossible },
+    values: { total: entries.length, covered: entries.length - missingValues.length, missing: missingValues.map(ref) },
     orders: { total: orders.length, covered: orders.length - missingOrders.length, missing: missingOrders },
-    changesOrder, decisions, notCovered,
+    changesOrder, withoutStep, ordinary, decisions, notCovered,
   }
 }
