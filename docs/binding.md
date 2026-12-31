@@ -79,6 +79,14 @@ After every step a separate process observes the stored state. The run walks fir
 
 Put markers in the driver's own stand-ins (disk, mail) where you can, then the code stays as it is. Each border between two map steps should be a commit or an effect outside the database; `observe` cannot see work that is not committed.
 
+### A quick look
+
+`bind <map> --run <run> --quick [--steps a,b]` walks the ways of the findings, and of each step in `--steps` one place where the map allows it, one where it refuses it, and its pairs with the steps of other requests. It needs `stepped` and stops after 20 seconds. If the map with the fix refuses a step of an old bad way, the code is asked at the same place.
+
+It is no comparison. The state is `QUICK_LOOK_ONLY`, the exit code is never 0 (1: a difference, 4: everything else), the outcome goes to `quick.json` and never to `binding.json`, and the report still says that the map was not compared. The output lists what was not tried.
+
+The driver is asked for its calls and one `observe` before the first long walk, so a missing call is named at once.
+
 ## 4. Race and proof
 
 Name the point: `{ before: 'update items' }`, `{ after: 'select stock' }` (regular expressions on the statement), or `{ marker: 'checked' }` with `pathstorm_point('checked')` in the code for a gap that is not a statement. The rule is data, for example `stock >= 0`, checked on `observe` and on `accepted.a` and `accepted.b`.
@@ -119,6 +127,8 @@ Use a throwaway server (`startTempMysql`). `reset` empties tables, so the tool r
 | `race(bench, driver, spec)`, `oneAtATime`, `everyStatement` | one race, the same requests in order, the first request held before each statement |
 | `raceFitsMap(map, stepsOfA, stepsOfB, result, notObserved)` | can the map produce this race result |
 | `prove(options)` | the three proof runs on copies of the old and fixed code |
+| `quickLook(options, steps)` | the ways of the findings and the named steps only; never counts as a comparison |
+| `driverProblems(input)` | calls and names the driver lacks for the stepped replay |
 | `bindingOf({ replay, stepped, races })` | the `binding` field of the contract |
 | `Bench.open(db, allowDatabase)` | a checked database for `race`; close it afterwards |
 | `startTempMysql()`, `findMysqld()` | a throwaway server; call `stop()` |

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { replay, startTempMysql, type KnownWrites, type TempMysql } from '../../src/bind/index.ts'
+import { MysqlClient } from '../../src/bind/mysqlClient.ts'
+import type { MysqlProxy } from '../../src/bind/mysqlProxy.ts'
+import { WriteLog } from '../../src/bind/writeLog.ts'
 import { cleanUp, copy, languages, type Language } from './setup.ts'
 import { exportMap, shopMap, shopSteps } from './shopMap.ts'
 
@@ -182,6 +185,25 @@ test('the write log finds writes the map lacks', { skip }, async (t) => {
     const w = await log([], { ...known, buy_ann: [...both, 'insert invoices'] })
     assert.deepEqual(w.neverSeen, ['buy_ann: insert invoices'])
   })
+})
+
+test('the write log sees each statement exactly once, also when the log table is changed for an empty one', { skip }, async () => {
+  const code = await MysqlClient.open(my.db), admin = await MysqlClient.open(my.db), log = new WriteLog(admin, {})
+  try {
+    await code.query('CREATE TABLE seen_once (n INT)')
+    const [me] = await code.query('SELECT CONNECTION_ID() AS id'), proxy = { connections: [Number(me!.id)], sent: [] } as unknown as MysqlProxy
+    await log.start(true)
+    await log.skip(proxy)
+    for (let n = 1; n <= 65; n++) {
+      await code.query(`INSERT INTO seen_once VALUES (${n})`)
+      await log.after(`call_${n}`, [], [], proxy)
+    }
+    const r = log.report([])
+    assert.equal(r.statements, 65)
+    assert.deepEqual(r.unknown.map((u) => [u.call, u.statement]), Array.from({ length: 65 }, (_, i) => [`call_${i + 1}`, `INSERT INTO seen_once VALUES (${i + 1})`]))
+    const [rows] = await admin.query('SELECT COUNT(*) AS n FROM mysql.general_log')
+    assert.ok(Number(rows!.n) < 40, 'the log stays short')
+  } finally { await log.stop(); await code.query('DROP TABLE IF EXISTS seen_once'); code.close(); admin.close() }
 })
 
 test('a database that does not look safe is refused before reset', { skip }, async (t) => {

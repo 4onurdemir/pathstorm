@@ -70,7 +70,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   explore: {
     takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir.',
-    flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
+    flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
     takes: ['map'], en: 'Test scenarios from the map: orders of steps worth a test, those that break a rule first. Needs the user\'s ok.', tr: 'Haritadan test senaryoları: denemeye değer sıralar, önce kural bozanlar. Kullanıcının "tamam"ı gerekir.',
@@ -88,7 +88,11 @@ export const COMMANDS: Record<string, Command> = {
   },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
-    flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },
+    flags: {
+      config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN,
+      quick: yes('only findings and --steps, no comparison', 'karşılaştırma değil, hızlı bakış: yalnız bulgular ve --steps; çıkış kodu hiçbir zaman 0 olmaz'),
+      steps: text('a,b', 'for --quick', '--quick ile: haritanın değişen adımları'),
+    },
     more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. docs/binding.md explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
   },
   prove: {

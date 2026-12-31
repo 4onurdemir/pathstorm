@@ -58,11 +58,15 @@ export class CommitCounter {
   }
 }
 
+/** The log table has no index: every look reads all of it. After so many looks it is changed for an empty one. */
+const LOOKS_PER_TABLE = 20
+
 export class WriteLog {
   private admin: MysqlClient
   private known: KnownWrites
   private saved: { log: string; output: string } | null = null
   private read = 0
+  private looks = 0
   private sums = new Map<string, string | null>()
   private commits = new CommitCounter()
   private sent = 0
@@ -78,6 +82,8 @@ export class WriteLog {
     const [row] = await this.admin.query('SELECT @@global.general_log AS log, @@global.log_output AS output')
     this.saved = { log: row!.log!, output: row!.output! }
     await this.admin.query("SET GLOBAL log_output = 'TABLE'")
+    // Our own questions are no writes of the code; without them the log stays short.
+    await this.admin.query('SET SESSION sql_log_off = 1')
     await this.admin.query('SET GLOBAL general_log = 1')
   }
 
@@ -85,6 +91,7 @@ export class WriteLog {
     if (!this.saved) return
     await this.admin.query(`SET GLOBAL general_log = ${this.saved.log}`)
     await this.admin.query(`SET GLOBAL log_output = '${this.saved.output}'`)
+    await this.admin.query('SET SESSION sql_log_off = 0')
     this.saved = null
   }
 
@@ -97,10 +104,20 @@ export class WriteLog {
 
   private async fresh(connections: number[]): Promise<{ sql: string }[]> {
     if (connections.length === 0) return []
-    const rows = await this.admin.query(`SELECT CONVERT(argument USING utf8mb4) AS text FROM mysql.general_log
-      WHERE command_type IN ('Query', 'Execute') AND thread_id IN (${connections.join(',')})`)
-    const out = rows.slice(this.read).map((r) => ({ sql: r.text ?? '' }))
-    this.read = rows.length
+    const said = async (table: string) => {
+      const rows = await this.admin.query(`SELECT CONVERT(argument USING utf8mb4) AS text FROM mysql.${table}
+        WHERE command_type IN ('Query', 'Execute') AND thread_id IN (${connections.join(',')})`)
+      const out = rows.slice(this.read).map((r) => ({ sql: r.text ?? '' }))
+      this.read = rows.length
+      return out
+    }
+    if (++this.looks % LOOKS_PER_TABLE !== 0) return said('general_log')
+    // The server changes both names in one move, so a statement stands in the old table or in the new one, never in none.
+    await this.admin.query('CREATE TABLE mysql.pathstorm_next LIKE mysql.general_log')
+    await this.admin.query('RENAME TABLE mysql.general_log TO mysql.pathstorm_last, mysql.pathstorm_next TO mysql.general_log')
+    const out = await said('pathstorm_last')
+    await this.admin.query('DROP TABLE mysql.pathstorm_last')
+    this.read = 0
     return out
   }
 

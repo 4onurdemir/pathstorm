@@ -18,7 +18,7 @@ import { changeText } from './loosen.ts'
 import { judgeNeeded, neededText, questions, questionsText } from './needed.ts'
 import { EXIT, Project, readJson, safeId, Stop, writeJson } from './project.ts'
 import { proposal, ruleNews } from './propose.ts'
-import { bindRun, proveFinding } from './realCode.ts'
+import { bindRun, proveFinding, quickRun, type SavedQuick, type Took } from './realCode.ts'
 import { frameLang, languageName, requireLanguage, sameLanguage, type Chosen } from './language.ts'
 import { texts, type Lang, type Text } from './text.ts'
 import { packageRoot, type EnginePart, type LoadedMap, type Tools } from './tools.ts'
@@ -27,6 +27,8 @@ export type Ctx = {
   cwd: string; env: NodeJS.ProcessEnv; home: string; tools: Tools
   /** Progress and remarks that are not the result. */
   log(line: string): void
+  /** A result that is known before the command ends. Default: `log`. */
+  news?(line: string): void
   /** Prints a result line right away, for commands that keep running. */
   announce(line: string): void
   stdin(): Promise<string>
@@ -39,6 +41,9 @@ export type Outcome = { code: number; text: string; data: Record<string, unknown
 type Setup = { project: Project; lang: Lang; t: Text; engine: EnginePart }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+const tellOf = (ctx: Ctx) => (line: string) => (ctx.news ?? ctx.log).call(ctx, line)
+const seconds = (ms: number) => (ms < 9950 ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000)))
+const tookText = (t: Text, k: Took) => t.took(seconds(k.total), (['server', 'oneByOne', 'races', 'overlapping'] as const).filter((x) => k[x] !== undefined).map((x) => `${t.tookParts[x]} ${seconds(k[x]!)}`).join(', '))
 const words = (v: unknown) => (Array.isArray(v) ? v.map(String) : str(v)?.split(',').map((x) => x.trim()).filter(Boolean))
 
 async function open(ctx: Ctx, args: Args): Promise<Setup> {
@@ -152,7 +157,7 @@ const brief = (run: FullRun) => ({
 })
 
 export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), { id, map } = await load(s, args), ok = requireApproval(s.project, id, map, s.t), { approval, changes, askAgain } = ok
+  const from = performance.now(), s = await open(ctx, args), { id, map } = await load(s, args), ok = requireApproval(s.project, id, map, s.t), { approval, changes, askAgain } = ok
   if (changes.length > 0) ctx.log(s.t.mapChanged(changes.length))
   else if (s.project.runs().some((r) => readJson<Context>(join(s.project.runDir(r), 'context.json'))?.mapId === id)) ctx.log(s.t.announceOnly)
   const max = args['max-states'] ?? args.maxStates
@@ -163,7 +168,8 @@ export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
     mapId: id, mapHash: map.hash, approval: { userReply: approval.userReply, at: approval.at, ...(approval.relayedBy ? { relayedBy: approval.relayedBy } : {}) },
     changes, askAgain: askAgain.map((a) => a.rule),
   } satisfies Context)
-  let told = 0
+  let told = 0, withFix = false
+  const label = (step: string) => map.doc.steps.find((x) => x.id === step)?.label ?? step
   const fix = words(args.fix), limits = { signal: ctx.signal, ...(fix ? { after: fix } : {}), ...(max === undefined ? {} : { maxStates: Number(max) }) }
   // Before the run itself: whoever follows it takes its last line for the end, so everything has to be there by then.
   if (askAgain.length > 0) {
@@ -171,15 +177,19 @@ export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
     writeJson(join(runDir, 'agreed.json'), await askAsAgreed(s.engine, askAgain.map((a) => ({ rule: a.rule, from: keptMap(s.project, id, a.mapHash) })), map, limits))
   }
   const result = await withFrozen(map, (dir) => s.engine.exploreMap(dir, {
-    ...limits, runDir, runId,
-    onEvent: (e) => { if (e.t === 'progress' && e.elapsedMs - told > 3000) { told = e.elapsedMs; ctx.log(s.t.exploring(e.states, e.depth, Math.round(e.elapsedMs / 1000))) } },
+    ...limits, runDir, runId, ...(args.quick ? { tables: false, notTried: [s.t.exploreQuick] } : {}),
+    onEvent: (e) => {
+      if (e.t === 'phase' && e.name === 'recheck') withFix = true
+      if (e.t === 'found') tellOf(ctx)(s.t.newsFound(map.doc.rules.find((r) => r.id === e.ruleId)?.text ?? e.ruleId, (e.path ?? []).map(label).join(' > '), withFix))
+      if (e.t === 'progress' && e.elapsedMs - told > 3000) { told = e.elapsedMs; ctx.log(s.t.exploring(e.states, e.depth, Math.round(e.elapsedMs / 1000))) }
+    },
   }))
   if (result.mapHash !== map.hash) throw new Stop('the engine explored another map than the one that was checked', EXIT.broken)
   rememberBadPaths(s.project, id, runId, result.explorations.filter((e) => e.variant === 'before').flatMap((e) => e.rules.filter((r) => r.path?.length).map((r) => ({ ruleId: r.id, steps: r.path!.map((p) => p.step) }))))
   // Read back from disk, so that what is shown is what a later report will show.
   const run = await loadRun(s.project, s.engine, runId, s.lang)
-  const partial = run.result.explorations.some((e) => e.verdict === 'PARTIAL')
-  return { code: exitOf(run.result.explorations), data: brief(run), text: [shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), '', s.t.runName(runId), nextStep(s.t, id, run)].join('\n') }
+  const partial = run.result.explorations.some((e) => e.verdict === 'PARTIAL'), tookMs = Math.round(performance.now() - from)
+  return { code: exitOf(run.result.explorations), data: { ...brief(run), quick: args.quick === true, tookMs }, text: [shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), ...(args.quick ? [s.t.exploreQuick] : []), '', s.t.took(seconds(tookMs), ''), s.t.runName(runId), nextStep(s.t, id, run)].join('\n') }
 }
 
 /** What the agent does now. The page is not mentioned: it is for the end. */
@@ -261,11 +271,30 @@ async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Pr
 export async function bind(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), { id, map } = await load(s, args)
   requireApproval(s.project, id, map, s.t)
+  const steps = words(args.steps)
+  if (steps && !args.quick) throw new Stop(s.t.stepsNeedQuick)
   const run = await runFor(s, map, id, str(args.run))
-  const saved = await bindRun(s.project, s.engine, await ctx.tools.bind(), map, run, str(args.config) ?? join(map.dir, 'bind.json'), s.t)
+  if (args.quick) return quickOutcome(s.t, id, run.runId, await quickRun(s.project, s.engine, await ctx.tools.bind(), map, run, str(args.config) ?? join(map.dir, 'bind.json'), steps ?? [], s.t, tellOf(ctx)), s.lang)
+  const saved = await bindRun(s.project, s.engine, await ctx.tools.bind(), map, run, str(args.config) ?? join(map.dir, 'bind.json'), s.t, tellOf(ctx))
   const now = await loadRun(s.project, s.engine, run.runId, s.lang)
   const good = saved.outcome === 'match' && saved.binding.state !== 'UNBOUND' && saved.races.every((r) => r.fits === true) && !(saved.binding as { unmappedWrites?: string[] }).unmappedWrites?.length && !saved.splitWrites?.length
-  return { code: good ? EXIT.ok : saved.outcome === 'difference' || saved.outcome === 'match' ? EXIT.found : EXIT.undecided, data: { runId: run.runId, ...saved }, text: tieText(now, s.lang) }
+  return { code: good ? EXIT.ok : saved.outcome === 'difference' || saved.outcome === 'match' ? EXIT.found : EXIT.undecided, data: { runId: run.runId, ...saved }, text: [tieText(now, s.lang), tookText(s.t, saved.took)].join('\n') }
+}
+
+/** Never exit code 0: a quick look is not a comparison, and a script must not take it for one. */
+function quickOutcome(t: Text, map: string, runId: string, q: SavedQuick, lang: Lang): Outcome {
+  const seen = t.quickSeen
+  return {
+    code: q.outcome === 'difference' ? EXIT.found : EXIT.undecided, data: { runId, ...q },
+    text: [
+      t.quickHead[q.outcome], ...(q.reason ? [noteText(q.reason, lang)] : []), t.quickNot,
+      ...q.paths.map((p) => t.quickPath(p.rule, p.reached ? t.quickReached : p.closed ? t.quickClosed : `${p.walked}/${p.steps.length}, ${noteText(p.reason ?? '', lang)}`)),
+      ...q.steps.map((x) => t.quickStep(x.step, seen[x.allowed], seen[x.refused])),
+      ...q.differences.map((d) => `- ${d.step}: ${d.kind}${d.differs.length ? ` (${d.differs.join(', ')})` : ''}: ${[...d.path, d.step].join(' > ')}`),
+      t.quickLeft(q.tried, q.tried + q.notTried, q.pairs.notWalked, q.stepsNotTried.join(', ')), ...q.notes.map((n) => noteText(n, lang)), ...(q.timeUp ? [t.quickTimeUp] : []),
+      tookText(t, q.took), t.quickRaise(map, runId),
+    ].join('\n'),
+  }
 }
 /** The part of the report about the real code. */
 function tieText(run: FullRun, lang: Lang): string {

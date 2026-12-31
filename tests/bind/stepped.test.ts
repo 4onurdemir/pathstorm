@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { bindingOf, startTempMysql, steppedReplay, type RequestSpec, type SteppedOptions, type SteppedResult, type TempMysql } from '../../src/bind/index.ts'
+import { bindingOf, driverProblems, quickLook, startTempMysql, steppedReplay, type RequestSpec, type SteppedOptions, type SteppedResult, type TempMysql } from '../../src/bind/index.ts'
 import { cleanUp, copy, languages, type Language } from './setup.ts'
 import { exportMap } from './shopMap.ts'
 
@@ -105,4 +105,45 @@ test('the binding grants no more than the runs showed', { skip }, async () => {
   assert.equal(bindingOf({ races: [race] }).state, 'UNBOUND')
   replay.result.writeLog = { unknown: [{ call: 'buy', write: 'insert audit', statement: null, path: [] }], split: [], neverSeen: [], statements: 1 }
   assert.deepEqual([bindingOf({ replay, races: [race] }).state, bindingOf({ replay }).unmappedWrites], ['BOUND_SEQUENTIAL', ['buy: insert audit']])
+})
+
+const way = { oversold: ['look_ann', 'look_bob', 'take_ann', 'take_bob'] }
+
+test('a quick look walks the way of a finding and the named steps, and says what it left out', { skip }, async () => {
+  const news: string[] = [], r = await quickLook({ ...settings('php', 'old', false), bugPaths: way, onNews: (n) => news.push(n.kind) }, ['take_bob'])
+  assert.equal(r.outcome, 'nothing-seen', JSON.stringify(r))
+  assert.equal(r.state, 'QUICK_LOOK_ONLY')
+  assert.equal('binding' in r, false, 'nothing in it can be read as a comparison')
+  assert.equal(r.paths[0]!.reached, true)
+  assert.equal(r.steps[0]!.allowed, 'agrees')
+  assert.ok(r.tried > 0 && r.notTried > 0 && r.pairs.notWalked > 0)
+  assert.equal(r.tamperCheck, 'caught')
+  assert.deepEqual(news, ['path'])
+})
+
+test('a quick look sees that the fix closed the way, in the map and in the code', { skip }, async () => {
+  const good = await quickLook({ ...settings('php', 'fixed', true), bugPaths: way }, [])
+  assert.deepEqual([good.outcome, good.paths[0]!.closed, good.paths[0]!.reached], ['nothing-seen', true, false], JSON.stringify(good))
+  const news: string[] = [], bad = await quickLook({ ...settings('php', 'old', true), bugPaths: way, onNews: (n) => news.push(n.kind) }, [])
+  assert.deepEqual([bad.outcome, bad.differences[0]!.kind, bad.paths[0]!.closed], ['difference', 'code-does-it', false])
+  assert.ok(news.includes('difference'))
+})
+
+test('a quick look never calls a part that was not tried fine', { skip }, async () => {
+  const late = await quickLook({ ...settings('php', 'old', false), bugPaths: way, maxMs: 1 }, ['take_bob'])
+  assert.equal(late.timeUp, true)
+  assert.equal(late.outcome === 'incomplete' || late.outcome === 'invalid', true, JSON.stringify(late))
+  const skipped = await quickLook({ ...settings('php', 'fixed', true), requests: { bob: request('bob', 'B') }, skip: ['look_ann', 'take_ann', 'dies_ann'] }, ['look_bob', 'take_ann'])
+  assert.deepEqual([skipped.outcome, skipped.steps[1]!.allowed], ['incomplete', 'not tried'], JSON.stringify(skipped))
+  assert.match((await quickLook(settings('php', 'fixed', true), ['fly'])).reason!, /no step "fly"/)
+})
+
+test('slips that only the driver can show are named in one short start', { skip }, async () => {
+  const o = settings('php', 'fixed', true), input = { driver: o.driver, transitions: o.transitions, db: my.db, stepped: o }
+  assert.deepEqual(await driverProblems(input), [])
+  const wrong = await driverProblems({ ...input, stepped: { ...o, notObserved: ['A'], requests: { ...o.requests, ann: { ...o.requests.ann!, call: 'buy_nobody' } } } })
+  assert.equal(wrong.length, 2)
+  assert.match(wrong[0]!, /no call for: buy_nobody/)
+  assert.match(wrong[1]!, /the map holds \[B, ann, bob, stock\]/)
+  assert.deepEqual(await driverProblems({ ...input, driver: { ...o.driver, command: ['php', 'nowhere.php'] } }), [], 'the comparison itself reports a driver that does not start')
 })

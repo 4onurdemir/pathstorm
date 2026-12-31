@@ -6,7 +6,7 @@ import type { BindingInput, RaceFit, CallSpec, DbTarget, KnownWrites, ProofOptio
 import type { FullRun, RaceRow, SavedBinding, SavedProof } from '../report/run.ts'
 import { withFrozen } from './frozen.ts'
 import { EXIT, readJson, Stop, writeJson, type Project } from './project.ts'
-import type { SteppedOptions, SteppedResult } from '../bind/stepped.ts'
+import type { QuickResult, SteppedNews, SteppedOptions, SteppedResult } from '../bind/stepped.ts'
 import type { BindPart, EnginePart, LoadedMap } from './tools.ts'
 import type { Text } from './text.ts'
 
@@ -75,13 +75,60 @@ async function withDatabase<T>(p: Project, bind: BindPart, c: Database, work: (d
   } finally { await server.stop() }
 }
 
+/** Milliseconds per part of the work, for whoever decides whether more of it is worth the time. */
+export type Took = { total: number; server?: number; oneByOne?: number; races?: number; overlapping?: number }
+const clock = (took: Took) => async <T>(part: Exclude<keyof Took, 'total'>, work: () => Promise<T>): Promise<T> => {
+  const from = performance.now()
+  try { return await work() } finally { took[part] = Math.round((took[part] ?? 0) + performance.now() - from) }
+}
+
+function checkedStepped(bind: BindPart, map: LoadedMap, stepped: NonNullable<BindConfig['stepped']>, path: string): void {
+  const wrong = bind.settingsProblems(map.doc.steps.map((s) => s.id), stepped)
+  if (wrong.length) throw new Stop(steppedSlips(path, wrong))
+}
+const steppedSlips = (path: string, wrong: string[]) => `"stepped" in ${path}:\n${wrong.map((w) => `- ${w}`).join('\n')}`
+
+/** Said while the rest still runs. */
+const newsOf = (t: Text, tell: (line: string) => void) => (n: SteppedNews) => {
+  if (n.kind === 'difference') tell(t.newsDifference(n.difference.step, n.difference.kind, n.difference.path))
+  else if (n.walk.reached) tell(t.newsPath(n.walk.rule))
+}
+
+export type SavedQuick = QuickResult & { mapHash: string; at: string; took: Took }
+
+/** The ways of the findings and the named steps only. Kept apart from binding.json: it never counts as a comparison. */
+export async function quickRun(p: Project, engine: EnginePart, bind: BindPart, map: LoadedMap, run: FullRun, path: string, steps: string[], t: Text, tell: (line: string) => void): Promise<SavedQuick> {
+  const from = performance.now(), took: Took = { total: 0 }, time = clock(took)
+  const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
+  requireCommand(c.driver)
+  if (!c.stepped) throw new Stop(t.quickNeedsStepped)
+  checkedStepped(bind, map, c.stepped, path)
+  const strange = steps.filter((s) => !map.doc.steps.some((x) => x.id === s))
+  if (strange.length) throw new Stop(t.unknownSteps(strange.join(', ')))
+  const bugPaths = bugPathsOf(run), stepped = c.stepped
+  if (!Object.keys(bugPaths).length && !steps.length) throw new Stop(t.quickNeedsSteps)
+  const driver = { ...c.driver, cwd: at(p, c.driver.cwd ?? '.') }
+  const transitions = await withFrozen(map, (dir) => engine.exportTransitions(dir, { fixes: c.fixes ?? [] }))
+  const { maxMs: _, ...settings } = stepped, begun = performance.now()
+  const result = await withDatabase(p, bind, c, async (db) => {
+    took.server = Math.round(performance.now() - begun)
+    if (!db) throw new Stop('"stepped" needs a database')
+    return time('overlapping', () => bind.quickLook({ driver, transitions, ...settings, bugPaths, db, allowDatabase: c.allowDatabase, onNews: newsOf(t, tell) }, steps))
+  })
+  took.total = Math.round(performance.now() - from)
+  const saved: SavedQuick = { mapHash: map.hash, at: new Date().toISOString(), ...result, took }
+  writeJson(join(p.runDir(run.runId), 'quick.json'), saved)
+  return saved
+}
+
 /** The engine's shortest way to every broken rule of the code as it is. */
 function bugPathsOf(run: FullRun): Record<string, string[]> {
   const before = run.result.explorations.find((e) => e.variant === 'before')
   return Object.fromEntries((before?.rules ?? []).filter((r) => r.outcome === 'broken' && r.path?.length).map((r) => [r.id, r.path!.map((s) => s.step)]))
 }
 
-export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, map: LoadedMap, run: FullRun, path: string, t: Text): Promise<SavedBinding> {
+export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, map: LoadedMap, run: FullRun, path: string, t: Text, tell: (line: string) => void = () => {}): Promise<SavedBinding & { took: Took }> {
+  const from = performance.now(), took: Took = { total: 0 }, time = clock(took)
   const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
   requireCommand(c.driver)
   const driver = { ...c.driver, cwd: at(p, c.driver.cwd ?? '.') }
@@ -90,30 +137,39 @@ export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, ma
   const writes = c.writes ?? (Object.keys(known).length > 0 ? known : undefined)
 
   // Before a server starts: the walk over whole requests can take minutes, and a slip here would only show after it.
-  if (c.stepped) {
-    const wrong = bind.settingsProblems(map.doc.steps.map((s) => s.id), c.stepped)
-    if (wrong.length) throw new Stop(`"stepped" in ${path}:\n${wrong.map((w) => `- ${w}`).join('\n')}`)
-  }
+  if (c.stepped) checkedStepped(bind, map, c.stepped, path)
 
+  const begun = performance.now()
   const saved = await withDatabase(p, bind, c, async (db): Promise<SavedBinding> => {
+    took.server = Math.round(performance.now() - begun)
+    // The driver may lack a call that only the last part needs.
+    if (c.stepped && db && (c.calls || c.races?.length)) {
+      const wrong = await bind.driverProblems({ driver, transitions, db, allowDatabase: c.allowDatabase, stepped: c.stepped })
+      if (wrong.length) throw new Stop(steppedSlips(path, wrong))
+    }
     const notes: string[] = [], races: RaceRow[] = [], raced: NonNullable<BindingInput['races']> = []
     // With "stepped" alone, whole requests are only driven step by step; "calls" asks for the other walk too.
     const settings = { calls: c.calls, skip: c.skip, notObserved: c.notObserved }
-    const r = c.stepped && !c.calls ? undefined : await bind.replay({ driver, transitions, ...settings, db, allowDatabase: c.allowDatabase, writes: db ? writes : undefined })
+    const r = c.stepped && !c.calls ? undefined : await time('oneByOne', () => bind.replay({ driver, transitions, ...settings, db, allowDatabase: c.allowDatabase, writes: db ? writes : undefined }))
     if (r) notes.push(...r.notes)
+    if (r?.difference) tell(t.newsDifference(r.difference.step, 'one at a time', r.difference.path.filter((x) => x.accepted).map((x) => x.step)))
     if (c.races?.length) {
-      const bench = await bind.Bench.open(db, c.allowDatabase)
+      const bench = await bind.Bench.open(db, c.allowDatabase), list = c.races
       try {
-        for (const one of c.races) {
-          const { row, result, fit } = compareRace(bind, transitions, c, one, await bind.race(bench, driver, one.race))
-          races.push(row); raced.push({ result, fit })
-        }
+        await time('races', async () => {
+          for (const one of list) {
+            const { row, result, fit } = compareRace(bind, transitions, c, one, await bind.race(bench, driver, one.race))
+            races.push(row); raced.push({ result, fit })
+            if (row.fits === false) tell(t.newsRace(row.name))
+          }
+        })
       } finally { await bench.close() }
     }
     let w: SteppedResult | undefined
     if (c.stepped) {
       if (!db) throw new Stop('"stepped" needs a database')
-      w = await bind.steppedReplay({ driver, transitions, ...c.stepped, bugPaths: bugPathsOf(run), db, allowDatabase: c.allowDatabase })
+      const stepped = c.stepped
+      w = await time('overlapping', () => bind.steppedReplay({ driver, transitions, ...stepped, bugPaths: bugPathsOf(run), db, allowDatabase: c.allowDatabase, onNews: newsOf(t, tell) }))
       if (r) notes.push(`one request at a time: ${r.outcome}, ${r.binding.checked}/${r.binding.total}${r.reason ? `, ${r.reason}` : ''}`)
       notes.push(...w.notes, ...w.notDriven.map((n) => `${n.transitions} transition(s) not driven: ${n.reason}`), `neighbouring steps of different requests: ${w.pairs.covered}/${w.pairs.total}`,
         ...w.bugPaths.map((b) => `path to ${b.rule}: ${b.reached ? 'the real code goes there' : `${b.walked} of ${b.steps.length} steps walked${b.reason ? `, ${b.reason}` : ''}`}`))
@@ -133,8 +189,9 @@ export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, ma
       ...(r?.writeLog?.split.length ? { splitWrites: r.writeLog.split.map((x) => `${x.call}: ${x.commits} commits, ${x.mapSteps} steps in the map`) } : {}),
     }
   })
-  writeJson(join(p.runDir(run.runId), 'binding.json'), saved)
-  return saved
+  took.total = Math.round(performance.now() - from)
+  writeJson(join(p.runDir(run.runId), 'binding.json'), { ...saved, took })
+  return { ...saved, took }
 }
 
 function compareRace(bind: BindPart, transitions: string | readonly string[], c: BindConfig, one: NonNullable<BindConfig['races']>[number], result: RaceResult): { row: RaceRow; result: RaceResult; fit: RaceFit | null } {

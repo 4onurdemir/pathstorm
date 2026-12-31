@@ -73,6 +73,8 @@ const NOTES: [RegExp, (...m: string[]) => string][] = [
   [/^"(.+)" was not made in (\d+) state\(s\), because its "when" does not hold there$/, (c, n) => `"${c}" ${n} durumda çağrılmadı, "when" koşulu orada tutmuyor`],
   [/^not bound for overlap: some step, pair or bug path was not walked$/, () => 'çakışma için bağlanmış sayılmaz: izlenmeyen bir adım, adım çifti ya da hata yolu var'],
   [/^a deliberately wrong record was not noticed$/, () => 'bilerek bozulan kayıt fark edilmedi'], [/^nothing could be driven$/, () => 'hiçbir adım oynatılamadı'],
+  [/^not reached in the time given$/, () => 'verilen sürede sıra gelmedi'],
+  [/^the map refuses "(.+)" here; in the code: (.+)$/, (s, w) => `harita burada "${s}" adımını reddediyor; kodda: ${REASONS[w!] ?? w}`],
   [/^time limit reached$/, () => 'süre doldu'], [/^no fixed code was given$/, () => 'onarılmış kod verilmedi'],
   [/^a run on the old code did not get far enough to judge the rule$/, () => 'eski kodla yapılan deneme, kurala bakacak kadar ilerleyemedi'],
   [/^repeats on the old code gave different results$/, () => 'eski kod her tekrarda aynı sonucu vermedi'],
@@ -86,7 +88,7 @@ const NOTES: [RegExp, (...m: string[]) => string][] = [
   [/^red on the old code only when the requests overlap, green on the fixed code$/, () => 'eski kod yalnız istekler çakışınca bozuluyor, onarılmış kod bozulmuyor'],
 ]
 const REASONS: Record<string, string> = {
-  'not reached in the time given': 'verilen sürede sıra gelmedi', 'no request stands at this part (seen, nothing to drive)': 'o noktada bekleyen istek yok (görüldü, oynatacak bir şey yok)', 'the map assumes that this death does not happen': 'harita bu ölümün olmadığını varsayıyor',
+  'not reached in the time given': 'verilen sürede sıra gelmedi', 'the walk did not get there in several tries': 'birkaç denemede oraya varılamadı', 'no request stands at this part (seen, nothing to drive)': 'o noktada bekleyen istek yok (görüldü, oynatacak bir şey yok)', 'the map assumes that this death does not happen': 'harita bu ölümün olmadığını varsayıyor',
   'step is skipped by the settings': 'ayarlarda atlanmış', 'step has nothing to do in the code': 'kodda karşılığı yok',
   'step is done by hand, so the code cannot refuse it': 'elle yapılıyor, kod reddedemez', 'request is not started here ("when" in the settings)': 'istek burada başlatılmıyor (ayarlardaki "when")',
   'only reachable through a step that is not driven': 'yalnız oynatılmayan bir adımdan sonra ulaşılıyor', 'the code and the map differ here': 'kod ile harita burada uymuyor',

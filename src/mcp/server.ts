@@ -12,6 +12,8 @@ import { product } from '../product.ts'
 import { packageVersion } from '../setup/doctor.ts'
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+/** How long further findings may still join the first one. */
+const NEWS_MS = 1500
 type Id = string | number
 type Message = { jsonrpc?: string; id?: Id; method?: string; params?: Record<string, unknown> }
 type Tool = { name: string; description: string; inputSchema: object; annotations?: object }
@@ -40,7 +42,7 @@ export function tools(): Tool[] {
   }]
 }
 
-type Job = { done: boolean; code: number; text: string; notes: string[]; finished: Promise<void>; stop: AbortController }
+type Job = { done: boolean; code: number; text: string; notes: string[]; /** Results known before the end, and how many of them the caller has seen. */ news: string[]; told: number; wake: () => void; finished: Promise<void>; stop: AbortController }
 
 export class McpServer {
   private jobs = new Map<string, Job>()
@@ -82,11 +84,11 @@ export class McpServer {
     const allowed = new Set([...command.takes, ...Object.keys(command.flags), ...(command.rest ? [command.rest] : []), 'project', 'lang'])
     const strange = Object.keys(args).filter((k) => !allowed.has(k))
     if (strange.length > 0) return problem(`unknown argument: ${strange.join(', ')}`)
-    const id = String(++this.count), stop = new AbortController(), notes: string[] = []
+    const id = String(++this.count), stop = new AbortController(), notes: string[] = [], news: string[] = []
     const { project, ...rest } = args
-    const ctx: Ctx = { ...this.ctx, ask: undefined, signal: stop.signal, cwd: typeof project === 'string' ? project : this.ctx.cwd, log: (l) => { notes.push(l) }, announce: (l) => { notes.push(l) }, stdin: async () => { throw new Stop('there is no standard input here; pass the value itself') } }
+    const ctx: Ctx = { ...this.ctx, ask: undefined, signal: stop.signal, cwd: typeof project === 'string' ? project : this.ctx.cwd, log: (l) => { notes.push(l) }, news: (l) => { notes.push(l); news.push(l); job.wake() }, announce: (l) => { notes.push(l) }, stdin: async () => { throw new Stop('there is no standard input here; pass the value itself') } }
     if (rest.foreground) return problem('"foreground" is only for the command line')
-    const job: Job = { done: false, code: 0, text: '', notes, stop, finished: Promise.resolve() }
+    const job: Job = { done: false, code: 0, text: '', notes, news, told: 0, wake: () => {}, stop, finished: Promise.resolve() }
     job.finished = command.run(ctx, rest).then((o: Outcome) => { job.code = o.code; job.text = o.text }, (e: unknown) => { job.code = e instanceof Stop ? e.code : EXIT.broken; job.text = (e as Error).message }).then(() => { job.done = true })
     this.jobs.set(id, job)
     // Old answers are let go, running commands never.
@@ -98,11 +100,15 @@ export class McpServer {
     const job = this.jobs.get(id)
     if (!job) return problem(`there is no answer "${id}"`)
     let timer: NodeJS.Timeout | undefined
-    await Promise.race([job.finished, new Promise((done) => { timer = setTimeout(done, this.waitMs) })])
+    // A first finding is worth an answer of its own. A short pause lets a quick command end, and more findings come along.
+    const news = async () => { if (job.news.length === job.told) await new Promise<void>((done) => { job.wake = done }); await new Promise<void>((done) => { setTimeout(done, NEWS_MS) }) }
+    await Promise.race([job.finished, new Promise((done) => { timer = setTimeout(done, this.waitMs) }), news()])
     clearTimeout(timer)
     // Clients differ in how long they wait for a tool, so a long command never holds the line.
-    if (!job.done) return { content: [{ type: 'text', text: `STILL RUNNING. There is no result yet.${job.notes.length ? `\n${job.notes.at(-1)}` : ''}\nCall more with id "${id}".` }] }
-    const whole = [...job.notes.filter((n) => !n.startsWith('  ...')), job.text].filter(Boolean).join('\n'), start = Number.isInteger(offset) && offset > 0 ? offset : 0
+    const fresh = job.news.slice(job.told), last = job.notes.at(-1)
+    job.told = job.news.length
+    if (!job.done) return { content: [{ type: 'text', text: `STILL RUNNING. ${fresh.length ? 'Found so far:' : 'There is no result yet.'}${[...fresh, ...(last && !fresh.includes(last) ? [last] : [])].map((l) => `\n${l}`).join('')}\nCall more with id "${id}".` }] }
+    const whole = [...job.notes.filter((n) => !n.startsWith('  ...') && !job.news.includes(n)), job.text].filter(Boolean).join('\n'), start = Number.isInteger(offset) && offset > 0 ? offset : 0
     const part = whole.slice(start, start + this.page), end = start + part.length
     const text = `${start === 0 ? `[exit ${job.code}] ` : ''}${part}${end < whole.length ? `\n[${whole.length - end} more letters: call more with id "${id}", offset ${end}]` : ''}`
     // A bug that was found is a result, not a failed call.

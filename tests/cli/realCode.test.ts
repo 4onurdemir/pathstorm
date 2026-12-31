@@ -37,6 +37,22 @@ test('stepped: overlapping requests on PHP and MySQL agree with the explored map
   for (const p of ['TIED, OVERLAPPING REQUESTS TOO', `(${r.json.binding.checked}/${r.json.binding.total})`, 'steps not driven: reset; a_again', 'the writes of the code were not compared']) assert.ok(text.includes(p), `${p}\n${text}`)
 })
 
+test('bind --quick stays apart from a comparison, in the report and in the exit code', { skip }, async () => {
+  const b = coupon()
+  await agreed(b)
+  const found = await b.cli('explore', 'coupon', '--quick', '--json')
+  assert.equal(found.code, 0)
+  assert.ok(found.json.notCovered.some((n: string) => n.includes('were not switched off')))
+  assert.match((await b.cli('bind', 'coupon', '--quick')).err, /Name the steps that changed/)
+  assert.match((await b.cli('bind', 'coupon', '--steps', 'a_write')).err, /goes with --quick/)
+  const r = await b.cli('bind', 'coupon', '--quick', '--steps', 'a_write', '--json')
+  assert.deepEqual([r.code, r.json.state, r.json.steps[0].allowed], [4, 'QUICK_LOOK_ONLY', 'agrees'], r.out)
+  assert.ok(r.json.took.total > 0 && r.json.notTried > 0)
+  assert.equal(existsSync(join(b.dir, '.pathstorm/runs', r.json.runId, 'binding.json')), false)
+  assert.ok((await b.cli('report')).out.includes('NOT TIED TO THE CODE'))
+  assert.match((await b.cli('bind', 'coupon', '--quick', '--steps', 'a_write')).out, /^QUICK LOOK[\s\S]*This is no comparison[\s\S]*NOT TRIED: \d+ of \d+ transitions[\s\S]*Time: /)
+})
+
 test('stepped: code without the lock contradicts the map that claims it', { skip }, async () => {
   const b = coupon((s) => { assert.ok(s.includes(' FOR UPDATE')); return s.replace(' FOR UPDATE', '') })
   await agreed(b)

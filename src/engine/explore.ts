@@ -26,8 +26,10 @@ export type ExploreOptions = {
   memoryBytes?: number
   /** How many states the picture may hold. */
   sample?: number
-  /** Safeguard, assumption and bound tables. Default true. */
+  /** Safeguard, assumption and bound tables. Default true. They can take many times longer than the search for bugs. */
   tables?: boolean
+  /** Said in the result beside what the map leaves out, for example that the tables were not made. */
+  notTried?: string[]
   /** Another engine version listed in engine/engine.json, for a map the current one cannot compile. */
   engine?: string
   signal?: AbortSignal
@@ -75,7 +77,7 @@ export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Pro
   const result: Result = {
     schema: 1, runId, engine: { name: 'blood', version: engine }, map: doc, mapHash: map.hash, startedAt, finishedAt: '', explorations: [],
     binding: { state: 'UNBOUND', checked: 0, total: 0 }, safeguardTable: [], assumptionTable: [], boundTable: [], fixDiff: null,
-    findings: [], loosened: [], pendingDecisions: [], notCovered: [...(Array.isArray(doc?.notCovered) ? doc.notCovered : [])],
+    findings: [], loosened: [], pendingDecisions: [], notCovered: [...(Array.isArray(doc?.notCovered) ? doc.notCovered : []), ...opts.notTried ?? []],
   }
   const finish = () => {
     result.finishedAt = new Date().toISOString()
@@ -105,7 +107,8 @@ export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Pro
   const play = (q: Request, loud = false) => runProgram(compiled.program, doc, { maxStates, ...q }, {
     signal: opts.signal, memoryBytes,
     onProgress: loud ? (p) => tell({ t: 'progress', states: p.states, edges: p.edges, depth: p.depth, elapsedMs: Math.round(performance.now() - clockOfRun), layers: p.layers }) : undefined,
-    onFound: loud ? (ruleId, length) => tell({ t: 'found', ruleId, length }) : undefined,
+    // The states are judged in the order of their distance, so the first way to a broken rule is a shortest one.
+    onFound: loud ? (ruleId, length, path) => tell({ t: 'found', ruleId, length, path }) : undefined,
   })
 
   const examples = examplesOf(doc, 'before')
