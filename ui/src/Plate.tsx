@@ -42,7 +42,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
   const [act, setAct] = useState<Frame['act']>(null)
   const [exact, setExact] = useState(false)
   const [head, setHead] = useState(0)
-  const els = useRef<Record<string, HTMLElement | null>>({})
+  const els = useRef<Record<string, HTMLElement | null>>({}), later = useRef(0)
   const keep = (k: string) => (el: HTMLElement | null) => { els.current[k] = el }
   const first = layouts[0]
 
@@ -71,7 +71,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
   }, [aim, shown, tip, layouts])
 
   useLayoutEffect(() => {
-    let lastAct: Frame['act'] = null, lastHead = -1, lastFree = false
+    let lastAct: Frame['act'] = null, lastHead = -1, lastFree = false, spot = -1, spotHead = -1
     const v = new StormView(canvas.current!, host.current!, (f) => {
       if (f.act !== lastAct) { lastAct = f.act; setAct(f.act) }
       if (f.free !== lastFree) { lastFree = f.free; setFree(f.free) }
@@ -94,9 +94,14 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
         const spots = [[x + 24, y - 20], [x - 24 - fw, y - 20], [x - fw / 2, y - fh - 20], [x - fw / 2, y + 20], [x + 20, y + 26], [x + 20, y - fh - 26], [x - 20 - fw, y + 26], [x - 20 - fw, y - fh - 26], ...(f.act ? [] : [[8, f.h], [8, roof], [f.w, roof], [f.w, f.h]])]
           .map(([a, b]) => [Math.max(8, Math.min(f.w - fw - (f.w >= 760 ? 58 : 8), a)), Math.max(roof, Math.min(f.h - foot - fh - 8, b))])
         const hidden = ([a, b]: number[]) => f.marks.reduce((sum, [p, q], i) => sum + (p > a - 12 && p < a + fw + 12 && q > b - 12 && q < b + fh + 12 ? (i === k ? 60 : 8) : 0), 0) + f.line.filter(([p, q]) => p > a - 6 && p < a + fw + 6 && q > b - 6 && q < b + fh + 6).length
-        const [fx, fy] = spots.reduce((best, s) => (hidden(s) < hidden(best) ? s : best))
+        // The label stays on its side of the dot unless another place is clearly better; else it would jump to and fro while the camera moves.
+        const cost = spots.map(hidden), best = cost.indexOf(Math.min(...cost))
+        if (spotHead !== k || spot < 0 || spot >= spots.length || cost[best] < cost[spot] - 12) spot = best
+        spotHead = k
+        const [fx, fy] = spots[spot]
         const strip = f.strip
         flag.style.transform = strip === null ? `translate(${fx}px, ${fy}px)` : `translate(${(f.w - fw) / 2}px, ${strip}px)`
+        flag.style.visibility = 'visible'
       }
     })
     view.current = v
@@ -133,12 +138,16 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
       inPage: () => !now$.current.big && matchMedia('(max-width: 900px)').matches,
       arrowsTaken: () => now$.current.aim.kind === 'path',
       onUse: () => { setTaught(true); teach(); if (now$.current.tip && !now$.current.tip.fixed) setTip(null) },
-      onTap: (x, y) => setTip(find(x, y, true)),
+      onTap: (x, y) => { clearTimeout(later.current); setTip(find(x, y, true)) },
       onHover: (at) => {
         const old = now$.current.tip; if (old?.fixed) return
-        const hit = at && find(at.x, at.y, false)
+        // Beside a path the step's own label speaks. A second box would cover it, so there a dot answers to a click only.
+        const hit = at ? find(at.x, at.y, false) : null, quiet = now$.current.aim.kind === 'path'
         canvas.current!.style.cursor = hit ? 'pointer' : ''
-        if (hit?.i !== old?.i || hit?.l !== old?.l) setTip(hit)
+        clearTimeout(later.current)
+        if (quiet) return
+        if (hit?.i === old?.i && hit?.l === old?.l) return
+        later.current = window.setTimeout(() => { if (!now$.current.tip?.fixed) setTip(hit) }, hit ? 70 : 140)
       },
     })
   }, [])
@@ -168,8 +177,8 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
     {marks && act !== 'pair' && <div class="marks">
       {[null, ...marks].map((m, i) => opening
         ? <i class="dot" key={i} ref={keep('m' + i)} />
-        : <button class={`dot${i === head ? ' now' : ''}`} key={i} ref={keep('m' + i)} onClick={() => onStep(i)} aria-label={m ? `${i}. ${m.label}` : t.bug.start}>{i || ''}</button>)}
-      {now && !tip && <p class="flag" ref={keep('flag')}><b>{actorLabel(result, now.actor)}</b>{now.label}{!opening && delta(now, head > 1 ? marks![head - 2].state : startState)}</p>}
+        : <button class={`dot${i === head ? ' now' : ''}`} key={i} ref={keep('m' + i)} onClick={() => onStep(i)} title={m ? `${i}. ${m.label}` : t.bug.start} aria-label={m ? `${i}. ${m.label}` : t.bug.start}>{i || ''}</button>)}
+      {now && !tip?.fixed && <p class="flag" ref={keep('flag')}><b>{actorLabel(result, now.actor)}</b>{now.label}{!opening && delta(now, head > 1 ? marks![head - 2].state : startState)}</p>}
     </div>}
 
     {opening && ex ? <div class="title-card" aria-live="off">

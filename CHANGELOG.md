@@ -9,6 +9,11 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
+## 0.2.2
+
+- The label of a step no longer flickers or jumps when the pointer passes over the storm.
+- The browser no longer offers to translate the page.
+
 ## 0.2.1
 
 Found by using the tool on its own interface:

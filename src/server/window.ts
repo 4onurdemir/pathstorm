@@ -44,7 +44,7 @@ export async function openWindow(url: string, o: { profileDir: string; platform?
   if (browser) {
     // A profile of our own: a separate program instance, no sign-ins, nothing of the user's is opened or closed.
     mkdirSync(o.profileDir, { recursive: true, mode: 0o700 })
-    if (await launch(browser, [`--app=${url}`, `--user-data-dir=${o.profileDir}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=1320,860'])) return 'window'
+    if (await launch(browser, [`--app=${url}`, `--user-data-dir=${o.profileDir}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-features=Translate', '--window-size=1320,860'])) return 'window'
   }
   const [command, args] = platform === 'darwin' ? ['open', [url]] : platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
   return await launch(command as string, args as string[]) ? 'tab' : 'none'
