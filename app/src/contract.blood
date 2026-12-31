@@ -1,0 +1,164 @@
+/// What `plan` (does the plan hold?) and `follow` (does the real code do what the plan says?) agree on.
+/// The shape of the data follows darq-twin (MIT, Copyright (c) 2026 dark-builders, see NOTICE.md). The types of a plan are part of its file,
+/// so nobody has to write or compile a program for a plan.
+namespace pathstorm.plan
+
+// ---------- The plan file
+
+/// A value of the file. Two values are the same only if they also have the same kind.
+@derive(Eq, Hash)
+pub enum Value { Text(str), Flag(bool), Number(i64) }
+/// One thing that can differ from moment to moment: a fact, a note or a part of an answer. `values` in order: `after` means the next one.
+@derive(Eq)
+pub struct Slot { pub name: str, pub values: Vec<Value>, pub start: Value }
+/// The sentence of the plan it comes from: `number` stands on `line` of the plan.
+@derive(Eq, Hash)
+pub struct Source { pub number: str, pub line: u64 }
+
+/// Where a new value comes from: it stands in the file, another slot has it now, or it is the one after the value that this slot has now.
+/// `Said` only in the notes: a part of the answer.
+@derive(Eq)
+pub enum Put { Is(Value), Same(str), After(str), Said(str) }
+@derive(Eq)
+pub struct Change { pub name: str, pub put: Put }
+@derive(Eq)
+pub enum Wanted { Is(Value), Same(str) }
+/// `name` has one of these values. With `negate`: none of them.
+@derive(Eq)
+pub struct Condition { pub name: str, pub negate: bool, pub any: Vec<Wanted> }
+
+/// The name of an answer, and a new value for each part that this entry speaks about.
+@derive(Eq)
+pub struct Says { pub name: str, pub parts: Vec<Change> }
+/// The name of an answer, and what its parts have to be like.
+@derive(Eq)
+pub struct Heard { pub name: str, pub parts: Vec<Condition> }
+
+/// Which of the two the code does first.
+@derive(Copy, Eq)
+pub enum First { Answer, Write }
+@derive(Eq)
+pub struct Entry {
+    pub step: str
+    pub status: Vec<Condition> = []
+    pub response: Option<Says> = .None
+    pub next: Vec<Change> = []
+    pub source: Source
+    /// Why the answer and the change of facts can never be torn apart by a death. Shown in every result.
+    pub together: Option<str> = .None
+    /// `.None`: both orders are tried.
+    pub first: Option<First> = .None
+}
+@derive(Eq)
+pub struct Flow { pub criterion: str, pub promises: Vec<str>, pub entries: Vec<Entry> }
+/// A step of the product where no order matters. It is tried alone, at the start.
+@derive(Eq)
+pub struct Case { pub criterion: str, pub promises: Vec<str>, pub step: str, pub response: Says, pub source: Source }
+/// Without steps it watches every step.
+@derive(Eq)
+pub struct NoteLine { pub steps: Vec<str>, pub status: Vec<Condition>, pub response: Option<Heard>, pub next: Vec<Change>, pub source: Source }
+@derive(Copy, Eq)
+pub enum When { Always, InTheEnd }
+@derive(Eq)
+pub struct PromiseLine { pub promise: str, pub when: When, pub never: Vec<Condition>, pub source: Source }
+@derive(Copy, Eq)
+pub enum By { Product, Others }
+@derive(Eq)
+pub struct Step { pub name: str, pub by: By, pub answers: Vec<str>, pub source: Source }
+/// The first answer of a plan means "nothing happens" and has no parts.
+@derive(Eq)
+pub struct AnswerType { pub name: str, pub parts: Vec<Slot> }
+/// Can the process die at any moment? `Forgets`: facts that live only in its memory and go back to their start value.
+@derive(Eq)
+pub enum Mortal { Forgets(Vec<str>), Cannot(str) }
+
+@derive(Eq)
+pub struct PlanFile {
+    pub name: str
+    /// The plan in words, with numbered sentences (AC1, P1). Path from the folder of the plan file.
+    pub doc: str
+    pub facts: Vec<Slot>
+    pub notes: Vec<Slot>
+    pub answers: Vec<AnswerType>
+    pub dies: Mortal
+    pub steps: Vec<Step>
+    pub flows: Vec<Flow>
+    /// What others do to the facts, without a criterion. On a step of the product: what follows outside from its answer (the bank remembers the key),
+    /// so it goes with the answer and not with the writes.
+    pub others: Vec<Entry>
+    pub lines: Vec<NoteLine>
+    pub promises: Vec<PromiseLine>
+    pub cases: Vec<Case>
+}
+
+// ---------- What happens
+
+/// The name of the step that is no step of the plan: the process dies between two steps.
+pub const DIES: str = "Dies"
+/// The process dies inside the step. `AfterAnswer`: the answer is out, no fact is written. `AfterWrite`: the facts are written, no answer went out.
+@derive(Copy, Eq, Hash)
+pub enum Stop { AfterAnswer, AfterWrite }
+@derive(Eq, Hash)
+pub struct Move { pub step: str, pub stop: Option<Stop> }
+/// The value that a fact, a note or a part of an answer has.
+@derive(Eq, Hash)
+pub struct Has { pub name: str, pub value: Value }
+@derive(Eq, Hash)
+pub struct Answer { pub name: str, pub parts: Vec<Has> }
+/// Every fact and every note at one moment, in the order of the file.
+@derive(Eq, Hash)
+pub struct Situation { pub facts: Vec<Has>, pub notes: Vec<Has> }
+/// A move from one situation to the next, with the answer the plan gives. `sources`: the entries that said so.
+@derive(Eq)
+pub struct Turn { pub move_: Move, pub from: Situation, pub answer: Answer, pub to: Situation, pub sources: Vec<Source> }
+
+// ---------- The results
+
+/// In the order in which they win.
+@derive(Copy, Eq)
+pub enum Word { Breaks, Hole, Disagree, NeverEnds, Unsure, Holds }
+@derive(Eq)
+pub enum Finding {
+    Breaks { promise: PromiseLine, way: Vec<Turn> },
+    /// No entry says what this move does at the end of the way. `places`: in how many situations.
+    Hole { move_: Move, way: Vec<Turn>, at: Situation, places: u64 },
+    /// `about`: a sentence for people.
+    Disagree { move_: Move, way: Vec<Turn>, at: Situation, first: Source, second: Source, about: str },
+    NeverEnds { way: Vec<Turn>, circle: Vec<Turn> },
+}
+/// A wrong answer that people would notice and no promise forbids, and the shortest way to it.
+@derive(Eq)
+pub struct Unforbidden { pub answer: str, pub source: Source, pub way: Vec<Turn> }
+pub struct PlanResult {
+    /// The first that applies. `Holds` only without any finding and any doubt.
+    pub word: Word
+    /// All of them, the shortest way first. One does not hide another.
+    pub findings: Vec<Finding>
+    /// Reasons why it is not known, each a sentence for people.
+    pub doubts: Vec<str>
+    /// What the plan takes for granted: every `together` and `first`, `cannot`, and facts written in one moment.
+    pub assumed: Vec<str>
+    pub situations: u64
+    pub unforbidden: Vec<Unforbidden>
+    /// SHA-256 of the plan file and of the words in `doc`.
+    pub stamp: str
+}
+
+/// A way from the start through the plan. The same moves always have the same `id`.
+@derive(Eq)
+pub struct Route { pub id: str, pub turns: Vec<Turn> }
+/// Every move that is possible in every situation is in at least one route. `moves`: all different ones. `cut`: a limit was reached, so some are missing.
+pub struct Routes { pub routes: Vec<Route>, pub moves: u64, pub cut: bool }
+
+/// Everything that is wrong with a plan file, each with its place. Nothing was tried.
+@derive(Eq)
+pub struct BadPlan { pub mistakes: Vec<str> }
+/// `situations`: the most that one search looks at. `moves`: the most in all routes together.
+@derive(Copy)
+pub struct Limits { pub situations: u64 = 200000, pub moves: u64 = 100000 }
+
+/// The value behind this name.
+pub fn value_in(all: Vec<Has>, name: str) -> Option<Value> {
+    for h in all { if h.name == name { return .Some(h.value.clone()) } }
+    .None
+}

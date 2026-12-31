@@ -1,0 +1,10 @@
+/// The command line. For now only a door to try `plan`.
+namespace pathstorm
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.is_empty() { std.sys.Stdio.eprintln("pathstorm <plan.json>"); return 2 }
+    let plan = try { pathstorm.plan.read_plan(args[0])? } catch { pathstorm.plan.BadPlan { mistakes } => { std.sys.Stdio.eprintln(std.text.join(mistakes, "\n")); return 2 } }
+    std.sys.Stdio.eprintln(plan.name)
+    0
+}
