@@ -19,6 +19,8 @@ import { Overview } from './views/Overview.tsx'
 import { Bugs, split, type Telling } from './views/Bugs.tsx'
 import { Changes, MapView, Rules, Unchecked } from './views/Other.tsx'
 import { DecisionBar, type Said, TodoList, useWorkKeys, WorkList } from './views/Work.tsx'
+import { Held } from './views/Held.tsx'
+import { heldWords } from './i18n/holds.ts'
 import { Live } from './views/Live.tsx'
 import { Search } from './Search.tsx'
 
@@ -38,7 +40,7 @@ const mark = (id: string) => { try { localStorage.setItem(`played:${id}`, '1') }
 
 function App() {
   const [route, setRoute] = useState(read), [asked, setAsked] = useState(0), [lang, setLang] = useState<string | null>(null), chosen = useRef<string | null>(null)
-  useEffect(() => { const f = () => setRoute(read()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  useEffect(() => { const f = () => setRoute(read()); addEventListener('hashchange', f); /* The address may have changed between the first drawing and this line; the page would show another run than it names. */ f(); return () => removeEventListener('hashchange', f) }, [])
   // The language was chosen at installation. Only a server that does not know it leaves the choice to the run.
   useEffect(() => { void getSettings().then((s) => { if (chosen.current) return; chosen.current = s?.language ?? null; setLang(pick(s?.language)) }) }, [])
   useEffect(() => { if (lang) document.documentElement.lang = lang }, [lang])
@@ -62,6 +64,7 @@ function Failure({ e, retry }: { e: ApiError; retry: () => void }) {
 
 /** One line for the list. A planned fix never hides a bug, and a bug that is really fixed no longer reads as open. */
 function outcome(r: RunSummary, t: Messages): { mark: Parameters<typeof Mark>[0]['kind']; says: string; more: string[] } {
+  if (r.held) return { mark: r.held === 'held' ? 'held' : r.held === 'unknown' ? 'untested' : 'broken', says: r.held === 'held' ? heldWords[t.code]!.shortHeld : heldWords[t.code]!.verdict[r.held], more: [] }
   const c = r.findings.confirmed ?? 0, p = r.findings.possible ?? 0, w = t.runs
   if (r.state !== 'finished') return { mark: 'PARTIAL', says: r.state === 'running' ? w.running : w.interrupted, more: p ? [w.also(p)] : [] }
   const low = (v: Verdict) => t.verdict[v].charAt(0).toLocaleLowerCase(t.code) + t.verdict[v].slice(1)
@@ -88,7 +91,7 @@ function Runs() {
       {runs && !runs.length ? <Notice title={t.runs.empty}><p>{t.runs.emptyBody(product.bin)}</p></Notice> : <h1>{t.runs.title}</h1>}
       {runs && <ul class="runs">{runs.map((r) => <li key={r.runId}><a href={`#/run/${encodeURIComponent(r.runId)}`}>
         <Mark kind={outcome(r, t).mark} />
-        <span class="run-main"><b>{r.work?.title ?? r.title}</b>{r.draft && <small class="draft-word">{t.draft.word}: {t.draft.says}</small>}<small>{r.work && `${t.work.tab[r.work.kind]}, `}{when(r.startedAt, t)}{r.states && !r.work ? `, ${t.runs.situations(r.states)}` : ''}</small></span>
+        <span class="run-main"><b>{r.work?.title ?? r.title}</b>{r.draft && <small class="draft-word">{t.draft.word}: {t.draft.says}</small>}<small>{r.held && `${heldWords[t.code]!.question} `}{r.work && `${t.work.tab[r.work.kind]}, `}{when(r.startedAt, t)}{r.states && !r.work ? `, ${t.runs.situations(r.states)}` : ''}</small></span>
         <span class="run-says"><b>{outcome(r, t).says}</b>{r.work && <small>{t.work.progress(r.work.decided, r.work.rows)}</small>}{outcome(r, t).more.map((x) => <small key={x}>{x}</small>)}</span></a></li>)}</ul>}
     </main>}</div>
 }
@@ -97,16 +100,22 @@ function Run(p: { route: Route; asked: number; suggest: (l?: string) => void }) 
   const id = p.route.run!, [d, setD] = useState<RunDetail | null>(null), [err, setErr] = useState<ApiError | null>(null), t = useT(), answers = useMemo(latest, [id])
   const load = useCallback(() => {
     setErr(null)
-    answers.ask(getRun(id), (x) => { p.suggest(x.state === 'finished' ? x.result.map.language : x.map?.language); setD(x) }, (e) => setErr(e instanceof ApiError ? e : new ApiError('bad-data')))
+    answers.ask(getRun(id), (x) => { p.suggest(x.held ? undefined : x.state === 'finished' ? x.result.map.language : x.map?.language); setD(x) }, (e) => setErr(e instanceof ApiError ? e : new ApiError('bad-data')))
   }, [id])
   useEffect(load, [load, p.asked])
   useEffect(() => () => answers.drop(), [answers])
   const bar = (title: string, draft = false) => <header class="bar"><Name home title={t.nav.runs} /><span class="title">{title}</span>{draft && <DraftSign />}</header>
   if (err) return <div class="shell">{bar('')}<Failure e={err} retry={load} /></div>
   if (!d) return <div class="shell">{bar('')}</div>
+  if (d.held) {
+    const path = (x: string) => `#/run/${encodeURIComponent(id)}/${x}`
+    return <div class="shell">{bar('')}<Title text={d.held.settings.mustNotHappen} /><Held h={d.held} arg={p.route.arg} at={p.route.at} href={path} quietly={(x) => { history.replaceState(null, '', path(x)); dispatchEvent(new HashChangeEvent('hashchange')) }} /></div>
+  }
   if (d.state === 'finished') return <Report r={d.result} route={p.route} reload={load} />
   return <div class="shell">{bar(d.map?.title ?? id, d.draft)}<Live id={id} map={d.map} interrupted={d.state === 'interrupted'} onFinished={load} key={t.code} /></div>
 }
+
+function Title({ text }: { text: string }) { useEffect(() => { document.title = `${text}, ${product.name}` }, [text]); return null }
 
 /** The run whose map an open row walks on. Null while it is loading or when it is gone. */
 function useStage(r: Result, w: WorkView | undefined, id: string | undefined): Result | null {
@@ -114,7 +123,7 @@ function useStage(r: Result, w: WorkView | undefined, id: string | undefined): R
   useEffect(() => {
     if (!away || other?.runId === id) return
     const answers = latest()
-    answers.ask(getRun(id), (d) => setOther(d.state === 'finished' ? d.result : null), () => setOther(null))
+    answers.ask(getRun(id), (d) => setOther(d.state === 'finished' ? d.result ?? null : null), () => setOther(null))
     return () => answers.drop()
   }, [id, away])
   const base = !away ? r : other?.runId === id ? other : null

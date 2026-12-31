@@ -48,6 +48,7 @@ export const getRun = async (id: string): Promise<RunDetail> => {
     return { state: 'finished', result }
   }
   const d = await json<RunDetail>(`/api/runs/${encodeURIComponent(id)}`)
+  if (d.held) { if (d.held.schema !== 1 || !d.held.result?.breaking) throw new ApiError('bad-data'); return d }
   if (d.state === 'finished' && (d.result?.schema !== 1 || !Array.isArray(d.result.explorations))) throw new ApiError('bad-data')
   return d
 }
