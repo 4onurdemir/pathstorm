@@ -1,0 +1,67 @@
+{
+ "name": "pay-once",
+ "doc": "plan.md",
+ "types": {
+  "facts": {
+   "first": {"values": ["None", "Checked", "Charged"], "start": "None"},
+   "second": {"values": ["None", "Checked", "Charged"], "start": "None"},
+   "saved": {"values": [false, true], "start": false},
+   "paid": {"values": [false, true], "start": false},
+   "bank_knows": {"values": [false, true], "start": false}
+  },
+  "notes": {"taken": {"values": ["None", "One", "Two"], "start": "None"}},
+  "answers": {"Nothing": {}, "Asks": {"money_taken": [false, true]}}
+ },
+ "dies": {"forgets": ["first", "second"]},
+ "steps": [
+  {"name": "RequestComes", "by": "Others", "source": {"number": "U1", "line": 4}},
+  {"name": "SameRequestComesAgain", "by": "Others", "source": {"number": "U2", "line": 5}},
+  {"name": "FirstCharges", "by": "Product", "answers": ["Asks"], "source": {"number": "AC2", "line": 10}},
+  {"name": "SecondCharges", "by": "Product", "answers": ["Asks"], "source": {"number": "AC2", "line": 10}},
+  {"name": "FirstRecords", "by": "Product", "source": {"number": "AC3", "line": 11}},
+  {"name": "SecondRecords", "by": "Product", "source": {"number": "AC3", "line": 11}},
+  {"name": "WorkerResumes", "by": "Product", "source": {"number": "AC4", "line": 12}}
+ ],
+ "others": [
+  {"step": "FirstCharges", "status": {"first": "Checked", "bank_knows": false}, "next": {"bank_knows": true}, "source": {"number": "U3", "line": 6}},
+  {"step": "SecondCharges", "status": {"second": "Checked", "bank_knows": false}, "next": {"bank_knows": true}, "source": {"number": "U3", "line": 6}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P2"], "entries": [
+   {"step": "RequestComes", "status": {"paid": false, "first": "None"}, "next": {"first": "Checked", "saved": true}, "source": {"number": "AC1", "line": 9}},
+   {"step": "RequestComes", "status": {"paid": true}, "source": {"number": "AC1", "line": 9}},
+   {"step": "RequestComes", "status": {"paid": false, "first": {"not": "None"}}, "source": {"number": "AC1", "line": 9}},
+   {"step": "SameRequestComesAgain", "status": {"paid": false, "second": "None"}, "next": {"second": "Checked", "saved": true}, "source": {"number": "AC1", "line": 9}},
+   {"step": "SameRequestComesAgain", "status": {"paid": true}, "source": {"number": "AC1", "line": 9}},
+   {"step": "SameRequestComesAgain", "status": {"paid": false, "second": {"not": "None"}}, "source": {"number": "AC1", "line": 9}}
+  ]},
+  {"criterion": "AC2", "promises": ["P1"], "entries": [
+   {"step": "FirstCharges", "status": {"first": "Checked", "bank_knows": false}, "response": {"Asks": {"money_taken": true}}, "next": {"first": "Charged"}, "source": {"number": "AC2", "line": 10}},
+   {"step": "FirstCharges", "status": {"first": "Checked", "bank_knows": true}, "response": {"Asks": {"money_taken": false}}, "next": {"first": "Charged"}, "source": {"number": "AC2", "line": 10}},
+   {"step": "FirstCharges", "status": {"first": {"not": "Checked"}}, "source": {"number": "AC2", "line": 10}},
+   {"step": "SecondCharges", "status": {"second": "Checked", "bank_knows": false}, "response": {"Asks": {"money_taken": true}}, "next": {"second": "Charged"}, "source": {"number": "AC2", "line": 10}},
+   {"step": "SecondCharges", "status": {"second": "Checked", "bank_knows": true}, "response": {"Asks": {"money_taken": false}}, "next": {"second": "Charged"}, "source": {"number": "AC2", "line": 10}},
+   {"step": "SecondCharges", "status": {"second": {"not": "Checked"}}, "source": {"number": "AC2", "line": 10}}
+  ]},
+  {"criterion": "AC3", "entries": [
+   {"step": "FirstRecords", "status": {"first": "Charged"}, "next": {"paid": true, "first": "None"}, "source": {"number": "AC3", "line": 11}},
+   {"step": "FirstRecords", "status": {"first": {"not": "Charged"}}, "source": {"number": "AC3", "line": 11}},
+   {"step": "SecondRecords", "status": {"second": "Charged"}, "next": {"paid": true, "second": "None"}, "source": {"number": "AC3", "line": 11}},
+   {"step": "SecondRecords", "status": {"second": {"not": "Charged"}}, "source": {"number": "AC3", "line": 11}}
+  ]},
+  {"criterion": "AC4", "promises": ["P2"], "entries": [
+   {"step": "WorkerResumes", "status": {"saved": true, "paid": false, "first": "None", "second": "None"}, "next": {"first": "Checked"}, "source": {"number": "AC4", "line": 12}},
+   {"step": "WorkerResumes", "status": {"saved": false}, "source": {"number": "AC4", "line": 12}},
+   {"step": "WorkerResumes", "status": {"paid": true}, "source": {"number": "AC4", "line": 12}},
+   {"step": "WorkerResumes", "status": {"saved": true, "paid": false, "first": {"not": "None"}}, "source": {"number": "AC4", "line": 12}},
+   {"step": "WorkerResumes", "status": {"saved": true, "paid": false, "first": "None", "second": {"not": "None"}}, "source": {"number": "AC4", "line": 12}}
+  ]}
+ ],
+ "notes": [
+  {"steps": ["FirstCharges", "SecondCharges"], "response": {"Asks": {"money_taken": true}}, "next": {"taken": {"after": "taken"}}, "source": {"number": "P1", "line": 15}}
+ ],
+ "promises": [
+  {"promise": "P1", "when": "Always", "never": {"taken": "Two"}, "source": {"number": "P1", "line": 15}},
+  {"promise": "P2", "when": "InTheEnd", "never": {"taken": {"not": "None"}, "paid": false}, "source": {"number": "P2", "line": 16}}
+ ]
+}

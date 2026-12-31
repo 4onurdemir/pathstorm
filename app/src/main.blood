@@ -1,10 +1,24 @@
-/// The command line. For now only a door to try `plan`.
+/// The command line. For now only a door to try `plan`: `pathstorm PLAN.json [tr] [--json|--routes]`.
 namespace pathstorm
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
-    if args.is_empty() { std.sys.Stdio.eprintln("pathstorm <plan.json>"); return 2 }
-    let plan = try { pathstorm.plan.read_plan(args[0])? } catch { pathstorm.plan.BadPlan { mistakes } => { std.sys.Stdio.eprintln(std.text.join(mistakes, "\n")); return 2 } }
-    std.sys.Stdio.eprintln(plan.name)
-    0
+    if args.is_empty() { std.sys.Stdio.eprintln("pathstorm PLAN.json [tr] [--json|--routes]"); return 2 }
+    try {
+        let plan = pathstorm.plan.read_plan(args[0])?
+        let folder = std.path.parent(args[0]) catch { NotFound { .. } => "." }
+        if args.contains("--routes") {
+            let r = pathstorm.plan.routes_of(plan, pathstorm.plan.Limits {})?
+            std.sys.Stdio.write_out("${r.routes.len()} routes, ${r.routes.fold(0u64, { n, x => n + x.turns.len() })} turns, ${r.moves} moves, cut: ${r.cut}\n")?
+            for x in r.routes { std.sys.Stdio.write_out("${x.id}: ${std.text.join([t.move_.step.clone() for t in x.turns], " ")}\n")? }
+            return 0
+        }
+        let r = pathstorm.plan.explore_plan(plan, folder, pathstorm.plan.Limits {})?
+        std.sys.Stdio.write_out(if args.contains("--json") { std.json.encode(r) } else { pathstorm.plan.plan_text(r, plan, folder, if args.contains("tr") { .Tr } else { .En }) })?
+        std.sys.Stdio.write_out("\n")?
+        match r.word { .Holds => 0, .Unsure => 4, _ => 1 }
+    } catch {
+        pathstorm.plan.BadPlan { mistakes } => { std.sys.Stdio.eprintln(std.text.join(mistakes, "\n")); 2 },
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 2 },
+    }
 }

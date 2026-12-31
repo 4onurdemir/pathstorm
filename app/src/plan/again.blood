@@ -142,7 +142,7 @@ pub fn PlanFile.play(p: PlanFile, from: Situation, move_: Move, anyway: bool) ->
 /// A single case, alone at the start. It changes no fact.
 pub fn PlanFile.play_case(p: PlanFile, c: Case) -> Played {
     let from = p.start()
-    let .Some(answer) = p.whole_answer([c.response.clone()], c.response.name, from.facts) else { return .Cut }
+    let .Some(answer) = p.answer_of(c) else { return .Cut }
     match p.notes_after(c.step, from, answer) {
         .Err(notes) => .Clash(notes.clone()),
         .Ok(notes) => .Goes(Turn { move_: Move { step: c.step.clone(), stop: .None }, from: from.clone(), answer: answer.clone(), to: Situation { facts: from.facts.clone(), notes: notes.clone() }, sources: [c.source.clone()] }),
@@ -184,7 +184,11 @@ priv fn PlanFile.disagree(p: PlanFile, at: Situation, move_: Move, first: Source
     if cases.is_empty() { return p.play(at, move_, false) is .Clash(all) && all.any({ d => d.first == first && d.second == second }) }
     for i in 0..cases.len() {
         if p.play_case(cases[i]) is .Clash(all) && all.any({ d => d.first == first && d.second == second }) { return true }
-        for k in i + 1..cases.len() { if cases[i].source == first && cases[k].source == second && p.play_case(cases[i]) != p.play_case(cases[k]) { return true } }
+        for k in i + 1..cases.len() {
+            if cases[i].source != first || cases[k].source != second { continue }
+            if p.answer_of(cases[i]) is .Some(a) && p.answer_of(cases[k]) is .Some(b) && a != b { return true }
+        }
     }
     false
 }
+priv fn PlanFile.answer_of(p: PlanFile, c: Case) -> Option<Answer> { p.whole_answer([c.response.clone()], c.response.name, p.start().facts) }

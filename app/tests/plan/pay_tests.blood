@@ -1,0 +1,145 @@
+/// Taking money: a plan that holds, and what happens to it if somebody gets one thing wrong.
+namespace pathstorm.plan
+
+priv fn example() -> str needs { std.sys.Fs } fails { std.sys.IoError } { "${folder("")?}../../../examples/pay-once" }
+priv fn pay() -> PlanFile needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } { read_plan("${example()?}/plan.json")? }
+priv fn tried(p: PlanFile) -> PlanResult needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } { explore_plan(p, example()?, Limits {})? }
+/// Why nothing is tried. Empty: the plan was tried.
+priv fn refused(p: PlanFile) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = example()?
+    try { let _ = explore_plan(p, folder, Limits {})?; [] } catch { BadPlan { mistakes } => mistakes }
+}
+priv fn lock() -> PlanFile needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } { read_plan(folder("pay/lock.json")?)? }
+/// The names of the moves, a death as `Dies`, and a death inside a step behind its name.
+priv fn moves(way: Vec<Turn>) -> Vec<str> { ["${t.move_.step}${match t.move_.stop { .Some(.AfterAnswer) => "/after-answer", .Some(.AfterWrite) => "/after-write", .None => "" }}" for t in way] }
+/// The way to the break of this promise, and nothing if it doesn't break.
+priv fn way_to_break(r: PlanResult, name: str) -> Vec<str> {
+    for f in r.findings { if f is .Breaks { promise, way } && promise.promise == name { return moves(way) } }
+    []
+}
+priv fn text(r: PlanResult, p: PlanFile, lang: Lang) -> str needs { std.sys.Fs } fails { std.sys.IoError } { plan_text(r, p, example()?, lang) }
+
+test "the example holds: the bank knows the key, the request is saved, and a worker goes on after a death" {
+    provide { std.sys.SystemFs } {
+        let r = tried(pay()?)?
+        assert r.word == .Holds
+        assert r.situations == 19
+        assert r.findings.is_empty() && r.doubts.is_empty()
+        // Four entries write two facts in one moment, and nobody checked that.
+        assert r.assumed.len() == 4
+        assert text(r, pay()?, .Tr)?.starts_with("TUTUYOR: ")
+    }
+}
+test "without the key, two requests take the money twice" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        for f in mut p.flows { if f.criterion == "AC2" { for e in mut f.entries { if e.response is .Some(_) { e.response = .Some(Says { name: "Asks", parts: [Change { name: "money_taken", put: .Is(.Flag(true)) }] }) } } } }
+        let r = tried(p)?
+        assert r.word == .Breaks
+        assert way_to_break(r, "P1").len() == 4
+        let shown = text(r, p, .En)?
+        assert shown.starts_with("BREAKS: ")
+        assert shown.contains("P1 (line 15): “The customer never pays twice for one order.”")
+        assert shown.contains("taken: One → Two")
+    }
+}
+test "a lock isn't enough if the process can die between taking the money and marking the order, also if the plan writes both as one step" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert r.word == .Breaks
+        assert way_to_break(r, "P1") == ["RequestComes", "FirstPays/after-answer", "RequestComes", "FirstPays"]
+        // The original tool knew no such death, and the plan held.
+        p.dies = .Cannot("a wrong belief")
+        let without = explore_plan(p, folder("pay")?, Limits {})?
+        assert without.word == .Holds
+        assert without.assumed[0].en == "the process never dies: a wrong belief"
+    }
+}
+test "\"together\" and \"first\" leave deaths out, and both stand in the result" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        for f in mut p.flows { for e in mut f.entries { if e.response is .Some(_) { e.together = .Some("the bank writes the order itself") } } }
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert r.word == .Holds
+        assert r.assumed.any({ a => a.en.contains("the bank writes the order itself") })
+        for f in mut p.flows { for e in mut f.entries { if e.together.is_some() { e.together = .None; e.first = .Some(.Write) } } }
+        let writes_first = explore_plan(p, folder("pay")?, Limits {})?
+        assert writes_first.word == .Holds
+        assert writes_first.assumed.any({ a => a.en.contains("writes first") })
+        for f in mut p.flows { for e in mut f.entries { if e.first.is_some() { e.first = .Some(.Answer) } } }
+        assert explore_plan(p, folder("pay")?, Limits {})?.word == .Breaks
+    }
+}
+test "a bank that is said to change with our own writes is a false alarm, and the text says what to do" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.others = []
+        for f in mut p.flows { if f.criterion == "AC2" { for e in mut f.entries { if e.response is .Some(_) { e.next.push(Change { name: "bank_knows", put: .Is(.Flag(true)) }) } } } }
+        let r = tried(p)?
+        assert way_to_break(r, "P1") == ["RequestComes", "FirstCharges/after-answer", "RequestComes", "FirstCharges"]
+        assert text(r, p, .En)?.contains("write its change under \"others\"")
+    }
+}
+test "without the sentence about a key that the bank knows, the question is what happens then" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.flows[1].entries.retain({ e => !e.status.any({ c => c.name == "bank_knows" && c.any == [.Is(.Flag(true))] }) })
+        let r = tried(p)?
+        assert r.word == .Hole
+        let shown = text(r, p, .En)?
+        assert shown.contains("Question for you: \"Second charges\" happens while second = Checked, bank knows = yes. What should follow?")
+        assert text(r, p, .Tr)?.contains("Sana soru: second = Checked, bank knows = evet iken \"Second charges\" olursa ne olmalı?")
+        assert r.findings.len() == 2
+    }
+}
+test "two sentences that say different things are shown both, in their own words" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.flows[2].entries[1].status = []
+        let r = tried(p)?
+        assert r.word == .Disagree
+        let shown = text(r, p, .En)?
+        assert shown.contains("AC3 (line 11): “When the money is taken, the work marks the order as paid.”")
+        assert shown.contains("one says that nothing happens")
+    }
+}
+test "without the plan in words, or with a wrong line, nothing is tried" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.doc = "gone.md"
+        assert refused(p)?[0].starts_with("doc: nobody can read gone.md")
+        let q = pay()?
+        q.flows[0].entries[2].source.line = 10
+        q.promises[0].source.line = 99
+        assert refused(q)? == ["flows[0].entries[2].source: line 10 of plan.md doesn't name \"AC1\"; it stands on line 9", "promises[0].source: plan.md has no line 99; it stands on line 15"]
+    }
+}
+test "a sentence of the plan that nothing in the data comes from is a reason" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.flows.truncate(3)
+        p.steps.truncate(6)
+        let r = tried(p)?
+        assert r.doubts.any({ d => d.en == "nothing in the data comes from AC4 (line 12), so nobody tried this sentence" })
+    }
+}
+test "a product that does nothing never holds" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        for f in mut p.flows { for e in mut f.entries { e.response = .None; e.next = [] } }
+        p.others = []
+        let r = tried(p)?
+        assert r.word == .Unsure
+        assert !r.doubts.is_empty()
+    }
+}
+test "one broken promise doesn't hide another one that breaks only behind it" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        // Now an order that was paid for, and isn't marked, breaks a promise at once. The second payment comes behind it.
+        p.promises.push(PromiseLine { promise: "P1", when: .Always, never: [Condition { name: "taken", negate: true, any: [.Is(.Text("None"))] }, Condition { name: "paid", negate: false, any: [.Is(.Flag(false))] }], source: p.promises[0].source.clone() })
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert r.findings.filter({ f => f is .Breaks { .. } }).len() == 2
+    }
+}
