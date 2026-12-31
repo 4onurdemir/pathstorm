@@ -60,6 +60,11 @@ function showResult(r: Result): string {
   return out.join('\n')
 }
 
+const cutLines = (u: Awaited<ReturnType<typeof checkMap>>['uncut']) => [
+  ...(u?.uncut ?? []).map((id) => `  warning: "${id}" repairs something, and no fault cuts it`),
+  ...(u?.unmarked ?? []).map((id) => `  warning: "${id}" sounds like a repair; say repairs: true or false`),
+]
+
 async function main(): Promise<number> {
   const print = (value: unknown, text: string) => console.log(flags.json ? JSON.stringify(value) : text)
   if (command === 'setup') { const e = await ensureEngine({ version: flags.engine, log: (l) => console.error(l) }); print({ ok: true, blood: e.blood }, `ready: ${e.blood}`); return 0 }
@@ -75,7 +80,7 @@ async function main(): Promise<number> {
   }
   if (command === 'check') {
     const r = await checkMap(dir, flags.engine)
-    print(r, [r.ok ? 'the map compiles and its examples hold' : 'the map is not ready:', ...r.problems.map((p) => `  - ${p}`), ...r.notes.map((n) => `  note: ${n}`)].join('\n'))
+    print(r, [r.ok ? 'the map compiles and its examples hold' : 'the map is not ready:', ...r.problems.map((p) => `  - ${p}`), ...r.notes.map((n) => `  note: ${n}`), ...cutLines(r.uncut)].join('\n'))
     return r.ok ? 0 : 1
   }
   if (command === 'explore') {

@@ -41,6 +41,7 @@
       "label": "Request A dies between its two writes",
       "actor": "request_a",
       "kind": "fault",
+      "cuts": ["a_write"],
       "refs": [{ "file": "CouponController.php", "line": 20 }]
     },
     {

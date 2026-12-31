@@ -148,7 +148,7 @@ test('every reason the engine can give has a Turkish form', () => {
 })
 
 test('examples: both languages have the same ids and every text is translated', () => {
-  assert.deepEqual(exampleNames(), ['double-charge', 'file-upload', 'file-upload-large'])
+  assert.deepEqual(exampleNames(), ['double-charge', 'file-upload', 'file-upload-large', 'update-script'])
   for (const name of exampleNames()) {
     const read = (f: string) => JSON.parse(readFileSync(join(root, 'examples', name, f), 'utf8'))
     const en = read('map.json') as MapDoc, tr = read('map.tr.json') as MapDoc
@@ -172,7 +172,7 @@ test('example puts map, code and a finished run into an empty folder, in the cho
   for (const s of [...doc.steps, ...doc.safeguards]) for (const ref of s.refs) assert.equal(new Project(b.dir).refProblem(ref.file, ref.line), null)
   assert.match((await b.cli('report', r.json.runId)).out, /Bu, araçla gelen bir örnek/)
   assert.match((await b.cli('example', 'file-upload-large')).err, /zaten/)
-  assert.match((await b.cli('example', 'nope')).err, /Olanlar: double-charge, file-upload, file-upload-large/)
+  assert.match((await b.cli('example', 'nope')).err, /Olanlar: double-charge, file-upload, file-upload-large, update-script/)
   assert.match((await b.cli('example', 'double-charge', '--proof')).err, /kanıtı yok/)
   // The example is no way around the ok.
   assert.equal((await b.cli('explore', 'file-upload-large')).code, 3)

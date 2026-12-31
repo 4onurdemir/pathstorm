@@ -7,6 +7,7 @@ import type { AfterFix, Exploration, Finding, Gate, MapDoc, PathStep, Result, Ru
 import { names } from '../names.ts'
 import { stuckRule, wordless } from '../words.ts'
 import { compileMap } from './compile.ts'
+import { uncutRepairs, type Uncut } from './cuts.ts'
 import { badAllowed, decide, idProblems, neverRan, toPath, type Evidence } from './gates.ts'
 import { currentEngine, isKnownEngine } from './version.ts'
 import { loadMap, type LoadedMap } from './mapFile.ts'
@@ -323,7 +324,7 @@ function afterFixOf(doc: MapDoc, f: Finding, now: ReplayRun, without: Map<string
   }
 }
 
-export type CheckReport = { /** Names and values of the examples that map.json has no words for. */ wordless: string[]; ok: boolean; engine: string; mapHash: string; problems: string[]; notes: string[] }
+export type CheckReport = { /** Names and values of the examples that map.json has no words for. */ wordless: string[]; /** Advice, no problem: repairs that no fault cuts. */ uncut?: Uncut; ok: boolean; engine: string; mapHash: string; problems: string[]; notes: string[] }
 
 /** Everything that can be said before the user agreed: does it compile, do the ids match, do the examples hold. No exploration. */
 export async function checkMap(mapDir: string, engine = currentEngine): Promise<CheckReport> {
@@ -356,6 +357,7 @@ export async function checkMap(mapDir: string, engine = currentEngine): Promise<
   report.wordless = wordless(doc, states)
   if (states[0]) for (const name of Object.keys(doc.fields ?? {})) if (!(name in states[0])) report.problems.push(`fields: show() in map.blood gives no "${name}"`)
   for (const rule of doc.rules) if (normal.examples.some((e) => e.rule === rule.id && e.kind === 'forbidden' && e.alarm && e.played === e.of)) report.notes.push(`the forbidden example of rule "${rule.id}" is possible in the map as it is`)
+  report.uncut = uncutRepairs(doc)
   report.ok = report.problems.length === 0
   return report
 }

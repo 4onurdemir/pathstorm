@@ -105,7 +105,7 @@ test('the picture with the fix holds every state of the walked order, however sm
   assert.ok(drawn(r).nodes.length < r.explorations[1].states)
 })
 
-for (const file of ['file-upload/result.json', 'file-upload/result-story.json', 'double-charge/result.json', 'double-charge/result-first-fix.json']) {
+for (const file of ['file-upload/result.json', 'file-upload/result-story.json', 'double-charge/result.json', 'double-charge/result-first-fix.json', 'update-script/result.json']) {
   test(`${file}: every bug of the code as it is tells what the same order does with the fix`, () => {
     const r = JSON.parse(readFileSync(join(import.meta.dirname, '../../examples', file), 'utf8')) as Result
     const old = r.explorations[0].rules.filter((x) => x.path).map((x) => x.id)

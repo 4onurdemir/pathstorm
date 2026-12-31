@@ -39,7 +39,7 @@ type Ref = { file: string; line: number }
 type MapDoc = {
   schema: 1; id: string; title: string; goal: string; language: string   // language of all labels
   actors:     { id: string; label: string; kind: 'person'|'service'|'job'|'store'|'external' }[]
-  steps:      { id: string; label: string; actor: string; kind: 'normal'|'fault'; refs: Ref[]; writes?: string[]; offReason?: string; only?: 'before'|'after' }[]   // only: exists only without, or only with the fix
+  steps:      { id: string; label: string; actor: string; kind: 'normal'|'fault'; refs: Ref[]; writes?: string[]; offReason?: string; only?: 'before'|'after'; repairs?: boolean; cuts?: string[]; cannotBeCut?: string }[]   // only: exists only without, or only with the fix
   rules:      { id: string; text: string; source: { kind: 'user'|'doc'|'test'|'code'; quote: string; ref?: Ref }[]
                 allowed: string[]; forbidden: string[]     // step ids, one short example each
                 when?: string                              // condition that must occur at least once

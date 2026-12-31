@@ -1,0 +1,29 @@
+{
+  "findings": {
+    "fits_at_rest": {
+      "summary": "After a power cut the program no longer opens, and nothing on the machine knows why.",
+      "actual": "The marker was written but had not reached the disk. The database has moved to version 3, the power fails, and the marker is gone. The program is still version 2, and the watchdog sees no update to repair.",
+      "expected": "The marker is on the disk before the database changes."
+    },
+    "not_older": {
+      "summary": "An update that is only slow can throw the machine back two versions.",
+      "actual": "The migration takes longer than five minutes, so the watchdog takes the update for dead. It switches to the version noted as \"previous\". The update has not renewed that note yet, so it still names the version before the last one.",
+      "expected": "The way back leads to the version that ran when this update began."
+    },
+    "way_back_ends": {
+      "summary": "If the repair itself is interrupted, the database stays half written for good.",
+      "actual": "An update was cut short. The watchdog removes the marker first and then copies the backup over the database. It is killed during the copy. The next check finds no marker and goes home.",
+      "expected": "The marker stays until the repair is complete, so that the next check starts over."
+    },
+    "finished_stays": {
+      "summary": "The update says \"installed\", and a moment later the old database is back.",
+      "actual": "The update was slower than five minutes and the watchdog had already begun to repair it. The update finishes and says \"installed\". The watchdog goes on and copies the backup over the database.",
+      "expected": "The watchdog does nothing while any part of the update is still running."
+    },
+    "stuck": {
+      "summary": "After a kill at the wrong moment this machine can never be updated again.",
+      "actual": "The update is killed while it writes the marker, and an empty file stays behind. The watchdog takes an empty marker for \"no update\", and every new update takes it for \"one is running\".",
+      "expected": "The marker is whole or not there at all."
+    }
+  }
+}

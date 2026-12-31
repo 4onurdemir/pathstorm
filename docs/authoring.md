@@ -73,6 +73,8 @@ Example from a mail queue: a worker died with the job, and another worker may ta
 
 **7. Show.** The state in plain words: `v.num`, `v.flag`, `v.name` (an enum with `Show`), and `v.text` for anything you compute: `v.text("taken by", if s.by == 0 { "nobody" } else { "worker" })`. `v.hide("name")` marks a value the real code cannot show: a counter that exists only for a rule, or what a request holds in its own variables ("has read balance 5"). Hide does not replace the value; write both lines, `v.num("A saw", ..)` and `v.hide("A saw")`. Show every field that decides whether a step is possible, otherwise the map cannot be replayed on real code.
 
+**A file and a power cut.** `kit.Kept<File>` holds what programs read now (`seen`) and what is on the disk (`safe`): `kit.kept(File.Old)`, `f.write(.New)`, `f.save()` for an fsync, `f.unsaved()`. When the power fails, `f.lose()` brings the old content back and `f.tear(.Empty)` leaves the file without its content. A killed process loses neither. Ready pieces for the usual interruptions: `skills/pathstorm/faults.md`.
+
 ## map.json
 
 Every id must appear in both files. Ids: letters, digits, `_`, `-`.
@@ -80,6 +82,9 @@ Every id must appear in both files. Ids: letters, digits, `_`, `-`.
 - `actors`: `kind` is `person`, `service` (a request, an API), `job` (worker, scheduled task), `store` (database, disk) or `external` (somebody else's system).
 - `refs`: `file` starts from the project folder, `line` counts from 1.
 - `steps`: `label` for people, `actor`, `kind` (`normal` or `fault`), `refs` with file and line. `offReason` only for a step that rightly never changes anything; say why.
+  - `"repairs": true` on every step of a rescue, an undo or a cleanup; `false` if it only sounds like one.
+  - `"cuts": ["restore", "switch_back"]` on a fault: the steps it cuts short or keeps from happening.
+  - `check` warns about a repair that no fault cuts. If nothing can interrupt it, write `"cannotBeCut": "<why>"`. The warning is advice and changes no result.
 - `rules`: `text`; `harm`, the damage to a person when the rule breaks ("The customer pays twice."), not the rule again; `source` (whose words: `user`, `doc`, `test`, `code`), and two short examples, lists of step ids from the start state:
   - `allowed` must be playable in the map as it is, before and after the fix, and the rule stays silent. If the fix changes the order of steps, add `allowedAfter`, see below.
   - `forbidden` must end in the wrong state, so that the rule speaks. Usually the safeguards prevent it. The tool therefore also plays it with all safeguards off, all assumptions off, and each planned fix alone.

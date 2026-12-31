@@ -22,6 +22,8 @@ const en = {
   writeIn: (name: string, code: string) => `Reminder: everything a person reads is written in ${name} (${code}): labels, rules, harm, fields, assumptions, notCovered, willTry, the words in the report. Ids stay English. No second language.`,
   translateFrame: (name: string) => `The fixed lines of this message are English. Translate them into ${name}, add nothing.`,
   otherLanguage: (has: string, want: string) => `the map says its language is "${has}", but the chosen language is "${want}". Write all its texts in "${want}" and set "language": "${want}" in map.json. If the user wants another language here: ${bin} language <code> --this-project`,
+  uncut: 'Warning, not an error. These steps repair, undo or clean up, and nothing on the map interrupts them. Add a fault with "cuts" that names them, or say with "cannotBeCut" why it cannot happen:',
+  unmarkedRepairs: 'Warning, not an error. These steps sound like a repair, an undo or a cleanup, and the map does not say so. Write "repairs": true (then a fault has to cut them) or "repairs": false:',
   wordless: 'Names and values that a reader sees without words. Put them under "fields" in map.json:',
 
   // example
@@ -152,6 +154,8 @@ const tr: Text = {
   writeIn: (name, code) => `Hatırlatma: insanın okuyacağı her şey ${name} (${code}) yazılır: etiketler, kurallar, zarar, fields, varsayımlar, notCovered, willTry, rapordaki sözler. Id'ler İngilizce kalır. İkinci bir dil yok.`,
   translateFrame: (name) => `Bu mesajın sabit satırları Türkçe. Onları ${name} diline çevir, başka bir şey ekleme.`,
   otherLanguage: (has, want) => `haritada dil "${has}" yazıyor, seçilen dil "${want}". Bütün metinlerini "${want}" dilinde yaz ve map.json'da "language": "${want}" yap. Kullanıcı burada başka bir dil istiyorsa: ${bin} language <kod> --this-project`,
+  uncut: 'Uyarı, hata değil. Bu adımlar kurtarıyor, geri alıyor ya da temizliyor ama haritada onları kesen bir şey yok. Adlarını "cuts" içinde yazan bir kesinti ekle ya da neden kesilemeyeceğini "cannotBeCut" ile söyle:',
+  unmarkedRepairs: 'Uyarı, hata değil. Bu adımlar adına bakılırsa kurtarma, geri alma ya da temizlik; harita bunu söylemiyor. "repairs": true (o zaman bir kesinti de kesmeli) ya da "repairs": false yaz:',
   wordless: 'Okuyanın karşısına açıklamasız çıkan adlar ve değerler. map.json içinde "fields" altına yaz:',
 
   exampleReady: (dir) => `Örnek, koduyla birlikte ${dir} içinde.`,

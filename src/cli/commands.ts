@@ -77,7 +77,7 @@ export async function newMap(ctx: Ctx, args: Args): Promise<Outcome> {
 const remind = (t: Text, chosen: Chosen) => t.writeIn(languageName(chosen.code), chosen.code)
 
 /** Compiles and plays the examples, and looks at the places in the code. Says nothing about bugs. */
-async function inspect(s: Setup, map: LoadedMap, chosen: Chosen): Promise<{ problems: string[]; wordless: string[] }> {
+async function inspect(s: Setup, map: LoadedMap, chosen: Chosen): Promise<{ problems: string[]; wordless: string[]; uncut: { uncut: string[]; unmarked: string[] } }> {
   const report = await withFrozen(map, (dir) => s.engine.checkMap(dir)), problems = [...report.problems]
   if (map.problems.length === 0) {
     const folder = basename(map.dir)
@@ -88,12 +88,14 @@ async function inspect(s: Setup, map: LoadedMap, chosen: Chosen): Promise<{ prob
     for (const r of refs) { const wrong = s.project.refProblem(r.file, r.line); if (wrong) problems.push(`${r.id}: ${wrong}`) }
   }
   if (existsSync(join(templateDir, 'map.blood')) && readFileSync(join(templateDir, 'map.blood'), 'utf8') === map.source) problems.push(s.t.stillTemplate)
-  return { problems, wordless: report.wordless ?? [] }
+  return { problems, wordless: report.wordless ?? [], uncut: report.uncut ?? { uncut: [], unmarked: [] } }
 }
 
 export async function check(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), chosen = requireLanguage(ctx, s.project, s.lang), { id, map } = await load(s, args), { problems, wordless } = await inspect(s, map, chosen)
-  const words = wordless.length ? [s.t.wordless, ...wordless.map((w) => `- ${w}`)] : [], extra = { language: chosen.code, wordless, reminder: remind(s.t, chosen) }
+  const s = await open(ctx, args), chosen = requireLanguage(ctx, s.project, s.lang), { id, map } = await load(s, args), { problems, wordless, uncut } = await inspect(s, map, chosen)
+  const named = (id: string) => `- ${id}: ${map.doc.steps.find((x) => x.id === id)?.label ?? ''}`
+  const words = [...(wordless.length ? [s.t.wordless, ...wordless.map((w) => `- ${w}`)] : []), ...(uncut.uncut.length ? [s.t.uncut, ...uncut.uncut.map(named)] : []), ...(uncut.unmarked.length ? [s.t.unmarkedRepairs, ...uncut.unmarked.map(named)] : [])]
+  const extra = { language: chosen.code, wordless, uncutRepairs: uncut.uncut, unmarkedRepairs: uncut.unmarked, reminder: remind(s.t, chosen) }
   // The engine also notes which forbidden example the map can already do. That is a result, and results wait for the "ok".
   return problems.length === 0 ? { code: EXIT.ok, text: [s.t.checkOk, ...words, extra.reminder].join('\n'), data: { ok: true, map: id, mapHash: map.hash, problems, ...extra } }
     : { code: EXIT.broken, text: [s.t.checkBad, ...problems.map((p) => `- ${p}`), ...words, extra.reminder].join('\n'), data: { ok: false, map: id, mapHash: map.hash, problems, ...extra } }
