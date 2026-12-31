@@ -2,21 +2,26 @@
 namespace pathstorm.plan
 
 priv fn both(en: str, tr: str) -> Sentence { Sentence { en: en.clone(), tr: tr.clone() } }
-/// A value as people read it: a text without its quotes.
+/// A sentence about one place of the file. The place has the same name in every language.
+priv fn placed(place: str, en: str, tr: str) -> Sentence { Sentence { en: "$place: $en", tr: "$place: $tr" } }
+/// `AC1 (line 9)`, in both languages.
+priv fn place_of_source(s: Source) -> Sentence { both("${s.number} (line ${s.line})", "${s.number} (satır ${s.line})") }
+/// A value as people read it, without any word for it: a text without its quotes.
 pub fn Value.plain(v: Value) -> str { if v is .Text(text) { text.clone() } else { v.json() } }
 
-/// The conditions of an entry in short, such as `second ≠ Checked, paid = false`.
-priv fn short(n: Numbers, status: Vec<Cond>) -> str {
+priv fn Numbers.step_called(n: Numbers, step: u64) -> str { called(n.plan.words, n.plan.steps[step].name) }
+priv fn Numbers.slot_called(n: Numbers, slot: u64) -> str { called(n.plan.words, n.slots[slot].name) }
+/// The conditions of an entry in short, such as `second ≠ Checked, paid = no`.
+priv fn Numbers.short(n: Numbers, status: Vec<Cond>, lang: Lang) -> str {
     let all: Vec<str> = []
     for c in status {
-        let slot = n.slots[c.slot]
-        let any: Vec<str> = [slot.values[v].plain() for v in c.values]
-        for s in c.same { any.push(n.slots[s].name.clone()) }
-        all.push("${slot.name} ${if c.negate { "≠" } else { "=" }} ${std.text.join(any, " | ")}")
+        let any: Vec<str> = [called_value(n.plan.words, n.slots[c.slot].values[v], lang) for v in c.values]
+        for s in c.same { any.push(n.slot_called(s)) }
+        all.push("${n.slot_called(c.slot)} ${if c.negate { "≠" } else { "=" }} ${std.text.join(any, " | ")}")
     }
     if all.is_empty() { "…" } else { std.text.join(all, ", ") }
 }
-priv fn notes_of(n: Numbers, line: u64) -> str { std.text.join([n.slots[x.0].name.clone() for x in n.notes[line].next], ", ") }
+priv fn Numbers.notes_called(n: Numbers, line: u64) -> str { std.text.join([n.slot_called(x.0) for x in n.notes[line].next], ", ") }
 
 pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
     match d {
@@ -25,15 +30,16 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         .Stopped { limit } => both("the search stopped at its limit of $limit situations, so nobody knows about the rest", "arama $limit an sınırında durdu, gerisini kimse bilmiyor"),
         .NotTried { case } => {
             let c = n.plan.cases[case]
-            both("nobody tried \"${c.step}\" of ${c.source.number} (line ${c.source.line}) alone: it asks for the value after the last one of a list", "${c.source.number} (satır ${c.source.line}) için \"${c.step}\" tek başına denenemedi: bir listenin son değerinden sonrasını istiyor")
+            let name = called(n.plan.words, c.step)
+            both("nobody tried \"$name\" of ${c.source.number} (line ${c.source.line}) alone: it asks for the value after the last one of a list", "${c.source.number} (satır ${c.source.line}) için \"$name\" tek başına denenemedi: bir listenin son değerinden sonrasını istiyor")
         },
         .StopsStep { step } => {
-            let name = n.plan.steps[step].name
+            let name = n.step_called(step)
             both("an entry of \"$name\" asks for the value after the last one of its list, so nobody knows what the product does then; give the last value an entry of its own", "\"$name\" için bir kayıt, listesinin son değerinden sonrasını istiyor; ürünün o zaman ne yaptığını kimse bilmiyor. Son değere kendi kaydını yaz")
         },
         .StopsNote { line } => {
             let s = n.plan.lines[line].source
-            both("a line of the notes (${s.number}, line ${s.line}) needs a value after the last one for ${notes_of(n, line)}, so nobody knows the real one; give the list one more value", "notlardan bir satır (${s.number}, satır ${s.line}) ${notes_of(n, line)} için son değerden sonrasını istiyor, gerçek değeri kimse bilmiyor. Listeye bir değer daha ekle")
+            both("a line of the notes (${s.number}, line ${s.line}) needs a value after the last one for ${n.notes_called(line)}, so nobody knows the real one; give the list one more value", "notlardan bir satır (${s.number}, satır ${s.line}) ${n.notes_called(line)} için son değerden sonrasını istiyor, gerçek değeri kimse bilmiyor. Listeye bir değer daha ekle")
         },
         .NoEnd { line } => {
             let x = n.plan.promises[line]
@@ -41,8 +47,7 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         },
         .Unused { rule } => {
             let r = n.rules[rule]
-            let step = n.plan.steps[r.step].name
-            both("nothing ever uses an entry of ${r.source.number} (line ${r.source.line}): \"$step\" when ${short(n, r.status)}", "${r.source.number} (satır ${r.source.line}) için yazılan bir kayıt hiç kullanılmıyor: \"$step\", ${short(n, r.status)} iken")
+            both("nothing ever uses an entry of ${r.source.number} (line ${r.source.line}): \"${n.step_called(r.step)}\" when ${n.short(r.status, .En)}", "${r.source.number} (satır ${r.source.line}) için yazılan bir kayıt hiç kullanılmıyor: \"${n.step_called(r.step)}\", ${n.short(r.status, .Tr)} iken")
         },
         .NotNoticed { criterion } => both("nobody would notice if ${n.criteria[criterion]} were missing: without it, nothing goes wrong", "${n.criteria[criterion]} olmasa kimse fark etmezdi: onsuz da hiçbir şey bozulmuyor"),
         .StoppedWithout { criterion, limit } => both("the search without ${n.criteria[criterion]} stopped at its limit of $limit situations, so nobody knows if it counts", "${n.criteria[criterion]} olmadan yapılan arama $limit an sınırında durdu, bir işe yarayıp yaramadığını kimse bilmiyor"),
@@ -59,7 +64,7 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         },
         .UnusedNote { line } => {
             let s = n.plan.lines[line].source
-            both("a line of the notes (${s.number}, line ${s.line}) never changes ${notes_of(n, line)}", "notlardan bir satır (${s.number}, satır ${s.line}) ${notes_of(n, line)} değerini hiç değiştirmiyor")
+            both("a line of the notes (${s.number}, line ${s.line}) never changes ${n.notes_called(line)}", "notlardan bir satır (${s.number}, satır ${s.line}) ${n.notes_called(line)} değerini hiç değiştirmiyor")
         },
     }
 }
@@ -71,52 +76,59 @@ pub fn Numbers.about(n: Numbers, about: About) -> Sentence {
     match about {
         .Happens => both("one says that nothing happens, the other one says that something does", "biri hiçbir şey olmaz diyor, öteki bir şey olur diyor"),
         .Form => both("they give two different answers", "iki ayrı cevap veriyorlar"),
-        .Part { form, part } => both("they give two different values for ${n.plan.answers[form].parts[part].name} in the answer", "cevaptaki ${n.plan.answers[form].parts[part].name} için iki ayrı değer veriyorlar"),
-        .Fact(fact) => both("they give ${n.slots[fact].name} two different values", "${n.slots[fact].name} için iki ayrı değer veriyorlar"),
-        .Note(note) => both("they give the note ${n.slots[note].name} two different values", "${n.slots[note].name} notu için iki ayrı değer veriyorlar"),
+        .Part { form, part } => { let name = called(n.plan.words, n.plan.answers[form].parts[part].name); both("they give two different values for $name in the answer", "cevaptaki $name için iki ayrı değer veriyorlar") },
+        .Fact(fact) => both("they give ${n.slot_called(fact)} two different values", "${n.slot_called(fact)} için iki ayrı değer veriyorlar"),
+        .Note(note) => both("they give the note ${n.slot_called(note)} two different values", "${n.slot_called(note)} notu için iki ayrı değer veriyorlar"),
         .Response => both("the same step has two different answers", "aynı adım için iki ayrı cevap var"),
     }
 }
-/// A wrong answer, such as `AC1, "RequestComes": saved = false`.
+/// A wrong answer, such as `AC1, "Request comes": saved = no`.
 pub fn Numbers.wrong_text(n: Numbers, w: Wrong) -> (Sentence, Source) {
     let (source, step, slot) = match w.given {
         .Part { rule, at } => (n.rules[rule].source.clone(), n.rules[rule].step, n.plan.answers[n.rules[rule].form ?? SILENT].parts[n.rules[rule].parts[at].slot].clone()),
         .Next { rule, at } => (n.rules[rule].source.clone(), n.rules[rule].step, n.slots[n.rules[rule].next[at].slot].clone()),
         .Case { case, at } => (n.plan.cases[case].source.clone(), n.cases[case].step, n.plan.answers[n.cases[case].form].parts[n.cases[case].parts[at].slot].clone()),
     }
-    let where_ = "${source.number}, \"${n.plan.steps[step].name}\": ${slot.name}"
+    let who = "${source.number}, \"${n.step_called(step)}\": ${called(n.plan.words, slot.name)}"
     let text = match w.give {
-        .Value(v) => both("$where_ = ${slot.values[v].plain()}", "$where_ = ${slot.values[v].plain()}"),
-        .Same(f) => both("$where_ = the value of ${n.slots[f].name}", "$where_ = ${n.slots[f].name} değeri"),
-        .After(f) => both("$where_ = the value after ${n.slots[f].name}", "$where_ = ${n.slots[f].name} değerinden sonraki"),
+        .Value(v) => both("$who = ${called_value(n.plan.words, slot.values[v], .En)}", "$who = ${called_value(n.plan.words, slot.values[v], .Tr)}"),
+        .Same(f) => both("$who = the value of ${n.slot_called(f)}", "$who = ${n.slot_called(f)} değeri"),
+        .After(f) => both("$who = the value after ${n.slot_called(f)}", "$who = ${n.slot_called(f)} değerinden sonraki"),
     }
     (text, source)
 }
 
+// ---------- What nobody checked
+
+/// One thing that the plan takes for granted, and the steps it is said about. The same thing about several steps is one sentence.
+priv struct Granted { priv place: Sentence, priv what: Sentence, priv steps: Vec<str> }
+priv fn grant(mut all: Vec<Granted>, place: Sentence, what: Sentence, step: str) {
+    for g in mut all { if g.place == place && g.what == what { if !g.steps.contains(step) { g.steps.push(step.clone()) }; return } }
+    all.push(Granted { place: place.clone(), what: what.clone(), steps: [step.clone()] })
+}
 /// What nobody checked, because the plan says it. It stands in every result.
 pub fn Numbers.assumed(n: Numbers, joined: Vec<Joined>) -> Vec<Sentence> {
-    let all: Vec<Sentence> = []
-    if n.plan.dies is .Cannot(why) { all.push(both("the process never dies: $why", "süreç hiç ölmez: $why")) }
+    let granted: Vec<Granted> = []
     for r in n.rules {
-        if r.criterion is .Some(_) {
-            let e = n.plan.flows[r.flow].entries[r.entry]
-            let en = "${e.source.number} (line ${e.source.line}), \"${e.step}\""
-            let tr = "${e.source.number} (satır ${e.source.line}), \"${e.step}\""
-            if e.together is .Some(why) { all.push(both("$en: a death never comes between the answer and the write, because: $why", "$tr: cevap ile yazma arasına ölüm giremez, çünkü: $why")) }
-            if e.first == .Some(.Answer) { all.push(both("$en: the code answers first and writes after that", "$tr: kod önce cevap verir, sonra yazar")) }
-            if e.first == .Some(.Write) { all.push(both("$en: the code writes first and answers after that", "$tr: kod önce yazar, sonra cevap verir")) }
-        }
+        if r.criterion.is_none() { continue }
+        let e = n.plan.flows[r.flow].entries[r.entry]
+        let place = place_of_source(e.source)
+        let step = n.step_called(r.step)
+        if e.together is .Some(why) { grant(mut granted, place, both("a death never comes between the answer and the write, because: $why", "cevap ile yazma arasına ölüm giremez, çünkü: $why"), step) }
+        if e.first == .Some(.Answer) { grant(mut granted, place, both("the code answers first and writes after that", "kod önce cevap verir, sonra yazar"), step) }
+        if e.first == .Some(.Write) { grant(mut granted, place, both("the code writes first and answers after that", "kod önce yazar, sonra cevap verir"), step) }
     }
     let moments: Vec<Joined> = [Joined { rules: [r.id], facts: [g.slot for g in r.next] } for r in n.rules if r.next.len() > 1]
     moments.append_cloned(joined)
     for j in moments {
-        let names = std.text.join([n.slots[f].name.clone() for f in j.facts], ", ")
+        let names = std.text.join([n.slot_called(f) for f in j.facts], ", ")
         let numbers = std.text.join(once([n.rules[r].source.number.clone() for r in j.rules]), " + ")
         let lines = std.text.join(once(["${n.rules[r].source.line}" for r in j.rules]), ", ")
-        let step = n.plan.steps[n.rules[j.rules[0]].step].name
-        let s = both("$numbers (line $lines), \"$step\": $names are written in one moment, all or nothing", "$numbers (satır $lines), \"$step\": $names tek anda yazılır, ya hepsi ya hiçbiri")
-        if !all.contains(s) { all.push(s) }
+        grant(mut granted, both("$numbers (line $lines)", "$numbers (satır $lines)"), both("$names are written in one moment, all or nothing", "$names tek anda yazılır, ya hepsi ya hiçbiri"), n.step_called(n.rules[j.rules[0]].step))
     }
+    let all: Vec<Sentence> = []
+    if n.plan.dies is .Cannot(why) { all.push(both("the process never dies: $why", "süreç hiç ölmez: $why")) }
+    for g in granted { let steps = std.text.join(["\"$s\"" for s in g.steps], ", "); all.push(both("${g.place.en}, $steps: ${g.what.en}", "${g.place.tr}, $steps: ${g.what.tr}")) }
     all
 }
 priv fn once(all: Vec<str>) -> Vec<str> { let found: Vec<str> = []; for x in all { if !found.contains(x) { found.push(x.clone()) } }; found }

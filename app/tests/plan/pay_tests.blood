@@ -17,7 +17,7 @@ priv fn way_to_break(r: PlanResult, name: str) -> Vec<str> {
     for f in r.findings { if f is .Breaks { promise, way } && promise.promise == name { return moves(way) } }
     []
 }
-priv fn text(r: PlanResult, p: PlanFile, lang: Lang) -> str needs { std.sys.Fs } fails { std.sys.IoError } { plan_text(r, p, example()?, lang) }
+priv fn text(r: PlanResult, p: PlanFile, lang: Lang) -> str needs { std.sys.Fs } fails { std.sys.IoError } { plan_text(r, p, PlanDoc.read(p, example()?) ?? PlanDoc.of(""), lang, false) }
 
 test "the example holds: the bank knows the key, the request is saved, and a worker goes on after a death" {
     provide { std.sys.SystemFs } {
@@ -40,7 +40,7 @@ test "without the key, two requests take the money twice" {
         let shown = text(r, p, .En)?
         assert shown.starts_with("BREAKS: ")
         assert shown.contains("P1 (line 15): “The customer never pays twice for one order.”")
-        assert shown.contains("taken: One → Two")
+        assert shown.contains("money taken from the customer: once → twice")
     }
 }
 test "a lock isn't enough if the process can die between taking the money and marking the order, also if the plan writes both as one step" {
@@ -88,8 +88,8 @@ test "without the sentence about a key that the bank knows, the question is what
         let r = tried(p)?
         assert r.word == .Hole
         let shown = text(r, p, .En)?
-        assert shown.contains("Question for you: \"Second charges\" happens while second = Checked, bank knows = yes. What should follow?")
-        assert text(r, p, .Tr)?.contains("Sana soru: second = Checked, bank knows = evet iken \"Second charges\" olursa ne olmalı?")
+        assert shown.contains("Question for you: \"The second request asks the bank for the money\" happens while work of the second request = begun, bank knows the key = yes. What should follow?")
+        assert text(r, p, .Tr)?.contains("Sana soru: work of the second request = begun, bank knows the key = evet iken \"The second request asks the bank for the money\" olursa ne olmalı?")
         assert r.findings.len() == 2
     }
 }
@@ -120,6 +120,7 @@ test "a sentence of the plan that nothing in the data comes from is a reason" {
         let p = pay()?
         p.flows.truncate(3)
         p.steps.truncate(6)
+        p.words = []
         let r = tried(p)?
         assert r.doubts.any({ d => d.en == "nothing in the data comes from AC4 (line 12), so nobody tried this sentence" })
     }

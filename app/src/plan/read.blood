@@ -2,24 +2,28 @@
 /// This file knows the format. If the names and the values fit together is the question of check.blood.
 namespace pathstorm.plan
 
-/// The plan in this text. Nobody has looked at its words yet.
-pub fn plan_from(text: str) -> PlanFile fails { BadPlan } {
-    let v = std.json.Value.parse(text) catch { std.json.Bad { at, expected, found, .. } => fail BadPlan { mistakes: ["no JSON: line ${line_of(text, at)} needs ${needed(expected, found)}"] } }
-    let wrong: Vec<str> = []
+/// The plan in this text, or everything that is wrong with it. Nobody has looked at its words yet.
+priv fn parsed(text: str) -> Result<PlanFile, Vec<Sentence>> {
+    let v = std.json.Value.parse(text) catch {
+        std.json.Bad { at, expected, found, .. } => {
+            let need = needed(expected, found)
+            return .Err([Sentence { en: "no JSON: line ${line_of(text, at)} needs ${need.en}", tr: "JSON değil: ${line_of(text, at)}. satırda ${need.tr} gerekiyor" }])
+        }
+    }
+    let wrong: Vec<Sentence> = []
     named_twice(v, "", mut wrong)
     let plan = file_in(v, mut wrong)
     wrong.append_move(mistakes_in(plan))
-    if !wrong.is_empty() { fail BadPlan { mistakes: wrong } }
-    plan
+    if wrong.is_empty() { .Ok(plan) } else { .Err(wrong) }
 }
 /// What a line of a broken file needs, in words for people. Only "str" is a word of Blood: it stands for a key, and for a text with a wrong \ in it.
-priv fn needed(expected: str, found: std.json.Token) -> str {
-    if expected != "str" { return expected.clone() }
+priv fn needed(expected: str, found: std.json.Token) -> Sentence {
+    if expected != "str" { return both(expected, expected) }
     match found {
-        .Str => "\\\\ in place of \\ in its text",
+        .Str => both("\\\\ in place of \\ in its text", "metindeki \\ yerine \\\\"),
         // An object can be empty, so only a comma in front of the end asks for one more key.
-        .Close => "a key in quotes, or no comma in front of the }",
-        _ => "a key in quotes",
+        .Close => both("a key in quotes, or no comma in front of the }", "tırnak içinde bir ad ya da } işaretinden önceki virgülün silinmesi"),
+        _ => both("a key in quotes", "tırnak içinde bir ad"),
     }
 }
 /// The line of this byte, from 1 on.
@@ -51,60 +55,64 @@ priv fn shown(v: std.json.Value) -> str {
     if text.len() <= 60 { text } else { "${text[0..text.floor_char_boundary(57)]}..." }
 }
 /// Nobody knows which of the two counts, also if both say the same.
-priv fn named_twice(v: std.json.Value, at: str, mut wrong: Vec<str>) {
+priv fn named_twice(v: std.json.Value, place: str, mut wrong: Vec<Sentence>) {
     let seen: Vec<str> = []
     for (key, x) in pairs(v) {
-        let here = below(at, key)
-        if seen.contains(key) { wrong.push("$here: stands there twice") }
+        let here = below(place, key)
+        if seen.contains(key) { wrong.push(placed("$here", "stands there twice", "iki kez yazılmış")) }
         seen.push(key.clone())
         named_twice(x, here, mut wrong)
     }
     let items = items_of(v)
-    for i in 0..items.len() { named_twice(items[i], "$at[$i]", mut wrong) }
+    for i in 0..items.len() { named_twice(items[i], "$place[$i]", mut wrong) }
 }
 
 /// One object of the file and its place.
 priv struct Obj { priv at: str, priv v: std.json.Value }
 priv struct Item { priv at: str, priv v: std.json.Value }
 /// `needed`: the keys that have to be there. `free`: the other ones of the format.
-priv fn object(v: std.json.Value, at: str, needed: Vec<str>, free: Vec<str>, mut wrong: Vec<str>) -> Obj {
-    if !v.is_object() { wrong.push("${if at == "" { "the plan" } else { at.clone() }}: an object is needed, not ${shown(v)}"); return Obj { at: at.clone(), v: .Null } }
-    for (key, _) in pairs(v) { if !needed.contains(key) && !free.contains(key) { wrong.push("${below(at, key)}: unknown field") } }
-    for key in needed { if v.get_view(key).is_none() { wrong.push("${below(at, key)}: missing") } }
-    Obj { at: at.clone(), v: v.clone() }
+priv fn object(v: std.json.Value, place: str, needed: Vec<str>, free: Vec<str>, mut wrong: Vec<Sentence>) -> Obj {
+    if !v.is_object() {
+        let said = both("an object is needed, not ${shown(v)}", "bir nesne gerekiyor, ${shown(v)} değil")
+        wrong.push(if place == "" { both("the plan: ${said.en}", "plan: ${said.tr}") } else { placed(place, said.en, said.tr) })
+        return Obj { at: place.clone(), v: .Null }
+    }
+    for (key, _) in pairs(v) { if !needed.contains(key) && !free.contains(key) { wrong.push(placed(below(place, key), "unknown field", "böyle bir alan yok")) } }
+    for key in needed { if v.get_view(key).is_none() { wrong.push(placed(below(place, key), "missing", "eksik")) } }
+    Obj { at: place.clone(), v: v.clone() }
 }
 priv fn Obj.has(o: Obj, key: str) -> bool { o.v.get_view(key).is_some() }
 priv fn Obj.value(o: Obj, key: str) -> std.json.Value { if o.v.get_first_view(key) is .Some(v) { v.to_owned() } else { .Null } }
 /// Empty: it isn't there, or it is no text, and then `wrong` says so.
-priv fn Obj.text(o: Obj, key: str, mut wrong: Vec<str>) -> str {
+priv fn Obj.text(o: Obj, key: str, mut wrong: Vec<Sentence>) -> str {
     if !o.has(key) { return "" }
     let v = o.value(key)
     if v.as_str() is .Some(text) && text.trim() != "" { return text.clone() }
-    wrong.push("${below(o.at, key)}: a text is needed, not ${shown(v)}")
+    wrong.push(placed(below(o.at, key), "a text is needed, not ${shown(v)}", "bir metin gerekiyor, ${shown(v)} değil"))
     ""
 }
-priv fn Obj.list(o: Obj, key: str, mut wrong: Vec<str>) -> Vec<Item> {
+priv fn Obj.list(o: Obj, key: str, mut wrong: Vec<Sentence>) -> Vec<Item> {
     if !o.has(key) { return [] }
     let v = o.value(key)
-    let at = below(o.at, key)
-    if !v.is_array() { wrong.push("$at: a list is needed, not ${shown(v)}"); return [] }
+    let place = below(o.at, key)
+    if !v.is_array() { wrong.push(placed(place, "a list is needed, not ${shown(v)}", "bir liste gerekiyor, ${shown(v)} değil")); return [] }
     let items = items_of(v)
-    [Item { at: "$at[$i]", v: items[i].clone() } for i in 0..items.len()]
+    [Item { at: "$place[$i]", v: items[i].clone() } for i in 0..items.len()]
 }
-priv fn Obj.names(o: Obj, key: str, mut wrong: Vec<str>) -> Vec<str> {
+priv fn Obj.names(o: Obj, key: str, mut wrong: Vec<Sentence>) -> Vec<str> {
     let all: Vec<str> = []
     for x in o.list(key, mut wrong) {
-        if x.v.as_str() is .Some(name) { all.push(name.clone()) } else { wrong.push("${x.at}: a name is needed, not ${shown(x.v)}"); all.push("") }
+        if x.v.as_str() is .Some(name) { all.push(name.clone()) } else { wrong.push(placed(x.at, "a name is needed, not ${shown(x.v)}", "bir ad gerekiyor, ${shown(x.v)} değil")); all.push("") }
     }
     all
 }
 /// The entries of an object that maps names to something.
-priv fn Obj.named(o: Obj, key: str, mut wrong: Vec<str>) -> Vec<(str, Item)> {
+priv fn Obj.named(o: Obj, key: str, mut wrong: Vec<Sentence>) -> Vec<(str, Item)> {
     if !o.has(key) { return [] }
     let v = o.value(key)
-    let at = below(o.at, key)
-    if !v.is_object() { wrong.push("$at: an object is needed, not ${shown(v)}"); return [] }
-    [(name.clone(), Item { at: below(at, name), v: x.clone() }) for (name, x) in pairs(v)]
+    let place = below(o.at, key)
+    if !v.is_object() { wrong.push(placed(place, "an object is needed, not ${shown(v)}", "bir nesne gerekiyor, ${shown(v)} değil")); return [] }
+    [(name.clone(), Item { at: below(place, name), v: x.clone() }) for (name, x) in pairs(v)]
 }
 
 // ---------- Values, conditions and answers
@@ -114,32 +122,32 @@ priv fn value_from(v: std.json.Value) -> Option<Value> {
     if v.as_bool() is .Some(flag) { return .Some(.Flag(flag)) }
     if v.as_i64() is .Some(n) { .Some(.Number(n)) } else { .None }
 }
-priv fn values_in(x: Item, mut wrong: Vec<str>) -> Vec<Value> {
+priv fn values_in(x: Item, mut wrong: Vec<Sentence>) -> Vec<Value> {
     let all: Vec<Value> = []
-    for v in items_of(x.v) { if value_from(v) is .Some(value) { all.push(value.clone()) } else { wrong.push("${x.at}: ${shown(v)} is no text, no whole number, no true and no false") } }
-    if items_of(x.v).is_empty() { wrong.push("${x.at}: a list with at least one value is needed") }
+    for v in items_of(x.v) { if value_from(v) is .Some(value) { all.push(value.clone()) } else { wrong.push(placed(x.at, "${shown(v)} is no text, no whole number, no true and no false", "${shown(v)} metin, tam sayı, true ya da false değil")) } }
+    if items_of(x.v).is_empty() { wrong.push(placed(x.at, "a list with at least one value is needed", "en az bir değerli bir liste gerekiyor")) }
     all
 }
-priv fn wanted_in(x: Item, mut wrong: Vec<str>) -> Option<Wanted> {
+priv fn wanted_in(x: Item, mut wrong: Vec<Sentence>) -> Option<Wanted> {
     if only(x.v, "as") is .Some(name) && name.as_str() is .Some(other) { return .Some(.Same(other.clone())) }
     if value_from(x.v) is .Some(value) { return .Some(.Is(value.clone())) }
-    wrong.push("${x.at}: ${shown(x.v)} is no value and no {\"as\": \"NAME\"}")
+    wrong.push(placed(x.at, "${shown(x.v)} is no value and no {\"as\": \"NAME\"}", "${shown(x.v)} ne bir değer ne de {\"as\": \"AD\"}"))
     .None
 }
-priv fn conditions_in(all: Vec<(str, Item)>, mut wrong: Vec<str>) -> Vec<Condition> {
+priv fn conditions_in(all: Vec<(str, Item)>, mut wrong: Vec<Sentence>) -> Vec<Condition> {
     let found: Vec<Condition> = []
     for (name, x) in all {
         let negated = only(x.v, "not")
         let inner = negated ?? x.v.clone()
         let any: Vec<Wanted> = []
         let choices: Vec<std.json.Value> = if inner.is_array() { items_of(inner) } else { [inner.clone()] }
-        if choices.is_empty() { wrong.push("${x.at}: an empty list, so nothing fits") }
+        if choices.is_empty() { wrong.push(placed(x.at, "an empty list, so nothing fits", "liste boş, hiçbir şey uymaz")) }
         for v in choices { if wanted_in(Item { at: x.at.clone(), v: v.clone() }, mut wrong) is .Some(w) { any.push(w.clone()) } }
         found.push(Condition { name: name.clone(), negate: negated.is_some(), any })
     }
     found
 }
-priv fn changes_in(all: Vec<(str, Item)>, mut wrong: Vec<str>) -> Vec<Change> {
+priv fn changes_in(all: Vec<(str, Item)>, mut wrong: Vec<Sentence>) -> Vec<Change> {
     let found: Vec<Change> = []
     for (name, x) in all {
         let put: Option<Put> = if only(x.v, "as") is .Some(v) && v.as_str() is .Some(other) { .Some(.Same(other.clone())) }
@@ -147,52 +155,52 @@ priv fn changes_in(all: Vec<(str, Item)>, mut wrong: Vec<str>) -> Vec<Change> {
             else if only(x.v, "said") is .Some(v) && v.as_str() is .Some(part) { .Some(.Said(part.clone())) }
             else if value_from(x.v) is .Some(value) { .Some(.Is(value.clone())) }
             else { .None }
-        if put is .Some(p) { found.push(Change { name: name.clone(), put: p.clone() }) } else { wrong.push("${x.at}: ${shown(x.v)} is no value and no {\"as\": \"NAME\"} or {\"after\": \"NAME\"}") }
+        if put is .Some(p) { found.push(Change { name: name.clone(), put: p.clone() }) } else { wrong.push(placed(x.at, "${shown(x.v)} is no value and no {\"as\": \"NAME\"} or {\"after\": \"NAME\"}", "${shown(x.v)} ne bir değer ne de {\"as\": \"AD\"} ya da {\"after\": \"AD\"}")) }
     }
     found
 }
 /// An answer: `"Dark"`, or `{"Shows": {"hot": true}}`. Its name, and what stands behind each of its parts.
-priv fn answer_from(o: Obj, mut wrong: Vec<str>) -> Option<(str, Vec<(str, Item)>)> {
+priv fn answer_from(o: Obj, mut wrong: Vec<Sentence>) -> Option<(str, Vec<(str, Item)>)> {
     if !o.has("response") { return .None }
     let v = o.value("response")
-    let at = below(o.at, "response")
+    let place = below(o.at, "response")
     if v.as_str() is .Some(name) { return .Some((name.clone(), [])) }
     let all = pairs(v)
     if all.len() == 1 && all[0].1.is_object() {
         let (name, parts) = all[0].clone()
-        return .Some((name.clone(), [(part.clone(), Item { at: "$at.$name.$part", v: x.clone() }) for (part, x) in pairs(parts)]))
+        return .Some((name.clone(), [(part.clone(), Item { at: "$place.$name.$part", v: x.clone() }) for (part, x) in pairs(parts)]))
     }
-    wrong.push("$at: one answer with its parts is needed, such as {\"NAME\": {\"PART\": VALUE}}, not ${shown(v)}")
+    wrong.push(placed(place, "one answer with its parts is needed, such as {\"NAME\": {\"PART\": VALUE}}, not ${shown(v)}", "parçalarıyla tek bir cevap gerekiyor, örneğin {\"AD\": {\"PARÇA\": DEĞER}}, ${shown(v)} değil"))
     .None
 }
-priv fn says_in(o: Obj, mut wrong: Vec<str>) -> Option<Says> {
+priv fn says_in(o: Obj, mut wrong: Vec<Sentence>) -> Option<Says> {
     let .Some((name, parts)) = answer_from(o, mut wrong) else { return .None }
     .Some(Says { name: name.clone(), parts: changes_in(parts, mut wrong) })
 }
 /// Line 0: there is no source, and `wrong` says so.
-priv fn source_in(o: Obj, mut wrong: Vec<str>) -> Source {
+priv fn source_in(o: Obj, mut wrong: Vec<Sentence>) -> Source {
     if !o.has("source") { return Source { number: "", line: 0 } }
     let s = object(o.value("source"), below(o.at, "source"), ["number", "line"], [], mut wrong)
     let line = s.value("line").as_u64() ?? 0
-    if s.has("line") && line == 0 { wrong.push("${s.at}.line: the number of a line is needed, not ${shown(s.value("line"))}") }
+    if s.has("line") && line == 0 { wrong.push(placed("${s.at}.line", "the number of a line is needed, not ${shown(s.value("line"))}", "bir satır numarası gerekiyor, ${shown(s.value("line"))} değil")) }
     Source { number: s.text("number", mut wrong), line }
 }
 
 // ---------- The parts of the file
 
-priv fn slots_in(o: Obj, key: str, mut wrong: Vec<str>) -> Vec<Slot> {
+priv fn slots_in(o: Obj, key: str, mut wrong: Vec<Sentence>) -> Vec<Slot> {
     let all: Vec<Slot> = []
     for (name, x) in o.named(key, mut wrong) {
         let s = object(x.v, x.at, ["values", "start"], [], mut wrong)
         let values = if s.has("values") { values_in(Item { at: "${x.at}.values", v: s.value("values") }, mut wrong) } else { [] }
         let start = value_from(s.value("start"))
         let known = if start is .Some(v) { values.contains(v) } else { false }
-        if s.has("start") && !values.is_empty() && !known { wrong.push("${x.at}.start: ${shown(s.value("start"))} is no value of $name") }
+        if s.has("start") && !values.is_empty() && !known { wrong.push(placed("${x.at}.start", "${shown(s.value("start"))} is no value of $name", "${shown(s.value("start"))}, $name için yazılan değerlerden biri değil")) }
         all.push(Slot { name: name.clone(), values, start: start ?? .Flag(false) })
     }
     all
 }
-priv fn answers_in(o: Obj, mut wrong: Vec<str>) -> Vec<AnswerType> {
+priv fn answers_in(o: Obj, mut wrong: Vec<Sentence>) -> Vec<AnswerType> {
     let all: Vec<AnswerType> = []
     let answers = Obj { at: below(o.at, "answers"), v: o.value("answers") }
     for (name, x) in o.named("answers", mut wrong) {
@@ -201,28 +209,28 @@ priv fn answers_in(o: Obj, mut wrong: Vec<str>) -> Vec<AnswerType> {
             let values = values_in(y, mut wrong)
             parts.push(Slot { name: part.clone(), start: if values.is_empty() { .Flag(false) } else { values[0].clone() }, values })
         }
-        if all.is_empty() && !parts.is_empty() { wrong.push("${x.at}: the first answer means that nothing happens, so it has no parts") }
+        if all.is_empty() && !parts.is_empty() { wrong.push(placed(x.at, "the first answer means that nothing happens, so it has no parts", "ilk cevap \"hiçbir şey olmaz\" demektir, parçası olamaz")) }
         all.push(AnswerType { name: name.clone(), parts })
     }
-    if o.has("answers") && all.is_empty() { wrong.push("${below(o.at, "answers")}: at least the answer for \"nothing happens\" is needed") }
+    if o.has("answers") && all.is_empty() { wrong.push(placed(below(o.at, "answers"), "at least the answer for \"nothing happens\" is needed", "en azından \"hiçbir şey olmaz\" cevabı gerekiyor")) }
     all
 }
-priv fn dies_in(o: Obj, mut wrong: Vec<str>) -> Mortal {
+priv fn dies_in(o: Obj, mut wrong: Vec<Sentence>) -> Mortal {
     if !o.has("dies") { return .Forgets([]) }
     let v = o.value("dies")
     let d = Obj { at: "dies", v: v.clone() }
     if only(v, "forgets").is_some() { return .Forgets(d.names("forgets", mut wrong)) }
     if only(v, "cannot").is_some() { return .Cannot(d.text("cannot", mut wrong)) }
-    wrong.push("dies: {\"forgets\": [\"FACT\", ...]} or {\"cannot\": \"why the process never dies\"} is needed")
+    wrong.push(placed("dies", "{\"forgets\": [\"FACT\", ...]} or {\"cannot\": \"why the process never dies\"} is needed", "{\"forgets\": [\"OLGU\", ...]} ya da {\"cannot\": \"süreç neden hiç ölmez\"} gerekiyor"))
     .Forgets([])
 }
 /// `others`: what others do has no answer, and no death can tear it apart.
-priv fn entry_in(x: Item, others: bool, mut wrong: Vec<str>) -> Entry {
+priv fn entry_in(x: Item, others: bool, mut wrong: Vec<Sentence>) -> Entry {
     let free: Vec<str> = if others { ["status", "next"] } else { ["status", "response", "next", "together", "first"] }
     let e = object(x.v, x.at, ["step", "source"], free, mut wrong)
     let first: Option<First> = match e.value("first").as_str() ?? "" { "answer" => .Some(.Answer), "write" => .Some(.Write), _ => .None }
-    if !others && e.has("first") && first.is_none() { wrong.push("${x.at}.first: \"answer\" or \"write\" is needed, not ${shown(e.value("first"))}") }
-    if !others && first.is_some() && e.has("together") { wrong.push("${x.at}.first: either \"together\" or \"first\", not both") }
+    if !others && e.has("first") && first.is_none() { wrong.push(placed("${x.at}.first", "\"answer\" or \"write\" is needed, not ${shown(e.value("first"))}", "\"answer\" ya da \"write\" gerekiyor, ${shown(e.value("first"))} değil")) }
+    if !others && first.is_some() && e.has("together") { wrong.push(placed("${x.at}.first", "either \"together\" or \"first\", not both", "ya \"together\" ya \"first\", ikisi birden değil")) }
     Entry {
         step: e.text("step", mut wrong)
         status: conditions_in(e.named("status", mut wrong), mut wrong)
@@ -233,38 +241,43 @@ priv fn entry_in(x: Item, others: bool, mut wrong: Vec<str>) -> Entry {
         first
     }
 }
-priv fn step_in(x: Item, mut wrong: Vec<str>) -> Step {
+priv fn step_in(x: Item, mut wrong: Vec<Sentence>) -> Step {
     let s = object(x.v, x.at, ["name", "by", "source"], ["answers"], mut wrong)
     let by = s.value("by").as_str() ?? ""
-    if s.has("by") && by != "Product" && by != "Others" { wrong.push("${x.at}.by: \"Product\" or \"Others\" is needed, not ${shown(s.value("by"))}") }
+    if s.has("by") && by != "Product" && by != "Others" { wrong.push(placed("${x.at}.by", "\"Product\" or \"Others\" is needed, not ${shown(s.value("by"))}", "\"Product\" ya da \"Others\" gerekiyor, ${shown(s.value("by"))} değil")) }
     Step { name: s.text("name", mut wrong), by: if by == "Others" { .Others } else { .Product }, answers: s.names("answers", mut wrong), source: source_in(s, mut wrong) }
 }
-priv fn flow_in(x: Item, mut wrong: Vec<str>) -> Flow {
+priv fn flow_in(x: Item, mut wrong: Vec<Sentence>) -> Flow {
     let f = object(x.v, x.at, ["criterion", "entries"], ["promises"], mut wrong)
     Flow { criterion: f.text("criterion", mut wrong), promises: f.names("promises", mut wrong), entries: [entry_in(e, false, mut wrong) for e in f.list("entries", mut wrong)] }
 }
-priv fn note_line_in(x: Item, mut wrong: Vec<str>) -> NoteLine {
+priv fn note_line_in(x: Item, mut wrong: Vec<Sentence>) -> NoteLine {
     let n = object(x.v, x.at, ["next", "source"], ["steps", "status", "response"], mut wrong)
     let steps = n.names("steps", mut wrong)
-    if n.value("steps").is_array() && steps.is_empty() { wrong.push("${x.at}.steps: an empty list, so nothing fits") }
+    if n.value("steps").is_array() && steps.is_empty() { wrong.push(placed("${x.at}.steps", "an empty list, so nothing fits", "liste boş, hiçbir şey uymaz")) }
     let response: Option<Heard> = if answer_from(n, mut wrong) is .Some((name, parts)) { .Some(Heard { name: name.clone(), parts: conditions_in(parts, mut wrong) }) } else { .None }
     NoteLine { steps, status: conditions_in(n.named("status", mut wrong), mut wrong), response, next: changes_in(n.named("next", mut wrong), mut wrong), source: source_in(n, mut wrong) }
 }
-priv fn promise_in(x: Item, mut wrong: Vec<str>) -> PromiseLine {
+priv fn promise_in(x: Item, mut wrong: Vec<Sentence>) -> PromiseLine {
     let p = object(x.v, x.at, ["promise", "when", "never", "source"], [], mut wrong)
     let when = p.value("when").as_str() ?? ""
-    if p.has("when") && when != "Always" && when != "InTheEnd" { wrong.push("${x.at}.when: \"Always\" or \"InTheEnd\" is needed, not ${shown(p.value("when"))}") }
-    if p.value("never").is_object() && pairs(p.value("never")).is_empty() { wrong.push("${x.at}.never: it names nothing, so it could never break") }
+    if p.has("when") && when != "Always" && when != "InTheEnd" { wrong.push(placed("${x.at}.when", "\"Always\" or \"InTheEnd\" is needed, not ${shown(p.value("when"))}", "\"Always\" ya da \"InTheEnd\" gerekiyor, ${shown(p.value("when"))} değil")) }
+    if p.value("never").is_object() && pairs(p.value("never")).is_empty() { wrong.push(placed("${x.at}.never", "it names nothing, so it could never break", "hiçbir şey anmıyor, yani hiç bozulamaz")) }
     PromiseLine { promise: p.text("promise", mut wrong), when: if when == "InTheEnd" { .InTheEnd } else { .Always }, never: conditions_in(p.named("never", mut wrong), mut wrong), source: source_in(p, mut wrong) }
 }
-priv fn case_in(x: Item, mut wrong: Vec<str>) -> Case {
+priv fn case_in(x: Item, mut wrong: Vec<Sentence>) -> Case {
     let c = object(x.v, x.at, ["criterion", "step", "response", "source"], ["promises"], mut wrong)
     Case { criterion: c.text("criterion", mut wrong), promises: c.names("promises", mut wrong), step: c.text("step", mut wrong), response: says_in(c, mut wrong) ?? Says { name: "", parts: [] }, source: source_in(c, mut wrong) }
 }
-priv fn file_in(v: std.json.Value, mut wrong: Vec<str>) -> PlanFile {
-    let f = object(v, "", ["name", "doc", "types", "dies", "steps", "flows", "promises"], ["others", "notes", "cases"], mut wrong)
+priv fn called_in(name: str, x: Item, mut wrong: Vec<Sentence>) -> Called {
+    let words = x.v.as_str() ?? ""
+    if words.trim() == "" { wrong.push(placed(x.at, "a text is needed, not ${shown(x.v)}", "bir metin gerekiyor, ${shown(x.v)} değil")) }
+    Called { name: name.clone(), words: words.trim() }
+}
+priv fn file_in(v: std.json.Value, mut wrong: Vec<Sentence>) -> PlanFile {
+    let f = object(v, "", ["name", "doc", "types", "dies", "steps", "flows", "promises"], ["others", "notes", "cases", "words"], mut wrong)
     let types = if f.has("types") { object(f.value("types"), "types", ["facts", "notes", "answers"], [], mut wrong) } else { Obj { at: "types", v: .Null } }
-    if f.value("steps").is_array() && items_of(f.value("steps")).is_empty() { wrong.push("steps: at least one step is needed") }
+    if f.value("steps").is_array() && items_of(f.value("steps")).is_empty() { wrong.push(placed("steps", "at least one step is needed", "en az bir adım gerekiyor")) }
     PlanFile {
         name: f.text("name", mut wrong)
         doc: f.text("doc", mut wrong)
@@ -278,5 +291,6 @@ priv fn file_in(v: std.json.Value, mut wrong: Vec<str>) -> PlanFile {
         lines: [note_line_in(x, mut wrong) for x in f.list("notes", mut wrong)]
         promises: [promise_in(x, mut wrong) for x in f.list("promises", mut wrong)]
         cases: [case_in(x, mut wrong) for x in f.list("cases", mut wrong)]
+        words: [called_in(name, x, mut wrong) for (name, x) in f.named("words", mut wrong)]
     }
 }

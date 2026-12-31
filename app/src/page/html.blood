@@ -57,6 +57,7 @@ fn lead_html(lead: str) -> str { std.text.join(["<p>${escaped(l)}</p>\n" for l i
 fn block_html(b: Block) -> str {
     match b {
         .List { title, items } => list_html(title, items, ""),
+        .Folded { title, items } => "<section><details><summary>${escaped(title)}</summary>\n<ul class=\"plain\">${std.text.join(["<li>${escaped(i)}</li>\n" for i in items], "")}</ul></details></section>\n",
         .Lines { title, lines } => "<section><h2>${escaped(title)}</h2>\n<pre>${escaped(std.text.join(lines, "\n"))}</pre></section>\n",
         .Steps { title, lead, steps } => {
             // Without a single step the heading would promise something that is not there.
@@ -73,6 +74,7 @@ fn block_html(b: Block) -> str {
                     for n in notes { out.push("<li>${escaped(n)}</li>") }
                     out.push("</ul>")
                 }
+                if !s.raw.is_empty() { out.push("<p class=\"raw\">${escaped(s.raw)}</p>") }
                 out.push("</li>\n")
             }
             out.push("</ol></section>\n")

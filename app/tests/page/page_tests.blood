@@ -34,7 +34,7 @@ test "follow: the plan beside the code, the moves up to there, and everything th
     provide { std.sys.Host } {
         let html = made("follow-differs", .En)
         assert in_order(html, [
-            "DIFFERS", "9 of 11 moves", "really killed 4 times", "What the plan says", "What the code did", "BankAsked (with_key: true)", "class=\"off\"", "BankAsked (with_key: false)", "Once", "Twice",
+            "DIFFERS", "9 of 11 moves", "really killed 4 times", "What the plan says", "What the code did", "Bank asked (with key: yes)", "class=\"off\"", "Bank asked (with key: no)", "Once", "Twice",
             "The moves up to there", "the process dies before anything is written", "Not tried", "2 moves of the plan were not played", "The process dies and starts again. Reason: the stand-in", "nobody has seen that this exam can fail",
         ])
         // Differences after the same moves are one table.
@@ -124,8 +124,21 @@ test "every word of a result has its sentence, and each finding has its steps" {
         let again = std.json.decode<PlanShown>(std.json.encode(shown_plan))?
         let html = page(plan_sheet(again, "p", .En))
         assert in_order(html, [
-            ">$shown<", "3 things were found", "Where the plan is silent", "missing in 3 situations", "Cancel", "No sentence says what happens now.", "At this moment: paid = false",
-            "Two sentences that do not fit together", "one says paid", "AC1: the first sentence", "AC9, line 12 of the plan", "What repeats for ever", "No promise forbids this wrong answer: AC1", "nobody tried it",
+            ">$shown<", "3 things were found", "Where the plan is silent", "missing in 3 situations", "Cancel", "No sentence says what happens now.", "At this moment: paid = no", "Cancel · paid = false",
+            "Two sentences that do not fit together", "one says paid", "AC1: the first sentence", "AC9, line 12 of the plan", "What repeats for ever", "<summary>People would notice 1 wrong answer that no promise forbids.", "paid = false", "nobody tried it",
         ])
     }
+}
+
+test "a page tells the steps in the words that people use, with the names of the file in small letters below them" {
+    let words: Vec<pathstorm.plan.Called> = [pathstorm.plan.Called { name: "Pay", words: "Müşteri öder" }, pathstorm.plan.Called { name: "order", words: "sipariş" }, pathstorm.plan.Called { name: "Open", words: "açık" }]
+    let before = pathstorm.plan.Situation { facts: [pathstorm.plan.Has { name: "order", value: .Text("Open") }], notes: [] }
+    let after = pathstorm.plan.Situation { facts: [pathstorm.plan.Has { name: "order", value: .Text("Paid") }], notes: [] }
+    let turn = pathstorm.plan.Turn { move_: pathstorm.plan.Move { step: "Pay", stop: .None }, from: before, answer: pathstorm.plan.Answer { name: "Nothing", parts: [] }, to: after, sources: [] }
+    let result = pathstorm.plan.PlanResult { word: .NeverEnds, findings: [.NeverEnds { way: [turn], circle: [] }], doubts: [], assumed: [], situations: 2, unforbidden: [], stamp: "" }
+    let html = page(plan_sheet(PlanShown { name: "p", sentences: [], words, result }, "p", .Tr))
+    assert in_order(html, ["<b>Müşteri öder</b>", "sipariş: açık → Paid", "<p class=\"raw\">Pay · Nothing · order: Open → Paid</p>", "<summary>Plan dosyasındaki adların buradaki karşılığı</summary>", "order: sipariş"])
+    // `follow` brings the same words, if it has them.
+    let r = std.json.Value.parse("{\"word\":\"DIFFERS\",\"played\":1,\"moves\":1,\"words\":[{\"name\":\"Pay\",\"words\":\"Müşteri öder\"},{\"name\":\"order\",\"words\":\"sipariş\"},{\"name\":\"Open\",\"words\":\"açık\"}],\"differences\":[{\"moves\":[{\"step\":\"Pay\"}],\"what\":\"order\",\"expected\":\"Paid\",\"got\":\"Open\"}]}")?
+    assert in_order(page(follow_sheet(r, "p", .Tr)), ["sipariş", "Paid", "açık", "<b>Müşteri öder</b>", "<p class=\"raw\">Pay</p>"])
 }

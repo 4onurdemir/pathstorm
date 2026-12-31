@@ -1,16 +1,9 @@
 /// The result for people: the verdict, the sentence of the plan that breaks, the steps to it, and what was taken for granted.
 namespace pathstorm.plan
 
-/// `folder`: where the plan file is. If nobody can read the plan in words there any more, its sentences are missing here, and only their numbers and lines stand there.
-pub fn plan_text(result: PlanResult, plan: PlanFile, folder: str, lang: Lang) -> str needs { std.sys.Fs } {
-    let words: Result<str, BadPlan> = try words_in(plan, folder)
-    text_of(result, plan, words.ok() ?? "", lang)
-}
-/// So many wrong answers that no promise forbids are shown. The others are counted.
-priv const SHOWN: u64 = 5
-
-priv fn text_of(result: PlanResult, plan: PlanFile, words: str, lang: Lang) -> str {
-    let s = Say { plan: plan.clone(), words: words.clone(), lang }
+/// `doc`: the plan in words, for its own sentences. `long`: with every wrong answer that no promise forbids, and not only their number.
+pub fn plan_text(result: PlanResult, plan: PlanFile, doc: PlanDoc, lang: Lang, long: bool) -> str {
+    let s = Say { plan: plan.clone(), doc: PlanDoc.of(doc.text), lang }
     let out: Vec<str> = [s.head(result.word)]
     let hint = false
     for word in [Word.Breaks, Word.Hole, Word.Disagree, Word.NeverEnds] {
@@ -39,12 +32,11 @@ priv fn text_of(result: PlanResult, plan: PlanFile, words: str, lang: Lang) -> s
     let loose = result.unforbidden.len()
     if loose > 0 {
         out.push("")
-        out.push(s.pick("${counted(loose, "wrong answer", "wrong answers")} would be noticed by people, but no promise forbids ${if loose == 1 { "it" } else { "them" }}. Would one of these do harm?", "$loose yanlış cevabı insanlar fark ederdi ama hiçbir söz yasaklamıyor. İçlerinde zarar verecek olan var mı?"))
-        for i in 0..std.num.min(loose, SHOWN) {
-            let u = result.unforbidden[i]
-            out.push("- ${u.answer.text(lang)} (${s.pick("noticed after ${counted(u.way.len(), "step", "steps")}", "${u.way.len()} adım sonra fark edilir")})")
-        }
-        if loose > SHOWN { out.push("- ${s.pick("and ${loose - SHOWN} more", "ve ${loose - SHOWN} tane daha")}") }
+        let counted_all = loose_text(loose, lang)
+        if long {
+            out.push("$counted_all ${s.pick("Would one of these do harm?", "İçlerinde zarar verecek olan var mı?")}")
+            for u in result.unforbidden { out.push("- ${u.answer.text(lang)} (${s.pick("noticed after ${counted(u.way.len(), "step", "steps")}", "${u.way.len()} adım sonra fark edilir")})") }
+        } else { out.push("$counted_all ${s.pick("(--long lists them.)", "(Hepsi için: --long)")}") }
     }
     if !result.assumed.is_empty() {
         out.push("")
@@ -53,33 +45,16 @@ priv fn text_of(result: PlanResult, plan: PlanFile, words: str, lang: Lang) -> s
     }
     std.text.join(out, "\n")
 }
+/// How many wrong answers no promise forbids.
+pub fn loose_text(n: u64, lang: Lang) -> str {
+    match lang {
+        .En => "People would notice ${counted(n, "wrong answer", "wrong answers")} that no promise forbids.",
+        .Tr => "İnsanların fark edeceği $n yanlış cevabı hiçbir söz yasaklamıyor.",
+    }
+}
 priv fn counted(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
 
-/// `SecondCharges` is "Second charges", and `money_taken` is "money taken". A word in capitals, such as SMS, stays.
-priv fn plain(name: str) -> str {
-    let codes = [c for c in name.chars()]
-    let words: Vec<str> = [""]
-    for i in 0..codes.len() {
-        let code: u32 = codes[i]
-        if code == 0x5f || code == 0x20 { words.push(""); continue }
-        let begins = i > 0 && is_big(codes[i]) && (!is_big(codes[i - 1]) || i + 1 < codes.len() && is_small(codes[i + 1]))
-        if begins && words[words.len() - 1] != "" { words.push("") }
-        words[words.len() - 1].push_char(codes[i])
-    }
-    let all: Vec<str> = []
-    for w in words {
-        if w == "" { continue }
-        // İ has no other small letter than i, and lower() would give it a dot of its own.
-        if all.is_empty() || letters(w) > 1 && w == std.text.upper(w) { all.push(w.clone()) } else { all.push(std.text.lower(w.replace("İ", "i"))) }
-    }
-    std.text.join(all, " ")
-}
-priv fn is_big(c: std.text.Char) -> bool { let s = char_text(c); std.text.lower(s) != s }
-priv fn is_small(c: std.text.Char) -> bool { let s = char_text(c); std.text.upper(s) != s }
-priv fn char_text(c: std.text.Char) -> str { let s = ""; s.push_char(c); s }
-priv fn letters(s: str) -> u64 { let n: u64 = 0; for _ in s.chars() { n += 1 }; n }
-
-priv struct Say { priv plan: PlanFile, priv words: str, priv lang: Lang }
+priv struct Say { priv plan: PlanFile, priv doc: PlanDoc, priv lang: Lang }
 priv fn Say.pick(s: Say, en: str, tr: str) -> str { if s.lang == .En { en.clone() } else { tr.clone() } }
 priv fn Say.head(s: Say, word: Word) -> str {
     match word {
@@ -91,27 +66,28 @@ priv fn Say.head(s: Say, word: Word) -> str {
         .Holds => s.pick("HOLDS: every promise was kept, in every order that was tried.", "TUTUYOR: denenen her sırada bütün sözler tutuldu."),
     }
 }
-priv fn Say.value(s: Say, v: Value) -> str { if v is .Flag(flag) { if flag { s.pick("yes", "evet") } else { s.pick("no", "hayır") } } else { v.plain() } }
+priv fn Say.value(s: Say, v: Value) -> str { called_value(s.plan.words, v, s.lang) }
+priv fn Say.name(s: Say, name: str) -> str { called(s.plan.words, name) }
 /// The sentence of the plan itself, with its number.
 priv fn Say.quote(s: Say, source: Source, name: str) -> str {
     let place = "${s.pick("line", "satır")} ${source.line}"
-    let text = sentence_of(source, s.words)
+    let text = sentence_of(source, s.doc)
     "$name (${if name == source.number { place } else { "${source.number}, $place" }})${if text == "" { "" } else { ": “$text”" }}"
 }
 priv fn Say.changes(s: Say, from: Vec<Has>, to: Vec<Has>) -> Vec<str> {
-    ["${plain(to[i].name)}: ${s.value(from[i].value)} → ${s.value(to[i].value)}" for i in 0..to.len() if from[i].value != to[i].value]
+    ["${s.name(to[i].name)}: ${s.value(from[i].value)} → ${s.value(to[i].value)}" for i in 0..to.len() if from[i].value != to[i].value]
 }
 priv fn Say.turn(s: Say, t: Turn) -> str {
     let changed = s.changes(t.from.facts, t.to.facts)
     changed.append_move(s.changes(t.from.notes, t.to.notes))
-    let parts: Vec<str> = ["${plain(h.name)}: ${s.value(h.value)}" for h in t.answer.parts]
-    let answer = "\"${plain(t.answer.name)}${if parts.is_empty() { "" } else { " (${std.text.join(parts, ", ")})" }}\""
+    let parts: Vec<str> = ["${s.name(h.name)}: ${s.value(h.value)}" for h in t.answer.parts]
+    let answer = "\"${s.name(t.answer.name)}${if parts.is_empty() { "" } else { " (${std.text.join(parts, ", ")})" }}\""
     let all: Vec<str> = if t.move_.stop == .Some(.AfterAnswer) { [s.pick("the product answers $answer, and the process dies before it writes", "ürün $answer cevabını veriyor, süreç daha yazamadan ölüyor")] }
         else if t.move_.stop == .Some(.AfterWrite) { [s.pick("the product writes, and the process dies before it answers", "ürün yazıyor, süreç daha cevap veremeden ölüyor")] }
         else if t.answer.name != s.plan.answers[0].name { [s.pick("the product answers $answer", "ürün $answer cevabını veriyor")] } else { [] }
     all.append_move(changed)
     if all.is_empty() { all.push(s.pick("nothing changes", "hiçbir şey değişmiyor")) }
-    "${if t.move_.step == DIES { s.pick("The process dies", "Süreç ölüyor") } else { plain(t.move_.step) }}: ${std.text.join(all, "; ")}"
+    "${if t.move_.step == DIES { s.pick("The process dies", "Süreç ölüyor") } else { s.name(t.move_.step) }}: ${std.text.join(all, "; ")}"
 }
 priv fn Say.steps(s: Say, way: Vec<Turn>, before: u64) -> Vec<str> { ["  ${before + i + 1}. ${s.turn(way[i])}" for i in 0..way.len()] }
 /// These values, as they are here.
@@ -119,7 +95,7 @@ priv fn Say.values(s: Say, names: Vec<str>, at: Situation) -> str {
     let all: Vec<str> = []
     for name in names {
         let value = value_in(at.facts, name)
-        if (if value.is_some() { value } else { value_in(at.notes, name) }) is .Some(v) { all.push("${plain(name)} = ${s.value(v)}") }
+        if (if value.is_some() { value } else { value_in(at.notes, name) }) is .Some(v) { all.push("${s.name(name)} = ${s.value(v)}") }
     }
     std.text.join(all, ", ")
 }
@@ -156,7 +132,7 @@ priv fn Say.finding(s: Say, f: Finding) -> Vec<str> {
         },
         .Hole { move_, at, places, .. } => {
             if way.is_empty() { out.push(s.pick("This can happen right at the start.", "Daha en başta olabilir.")) }
-            let step = plain(move_.step)
+            let step = s.name(move_.step)
             let asked = s.asked(move_.step)
             out.push(if asked.is_empty() { s.pick("Question for you: the plan says nothing at all about \"$step\". What should follow when it happens?", "Sana soru: plan \"$step\" için hiçbir şey söylemiyor. Bu olunca ne olmalı?") }
                 else { let when = s.values(asked, at); s.pick("Question for you: \"$step\" happens while $when. What should follow?", "Sana soru: $when iken \"$step\" olursa ne olmalı?") })
@@ -164,7 +140,7 @@ priv fn Say.finding(s: Say, f: Finding) -> Vec<str> {
         },
         .Disagree { move_, at, first, second, about, .. } => {
             if way.is_empty() { out.push(s.pick("This can happen right at the start.", "Daha en başta olabilir.")) }
-            let step = plain(move_.step)
+            let step = s.name(move_.step)
             let asked = s.asked(move_.step)
             let when = if asked.is_empty() { "" } else { s.values(asked, at) }
             out.push(if when == "" { s.pick("The plan says two things about \"$step\":", "Plan \"$step\" için iki şey söylüyor:") } else { s.pick("\"$step\" happens while $when. The plan says two things about it:", "$when iken \"$step\" oluyor. Plan bunun için iki şey söylüyor:") })

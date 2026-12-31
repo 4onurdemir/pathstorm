@@ -39,7 +39,7 @@ priv fn compared(program: str, folder: str, mutants: bool, from: u64, to: u64) -
         let ours_refused = !pathstorm.plan.mistakes_in(plan).is_empty()
         if theirs_refused || ours_refused {
             refused += 1
-            if theirs_refused != ours_refused { differ += 1; std.sys.Stdio.eprintln("$seed: refused by ${if ours_refused { "us" } else { "the original" }} only\n${out.stderr}${std.text.join(pathstorm.plan.mistakes_in(plan), "\n")}") }
+            if theirs_refused != ours_refused { differ += 1; std.sys.Stdio.eprintln("$seed: refused by ${if ours_refused { "us" } else { "the original" }} only\n${out.stderr}${std.text.join([m.en.clone() for m in pathstorm.plan.mistakes_in(plan)], "\n")}") }
             continue
         }
         let theirs = pathstorm.plan.Summary.original(out.stdout)

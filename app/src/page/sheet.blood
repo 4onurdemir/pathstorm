@@ -4,9 +4,9 @@ namespace pathstorm.page
 @derive(Copy, Eq, Show)
 pub enum Tone { Good, Bad, Open }
 
-/// One numbered step, and below it what it changed.
+/// One numbered step, and below it what it changed. `raw`: the same in the names of the plan file, in small letters: whoever wrote the words for them can be wrong.
 @derive(Eq, Show)
-pub struct Step { pub text: str, pub notes: Vec<str> = [], pub bad: bool = false }
+pub struct Step { pub text: str, pub notes: Vec<str> = [], pub raw: str = "", pub bad: bool = false }
 /// One line of two columns.
 @derive(Eq, Show)
 pub struct Row { pub what: str, pub left: str, pub right: str, pub bad: bool = false }
@@ -16,6 +16,8 @@ pub enum Block {
     Steps { title: str, lead: str, steps: Vec<Step> },
     Sides { title: str, lead: str, left: str, right: str, rows: Vec<Row> },
     List { title: str, items: Vec<str> },
+    /// Only the title, until the reader opens it.
+    Folded { title: str, items: Vec<str> },
     /// Lines a program wrote, as they are.
     Lines { title: str, lines: Vec<str> },
 }
@@ -58,6 +60,13 @@ pub fn sheet_of(s: pathstorm.cli.Stored, lang: pathstorm.plan.Lang) -> Option<Sh
 
 // ---------- For results that are read by their names only
 
+/// What people call the names of the plan, if the result brings it.
+fn words_in(v: std.json.Value) -> Vec<pathstorm.plan.Called> { [pathstorm.plan.Called { name: pathstorm.cli.text_in(x, "name"), words: pathstorm.cli.text_in(x, "words") } for x in pathstorm.cli.list_in(v, "words")] }
+/// Every name with its words, for a reader who wants to compare the two.
+fn names_block(words: Vec<pathstorm.plan.Called>, lang: pathstorm.plan.Lang) -> Vec<Block> {
+    if words.is_empty() { return [] }
+    [.Folded { title: lang.say("What the names in the plan file are called here", "Plan dosyasındaki adların buradaki karşılığı"), items: ["${w.name}: ${w.words}" for w in words] }]
+}
 /// A sentence for people: both languages, or one text.
 fn sentence_in(v: std.json.Value, lang: pathstorm.plan.Lang) -> str {
     let own = pathstorm.cli.text_in(v, lang.say("en", "tr"))

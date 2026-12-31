@@ -4,12 +4,12 @@ namespace pathstorm.plan
 /// Does the plan hold? `folder`: where the plan file is.
 pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult needs { std.sys.Fs } fails { BadPlan } {
     let mistakes = mistakes_in(plan)
-    if !mistakes.is_empty() { fail BadPlan { mistakes } }
-    let words = words_in(plan, folder)?
-    let misplaced = source_mistakes(plan, words)
-    if !misplaced.is_empty() { fail BadPlan { mistakes: misplaced } }
+    if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
+    let doc = PlanDoc.read(plan, folder)?
+    let misplaced = source_mistakes(plan, doc)
+    if !misplaced.is_empty() { fail BadPlan.of(misplaced) }
     let tried = Tried.of(plan, limits.situations)
-    tried.judged([unplaced_sentence(s) for s in unplaced(plan, words)], stamp_of(plan, words))
+    tried.judged([unplaced_sentence(s) for s in unplaced(plan, doc)], stamp_of(plan, doc))
 }
 
 /// Everything that the walks and the exam showed, in the names of the plan. Nothing of it was played again yet.
