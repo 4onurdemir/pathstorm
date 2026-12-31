@@ -9,7 +9,7 @@ export type ExploreCall = { runDir: string | null; runId: string; after?: string
 export type SelfCheck = { name: string; got: string; ok: boolean }
 
 export type EnginePart = {
-  checkMap(dir: string): Promise<{ ok: boolean; mapHash: string; problems: string[]; notes: string[]; /** Names and values without words in map.json. */ wordless?: string[] }>
+  checkMap(dir: string): Promise<{ ok: boolean; mapHash: string; problems: string[]; notes: string[]; /** Names and values without words in map.json. */ wordless?: string[]; /** Repairs that no fault cuts. Advice only. */ uncut?: { uncut: string[]; unmarked: string[] } }>
   exploreMap(dir: string, opts: ExploreCall): Promise<Result>
   exportTransitions(dir: string, opts?: { fixes?: string[]; off?: string[] }): Promise<string | readonly string[]>
   readRun(dir: string): Promise<RunOnDisk>

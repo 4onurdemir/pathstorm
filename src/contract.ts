@@ -4,7 +4,10 @@ export type Ref = { file: string; line: number }
 export type MapDoc = {
   schema: 1; id: string; title: string; goal: string; language: string
   actors: { id: string; label: string; kind: 'person' | 'service' | 'job' | 'store' | 'external' }[]
-  steps: { id: string; label: string; actor: string; kind: 'normal' | 'fault'; refs: Ref[]; writes?: string[]; offReason?: string; /** The step exists only in the code as it is, or only with the fix. */ only?: 'before' | 'after' }[]
+  steps: { id: string; label: string; actor: string; kind: 'normal' | 'fault'; refs: Ref[]; writes?: string[]; offReason?: string; /** The step exists only in the code as it is, or only with the fix. */ only?: 'before' | 'after'
+    /** The step belongs to a rescue, an undo or a cleanup. `false`: it only sounds like one. */ repairs?: boolean
+    /** On a fault: the steps it cuts short or keeps from happening. */ cuts?: string[]
+    /** Why nothing can interrupt this repair. */ cannotBeCut?: string }[]
   rules: {
     id: string; text: string; source: { kind: 'user' | 'doc' | 'test' | 'code'; quote: string; ref?: Ref }[]
     allowed: string[]; forbidden: string[]; when?: string

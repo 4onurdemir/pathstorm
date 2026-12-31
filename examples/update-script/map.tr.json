@@ -1,0 +1,438 @@
+{
+  "schema": 1,
+  "id": "update-script",
+  "title": "Yarıda kesilen güncelleme",
+  "goal": "Güncelleme de onarımı da nerede kesilirse kesilsin, makine çalışan bir sürümde kalır.",
+  "language": "tr",
+  "actors": [
+    {"id": "update", "label": "Güncelleme betiği", "kind": "service"},
+    {"id": "watchdog", "label": "Beş dakikalık denetim", "kind": "job"},
+    {"id": "machine", "label": "Makine", "kind": "external"}
+  ],
+  "steps": [
+    {
+      "id": "u_begins",
+      "label": "Güncelleme başlar: süren iş yok, kurulum sağlam",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 7}]
+    },
+    {
+      "id": "u_backs_up",
+      "label": "Güncelleme veritabanının yedeğini alır",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 10}]
+    },
+    {
+      "id": "u_writes_marker",
+      "label": "Güncelleme \"geçiş sürüyor\" işaretini yazar",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 12}]
+    },
+    {
+      "id": "u_migrates",
+      "label": "Veritabanı 3. sürüme geçer",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}]
+    },
+    {
+      "id": "u_notes_previous",
+      "label": "Güncelleme şimdiye kadar çalışan sürümü not eder",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 14}]
+    },
+    {
+      "id": "u_switches",
+      "label": "Program 3. sürüme çevrilir",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 15}]
+    },
+    {
+      "id": "u_check_passes",
+      "label": "Yeni sürüm açılır",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 17}]
+    },
+    {
+      "id": "u_finishes",
+      "label": "Güncelleme işareti siler ve \"kuruldu\" der",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 18}]
+    },
+    {
+      "id": "u_check_fails",
+      "label": "Yeni sürüm açılmaz, güncelleme geri dönmeye başlar",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 21}]
+    },
+    {
+      "id": "u_removes_marker",
+      "label": "Güncelleme geri dönerken işareti siler",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "repairs": true
+    },
+    {
+      "id": "u_restores_data",
+      "label": "Güncelleme geri dönerken veritabanını yedekten koyar",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 3}],
+      "repairs": true
+    },
+    {
+      "id": "u_switches_back",
+      "label": "Güncelleme geri dönerken programı eski sürüme çevirir",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "repairs": true
+    },
+    {
+      "id": "five_minutes",
+      "label": "İşaret dururken beş dakika geçer",
+      "actor": "machine",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 6}]
+    },
+    {
+      "id": "w_finds",
+      "label": "Denetim işareti bulur ve onarmaya başlar",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 5}],
+      "repairs": false
+    },
+    {
+      "id": "w_removes_marker",
+      "label": "Denetim işareti siler",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "repairs": true
+    },
+    {
+      "id": "w_restores_data",
+      "label": "Denetim veritabanını yedekten geri koyar",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 3}],
+      "repairs": true
+    },
+    {
+      "id": "w_switches_back",
+      "label": "Denetim programı eski sürüme çevirir",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "repairs": true
+    },
+    {
+      "id": "u_dies",
+      "label": "update.sh iki adım arasında öldürülür",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [],
+      "cuts": [
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "u_finishes",
+        "u_removes_marker",
+        "u_restores_data",
+        "u_switches_back"
+      ]
+    },
+    {
+      "id": "u_dies_inside",
+      "label": "update.sh bir şey yazarken öldürülür",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["u_backs_up", "u_writes_marker", "u_restores_data"]
+    },
+    {
+      "id": "u_loses_ssh",
+      "label": "SSH bağlantısı kopar: betik ölür, veritabanı geçişi sürer",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}],
+      "cuts": ["u_migrates"]
+    },
+    {
+      "id": "migration_ends",
+      "label": "Sahipsiz kalan veritabanı geçişi biter",
+      "actor": "machine",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}]
+    },
+    {
+      "id": "w_dies",
+      "label": "Denetim iki adım arasında öldürülür",
+      "actor": "watchdog",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["w_removes_marker", "w_restores_data", "w_switches_back"]
+    },
+    {
+      "id": "w_dies_inside",
+      "label": "Denetim veritabanını kopyalarken öldürülür",
+      "actor": "watchdog",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["w_restores_data"]
+    },
+    {
+      "id": "power_cut",
+      "label": "Elektrik gider, diske inmemiş dosyalar eski haline döner",
+      "actor": "machine",
+      "kind": "fault",
+      "refs": [],
+      "cuts": [
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "u_finishes",
+        "u_removes_marker",
+        "u_restores_data",
+        "u_switches_back",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ]
+    },
+    {
+      "id": "power_cut_empty",
+      "label": "Elektrik gider, diske inmemiş dosyalar yerinde ama içi bozuk",
+      "actor": "machine",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["u_backs_up", "u_writes_marker", "u_restores_data", "w_restores_data"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "fits_at_rest",
+      "text": "Her şey durulduğunda program ile verisi birbirine uymuyorsa hata sayarım.",
+      "harm": "Program açılmaz ve onarmaya gelen de olmaz.",
+      "source": [{"kind": "doc", "quote": "Güncelleme bitse de bitmese de program çalışır durumda kalır."}],
+      "allowed": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_notes_previous", "u_switches", "u_check_passes", "u_finishes"],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "power_cut"],
+      "when": "bir güncelleme başlamış ve her şey durulmuş"
+    },
+    {
+      "id": "not_older",
+      "text": "Makine güncellemeden önceki sürümden daha eskisine dönerse hata sayarım.",
+      "harm": "Müşteri dün kullandığı özellikleri kaybeder.",
+      "source": [{"kind": "doc", "quote": "Güncelleme olmazsa bir önceki sürüm geri gelir."}],
+      "allowed": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ],
+      "allowedAfter": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_restores_data",
+        "w_switches_back",
+        "w_removes_marker"
+      ],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_dies", "five_minutes", "w_finds", "w_removes_marker", "w_restores_data", "w_switches_back"],
+      "when": "bir güncelleme başlamış"
+    },
+    {
+      "id": "way_back_ends",
+      "text": "Geri dönüş yarıda kesilir ve kimse tamamlamazsa hata sayarım.",
+      "harm": "Onarım makineyi kalıcı olarak bozuk bırakır; hiç başlamasa sonraki denetim düzeltirdi.",
+      "source": [{"kind": "doc", "quote": "Denetim, yarıda kesilen güncellemeyi onarır."}],
+      "allowed": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ],
+      "allowedAfter": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_restores_data",
+        "w_switches_back",
+        "w_removes_marker"
+      ],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_dies", "five_minutes", "w_finds", "w_removes_marker", "w_dies"],
+      "when": "bir geri dönüş başlamış"
+    },
+    {
+      "id": "finished_stays",
+      "text": "\"Kuruldu\" denen bir güncelleme geri alınırsa hata sayarım.",
+      "harm": "Yedekten sonra girilen her şey kaybolur.",
+      "source": [{"kind": "doc", "quote": "\"Kuruldu\" yazısı, yeni sürümün kaldığı anlamına gelir."}],
+      "allowed": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_notes_previous", "u_switches", "u_check_passes", "u_finishes"],
+      "forbidden": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "five_minutes",
+        "w_finds",
+        "u_finishes",
+        "w_removes_marker",
+        "w_restores_data"
+      ],
+      "when": "biri \"kuruldu\" yazısını görmüş"
+    }
+  ],
+  "safeguards": [
+    {"id": "marker_respected", "label": "İşaret dururken güncelleme başlamaz", "refs": [{"file": "examples/update-script/code/update.sh", "line": 7}]},
+    {
+      "id": "backup_saved",
+      "label": "Yedek, hiçbir şey değişmeden önce diske indirilir",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 11}]
+    },
+    {
+      "id": "removal_saved",
+      "label": "\"Kuruldu\" demeden önce işaretin silindiği diske indirilir",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 19}]
+    },
+    {
+      "id": "marker_whole",
+      "label": "İşaret önce yan dosyaya yazılır, diske indirilir, sonra yerine taşınır",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 12}],
+      "planned": true
+    },
+    {
+      "id": "back_to_marked",
+      "label": "Geri dönüş, işarette yazan sürüme yapılır",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "planned": true
+    },
+    {
+      "id": "marker_last",
+      "label": "Geri dönüş işareti en son, geri kalan her şey diske indikten sonra siler",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "planned": true
+    },
+    {
+      "id": "lock",
+      "label": "Beş dakika kuralı yerine, güncellemenin son süreci bitene kadar süren bir kilit",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 6}],
+      "planned": true
+    }
+  ],
+  "assumptions": [{"id": "migration_whole", "text": "Veritabanı geçişi tek işlemdir: ya tamamı olur ya hiçbiri."}],
+  "bounds": [
+    {
+      "id": "updates",
+      "label": "Güncellemenin kaç kez başlatıldığı",
+      "value": 2,
+      "why": "İkinci başlatma, yarıda kalan birincinin bıraktıklarıyla karşılaşır."
+    },
+    {"id": "faults", "label": "Bir hikâyedeki kesinti sayısı", "value": 2, "why": "Biri güncellemeyi, ikincisi onarımını keser."}
+  ],
+  "willTry": [
+    "her iki adımın arasında ve yazmanın ortasında öldürülme",
+    "diske inmemiş olanı silen ya da boş bırakan elektrik kesintisi",
+    "veritabanı geçişi sürerken kopan SSH bağlantısı",
+    "geri dönüş sırasında ikinci kesinti",
+    "yavaş güncelleme sürerken gelen denetim"
+  ],
+  "notCovered": [
+    "dolu disk; kopyayı yarıda durdurur, geriye orada öldürülmüş gibi bir hal bırakır",
+    "bağlantının (symlink) kendisinin yarım değişmesi",
+    "güncelleme sürerken kullanıcıların girdiği veri",
+    "3. sürümden sonraki sürüme geçiş",
+    "aynı anda iki denetim"
+  ],
+  "fields": {
+    "program": {"label": "Çalışan program", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm"}},
+    "previous": {"label": "Önceki sürüm diye not edilen", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm"}},
+    "data": {"label": "Veritabanı", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm", "Half": "yarım yazılmış"}},
+    "backup": {"label": "Yedek", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm", "Half": "yarım yazılmış"}},
+    "marker": {"label": "\"Geçiş sürüyor\" işareti", "values": {"None": "yok", "Empty": "var ama boş", "Whole": "var, 2. sürümü gösteriyor"}},
+    "marker is old": {"label": "İşaret beş dakikadan eski"},
+    "update": {
+      "label": "Güncelleme betiği",
+      "values": {
+        "Idle": "çalışmıyor",
+        "Copies": "yedek almak üzere",
+        "Marks": "işareti yazmak üzere",
+        "Migrates": "veritabanını geçirmek üzere",
+        "Notes": "eski sürümü not etmek üzere",
+        "Switches": "programı çevirmek üzere",
+        "Checks": "yeni sürümü denemek üzere",
+        "Finishes": "bitirmek üzere",
+        "RemovesMarker": "geri dönüyor, işareti silmek üzere",
+        "RestoresData": "geri dönüyor, veritabanını yedekten koymak üzere",
+        "SwitchesBack": "geri dönüyor, programı çevirmek üzere"
+      }
+    },
+    "watchdog": {
+      "label": "Denetim",
+      "values": {
+        "Idle": "çalışmıyor",
+        "Copies": "yedek almak üzere",
+        "Marks": "işareti yazmak üzere",
+        "Migrates": "veritabanını geçirmek üzere",
+        "Notes": "eski sürümü not etmek üzere",
+        "Switches": "programı çevirmek üzere",
+        "Checks": "yeni sürümü denemek üzere",
+        "Finishes": "bitirmek üzere",
+        "RemovesMarker": "geri dönüyor, işareti silmek üzere",
+        "RestoresData": "geri dönüyor, veritabanını yedekten koymak üzere",
+        "SwitchesBack": "geri dönüyor, programı çevirmek üzere"
+      }
+    },
+    "migrations left alone": {"label": "Betiği ölmüş, süren veritabanı geçişi"},
+    "data after a power cut": {"label": "Veritabanının diske inmiş hali", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm", "Half": "yarım yazılmış"}},
+    "backup after a power cut": {"label": "Yedeğin diske inmiş hali", "values": {"V1": "1. sürüm", "V2": "2. sürüm", "V3": "3. sürüm", "Half": "yarım yazılmış"}},
+    "marker after a power cut": {"label": "İşaretin diske inmiş hali", "values": {"None": "yok", "Empty": "var ama boş", "Whole": "var, 2. sürümü gösteriyor"}},
+    "updates started": {"label": "Başlatılan güncelleme"},
+    "interruptions": {"label": "Şimdiye kadarki kesinti"},
+    "told finished": {"label": "Biri \"kuruldu\" yazısını gördü"},
+    "way back is open": {"label": "Başlayıp bitmemiş bir geri dönüş var"}
+  }
+}

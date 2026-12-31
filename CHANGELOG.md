@@ -11,6 +11,9 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - `pathstorm questions <map>` turns decisions nobody has made yet into a short list for the user, most harm first: assumptions without which a rule breaks, and moments no rule speaks about.
 - The skill has three ways in (a design without code, a request for scenarios, a running system) and fixes the form of what the user is told: is it new, how many, what does the user experience.
 - The double-charge example can be compared with real code: its map said that a launch had died, but not whose.
+- `check` warns when a rescue, an undo or a cleanup on the map cannot be interrupted. Steps say it with `repairs`, faults with `cuts`, exceptions with `cannotBeCut`. It is advice and changes no result.
+- The guide to faults has a box of ready interruptions: killed, connection lost, power gone, disk full, started twice, timed out but done. Each says what survives, how to try it in real code and how to prove that the cut happened where it was meant. Maps can use `kit.Kept` for files that a power cut may lose.
+- New example `update-script`: an update that is cut short, its way back, and a watchdog that comes every five minutes.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
 ## 0.2.5

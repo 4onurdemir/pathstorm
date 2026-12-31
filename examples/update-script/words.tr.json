@@ -1,0 +1,29 @@
+{
+  "findings": {
+    "fits_at_rest": {
+      "summary": "Elektrik kesintisinden sonra program açılmıyor, makinede bunun nedenini bilen bir şey de kalmıyor.",
+      "actual": "İşaret yazılmış ama diske inmemişti. Veritabanı 3. sürüme geçiyor, elektrik gidiyor, işaret kayboluyor. Program hâlâ 2. sürümde, denetim ise onaracak bir güncelleme görmüyor.",
+      "expected": "Veritabanı değişmeden önce işaret diske inmiş olmalı."
+    },
+    "not_older": {
+      "summary": "Yalnızca yavaş giden bir güncelleme, makineyi iki sürüm geriye atabiliyor.",
+      "actual": "Veritabanı geçişi beş dakikayı aşınca denetim güncellemeyi ölmüş sayıyor. \"Önceki\" diye not edilen sürüme dönüyor. Güncelleme bu notu henüz yenilemediği için notta bir önceki değil, ondan da önceki sürüm yazıyor.",
+      "expected": "Geri dönüş, bu güncelleme başladığında çalışan sürüme yapılmalı."
+    },
+    "way_back_ends": {
+      "summary": "Onarımın kendisi yarıda kesilirse veritabanı kalıcı olarak yarım kalıyor.",
+      "actual": "Bir güncelleme yarıda kesilmiş. Denetim önce işareti siliyor, sonra yedeği veritabanının üstüne kopyalıyor. Kopyalarken öldürülüyor. Sonraki denetim işaret bulamadığı için hiçbir şey yapmıyor.",
+      "expected": "İşaret onarım bitene kadar durmalı ki sonraki denetim baştan başlasın."
+    },
+    "finished_stays": {
+      "summary": "Güncelleme \"kuruldu\" diyor, biraz sonra eski veritabanı geri geliyor.",
+      "actual": "Güncelleme beş dakikayı aştığı için denetim onarmaya başlamıştı. Güncelleme bitip \"kuruldu\" diyor. Denetim kaldığı yerden sürdürüp yedeği veritabanının üstüne kopyalıyor.",
+      "expected": "Güncellemenin bir parçası bile çalışırken denetim hiçbir şeye dokunmamalı."
+    },
+    "stuck": {
+      "summary": "Yanlış anda gelen bir kesintiden sonra bu makine bir daha güncellenemiyor.",
+      "actual": "Güncelleme işareti yazarken öldürülüyor ve geriye boş bir dosya kalıyor. Denetim boş işareti \"güncelleme yok\" diye, her yeni güncelleme ise \"zaten sürüyor\" diye okuyor.",
+      "expected": "İşaret ya tam olmalı ya da hiç olmamalı."
+    }
+  }
+}

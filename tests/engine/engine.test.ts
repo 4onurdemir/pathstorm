@@ -24,6 +24,7 @@ test('the template is ready to run', async () => {
 const stable = (r: Result) => ({ ...r, runId: '', startedAt: '', finishedAt: '', explorations: r.explorations.map((e: Exploration) => ({ ...e, elapsedMs: 0 })) })
 for (const [name, file, after] of [
   ['file-upload', 'result.json', undefined], ['double-charge', 'result.json', undefined], ['double-charge', 'result-first-fix.json', ['reuse']],
+  ['update-script', 'result.json', undefined],
 ] as const) {
   test(`example ${name}: ${file} is what a run gives today`, async () => {
     const stored = JSON.parse(readFileSync(join(root, 'examples', name, file), 'utf8')) as Result

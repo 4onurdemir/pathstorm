@@ -1,0 +1,24 @@
+namespace kit
+
+// For maps in which the power can fail. Nothing here is used unless a map asks for it.
+
+/// Something written to a disk. `seen` is what every program reads now; `safe` is what is still there
+/// after a power cut. A program that is killed does not lose `seen`: the system keeps it and writes it later.
+@derive(Eq, Hash, Copy)
+pub struct Kept<T> { pub seen: T, pub safe: T }
+
+/// A value that was there long ago, so it is safe.
+pub fn kept<T: std.Copy>(x: T) -> Kept<T> { Kept<T> { seen: x, safe: x } }
+/// Written, and not yet forced to the disk.
+pub fn Kept.write<T: std.Copy>(mut k: Kept<T>, x: T) { k.seen = x }
+/// fsync, `sync`, or the COMMIT of a database.
+pub fn Kept.save<T: std.Copy>(mut k: Kept<T>) { k.safe = k.seen }
+pub fn Kept.unsaved<T: std.Copy + std.Eq>(k: Kept<T>) -> bool { k.seen != k.safe }
+/// The power fails: what was not saved is gone and the old content is back.
+pub fn Kept.lose<T: std.Copy>(mut k: Kept<T>) { k.seen = k.safe }
+/// The power fails: what was not saved is there by name, but its content is `left` (empty, half).
+pub fn Kept.tear<T: std.Copy + std.Eq>(mut k: Kept<T>, left: T) {
+    if k.seen == k.safe { return }
+    k.seen = left
+    k.safe = left
+}

@@ -1,0 +1,356 @@
+namespace map
+
+// A script that moves a machine from version 2 to version 3, its way back, and a watchdog that repairs
+// an update that was cut short. The code is in code/update.sh, code/watchdog.sh and code/go-back.sh.
+
+/// Which version a link points to.
+@derive(Eq, Hash, Copy, Show)
+pub enum Version { V1, V2, V3 }
+/// Which version the content of the database, or of its copy, belongs to.
+@derive(Eq, Hash, Copy, Show)
+pub enum Data { V1, V2, V3, Half }
+/// The file `updating`. Whole: it names version 2.
+@derive(Eq, Hash, Copy, Show)
+pub enum Marker { None, Empty, Whole }
+/// What a script does next. The last three are go-back.sh.
+@derive(Eq, Hash, Copy, Show)
+pub enum At { Idle, Copies, Marks, Migrates, Notes, Switches, Checks, Finishes, RemovesMarker, RestoresData, SwitchesBack }
+
+@derive(Eq, Hash, Copy)
+pub struct State {
+    pub code: Version             // the link `current`
+    pub previous: Version         // the link `previous`; from the last update, so version 1
+    pub data: kit.Kept<Data>
+    pub backup: kit.Kept<Data>
+    pub marker: kit.Kept<Marker>
+    pub late: bool                // the marker is older than five minutes
+    pub u: At                     // update.sh
+    pub w: At                     // watchdog.sh
+    pub orphans: u8               // migrations still running although their update.sh is gone
+    pub updates: u8
+    pub faults: u8
+    pub told: bool                // for a rule: somebody read "version 3 is installed"
+    pub going_back: bool          // for a rule: a way back began and has not reached its end
+}
+
+@derive(Copy)
+pub struct World {
+    pub marker_respected: bool, pub backup_saved: bool, pub removal_saved: bool,
+    pub marker_whole: bool, pub back_to_marked: bool, pub marker_last: bool, pub lock: bool,
+    pub migration_whole: bool, pub updates: u8, pub faults: u8,
+}
+pub fn switches(mut k: kit.Knobs) -> World {
+    World {
+        marker_respected: k.safeguard("marker_respected"),
+        backup_saved: k.safeguard("backup_saved"),
+        removal_saved: k.safeguard("removal_saved"),
+        marker_whole: k.planned("marker_whole"),
+        back_to_marked: k.planned("back_to_marked"),
+        marker_last: k.planned("marker_last"),
+        lock: k.planned("lock"),
+        migration_whole: k.assumption("migration_whole"),
+        updates: k.bound("updates"),
+        faults: k.bound("faults"),
+    }
+}
+
+pub fn start(_w: World) -> Vec<State> {
+    [State {
+        code: .V2, previous: .V1, data: kit.kept(Data.V2), backup: kit.kept(Data.V1), marker: kit.kept(Marker.None), late: false,
+        u: .Idle, w: .Idle, orphans: 0, updates: 0, faults: 0, told: false, going_back: false,
+    }]
+}
+
+pub fn steps() -> Vec<kit.Step<State, World>> {
+    [
+        kit.step("u_begins", u_begins), kit.step("u_backs_up", u_backs_up), kit.step("u_writes_marker", u_writes_marker),
+        kit.step("u_migrates", u_migrates), kit.step("u_notes_previous", u_notes_previous), kit.step("u_switches", u_switches),
+        kit.step("u_check_passes", u_check_passes), kit.step("u_finishes", u_finishes), kit.step("u_check_fails", u_check_fails),
+        kit.step("u_removes_marker", u_removes_marker), kit.step("u_restores_data", u_restores_data), kit.step("u_switches_back", u_switches_back),
+        kit.step("five_minutes", five_minutes), kit.step("w_finds", w_finds),
+        kit.step("w_removes_marker", w_removes_marker), kit.step("w_restores_data", w_restores_data), kit.step("w_switches_back", w_switches_back),
+        kit.step("u_dies", u_dies), kit.step("u_dies_inside", u_dies_inside), kit.step("u_loses_ssh", u_loses_ssh), kit.step("migration_ends", migration_ends),
+        kit.step("w_dies", w_dies), kit.step("w_dies_inside", w_dies_inside),
+        kit.step("power_cut", power_cut), kit.step("power_cut_empty", power_cut_empty),
+    ]
+}
+
+// update.sh. The lock of the planned fix is inherited by the migration, so an orphan still holds it.
+fn healthy(s: State) -> bool {
+    match s.code { .V1 => s.data.seen == Data.V1, .V2 => s.data.seen == Data.V2, .V3 => s.data.seen == Data.V3 }
+}
+fn u_begins(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Idle || s.code != Version.V2 || !healthy(s) { return .No }
+    if w.marker_respected && s.marker.seen != Marker.None { return .No }
+    if w.lock && (s.w != At.Idle || s.orphans > 0) { return .No }
+    if s.updates >= w.updates { return .Full("updates") }
+    s.updates += 1
+    s.going_back = false
+    s.u = .Copies
+    .Yes
+}
+fn u_backs_up(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Copies { return .No }
+    s.backup.write(s.data.seen)
+    if w.backup_saved { s.backup.save() }
+    s.u = .Marks
+    .Yes
+}
+fn u_writes_marker(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Marks { return .No }
+    s.marker.write(.Whole)
+    if w.marker_whole { s.marker.save() }
+    s.late = false
+    s.u = .Migrates
+    .Yes
+}
+// The database makes its own COMMIT safe. A half database cannot be migrated: the script ends there.
+fn migrate(mut s: State) -> bool {
+    if s.data.seen == Data.Half { return false }
+    s.data.write(.V3)
+    s.data.save()
+    true
+}
+fn u_migrates(mut s: State, _w: World) -> kit.Did {
+    if s.u != At.Migrates { return .No }
+    s.u = if migrate(mut s) { .Notes } else { .Idle }
+    .Yes
+}
+fn u_notes_previous(mut s: State, _w: World) -> kit.Did {
+    if s.u != At.Notes { return .No }
+    s.previous = s.code
+    s.u = .Switches
+    .Yes
+}
+fn u_switches(mut s: State, _w: World) -> kit.Did {
+    if s.u != At.Switches { return .No }
+    s.code = .V3
+    s.u = .Checks
+    .Yes
+}
+fn u_check_passes(mut s: State, _w: World) -> kit.Did {
+    if s.u != At.Checks || !healthy(s) { return .No }
+    s.u = .Finishes
+    .Yes
+}
+fn u_finishes(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Finishes { return .No }
+    s.marker.write(.None)
+    if w.removal_saved { s.marker.save() }
+    s.late = false
+    s.told = true
+    s.u = .Idle
+    .Yes
+}
+// The new version does not start, for a reason of its own or because its data does not fit.
+fn u_check_fails(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Checks { return .No }
+    s.going_back = true
+    s.u = first(w)
+    .Yes
+}
+
+// go-back.sh, the same lines for both scripts. Today: marker, data, link. Planned: data, link, marker.
+fn first(w: World) -> At { if w.marker_last { .RestoresData } else { .RemovesMarker } }
+/// Each gives the place where the script stands afterwards.
+fn remove_marker(mut s: State, w: World) -> At {
+    if w.marker_last { s.data.save() }     // the `sync` before the marker goes
+    s.marker.write(.None)
+    if w.marker_last { s.marker.save() }   // and the one after it
+    s.late = false
+    if w.marker_last { s.going_back = false; return .Idle }
+    .RestoresData
+}
+fn restore_data(mut s: State) -> At {
+    s.data.write(s.backup.seen)
+    .SwitchesBack
+}
+fn switch_back(mut s: State, w: World) -> At {
+    s.code = if w.back_to_marked { .V2 } else { s.previous }
+    if w.marker_last { return .RemovesMarker }
+    s.going_back = false
+    .Idle
+}
+fn u_removes_marker(mut s: State, w: World) -> kit.Did {
+    if s.u != At.RemovesMarker { return .No }
+    s.u = remove_marker(mut s, w)
+    .Yes
+}
+fn u_restores_data(mut s: State, _w: World) -> kit.Did {
+    if s.u != At.RestoresData { return .No }
+    s.u = restore_data(mut s)
+    .Yes
+}
+fn u_switches_back(mut s: State, w: World) -> kit.Did {
+    if s.u != At.SwitchesBack { return .No }
+    s.u = switch_back(mut s, w)
+    .Yes
+}
+
+// watchdog.sh, a process of its own. It cannot see whether update.sh lives, only how old the marker is.
+// After five minutes the system has long written the marker to the disk by itself.
+fn five_minutes(mut s: State, _w: World) -> kit.Did {
+    if s.marker.seen == Marker.None || s.late { return .No }
+    s.late = true
+    s.marker.save()
+    .Yes
+}
+fn w_finds(mut s: State, w: World) -> kit.Did {
+    if s.w != At.Idle || s.marker.seen != Marker.Whole { return .No }
+    if w.lock { if s.u != At.Idle || s.orphans > 0 { return .No } } else if !s.late { return .No }
+    s.going_back = true
+    s.w = first(w)
+    .Yes
+}
+fn w_removes_marker(mut s: State, w: World) -> kit.Did {
+    if s.w != At.RemovesMarker { return .No }
+    s.w = remove_marker(mut s, w)
+    .Yes
+}
+fn w_restores_data(mut s: State, _w: World) -> kit.Did {
+    if s.w != At.RestoresData { return .No }
+    s.w = restore_data(mut s)
+    .Yes
+}
+fn w_switches_back(mut s: State, w: World) -> kit.Did {
+    if s.w != At.SwitchesBack { return .No }
+    s.w = switch_back(mut s, w)
+    .Yes
+}
+
+// THE INTERRUPTIONS. `dies` cuts between two steps, `dies_inside` leaves the running one half done.
+fn u_dies(mut s: State, w: World) -> kit.Did {
+    if s.u == At.Idle { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.u = .Idle
+    .Yes
+}
+fn w_dies(mut s: State, w: World) -> kit.Did {
+    if s.w == At.Idle { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.w = .Idle
+    .Yes
+}
+/// What the step leaves behind when it is cut in the middle; false if it cannot be half done.
+fn half_done(mut s: State, at: At, w: World) -> bool {
+    match at {
+        .Copies => { s.backup.write(.Half); true }
+        .Marks => {
+            if w.marker_whole { return false }
+            s.marker.write(.Empty)         // `>` empties the file before anything is written to it
+            s.late = false
+            true
+        }
+        .Migrates => {
+            if w.migration_whole { return false }
+            s.data.write(.Half)
+            s.data.save()
+            true
+        }
+        .RestoresData => { s.data.write(.Half); true }
+        .Idle | .Notes | .Switches | .Checks | .Finishes | .RemovesMarker | .SwitchesBack => false
+    }
+}
+fn u_dies_inside(mut s: State, w: World) -> kit.Did {
+    if !half_done(mut s, s.u, w) { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.u = .Idle
+    .Yes
+}
+fn w_dies_inside(mut s: State, w: World) -> kit.Did {
+    if !half_done(mut s, s.w, w) { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.w = .Idle
+    .Yes
+}
+// The connection drops: the shell is gone, the migration it had started goes on.
+fn u_loses_ssh(mut s: State, w: World) -> kit.Did {
+    if s.u != At.Migrates { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.orphans += 1
+    s.u = .Idle
+    .Yes
+}
+fn migration_ends(mut s: State, _w: World) -> kit.Did {
+    if s.orphans == 0 { return .No }
+    s.orphans -= 1
+    migrate(mut s)
+    .Yes
+}
+// The power fails. Files that were not saved have their old content again. The third way it can end,
+// everything had reached the disk by chance, leaves what the death of the scripts leaves.
+fn running(s: State) -> bool { s.u != At.Idle || s.w != At.Idle || s.orphans > 0 }
+fn off(mut s: State) {
+    s.u = .Idle
+    s.w = .Idle
+    s.orphans = 0
+    if s.marker.seen == Marker.None { s.late = false }
+}
+fn power_cut(mut s: State, w: World) -> kit.Did {
+    if !running(s) && !s.marker.unsaved() && !s.data.unsaved() && !s.backup.unsaved() { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    s.marker.lose()
+    s.data.lose()
+    s.backup.lose()
+    off(mut s)
+    .Yes
+}
+// The same, but the files that were just being written, or not saved, are there without their content.
+fn power_cut_empty(mut s: State, w: World) -> kit.Did {
+    half_done(mut s, s.u, w)
+    half_done(mut s, s.w, w)
+    if !(s.marker.unsaved() && s.marker.seen != Marker.None) && !s.data.unsaved() && !s.backup.unsaved() { return .No }
+    if s.faults >= w.faults { return .Full("faults") }
+    s.faults += 1
+    if s.marker.seen == Marker.None { s.marker.lose() } else { s.marker.tear(.Empty) }   // a removal has no content to lose
+    s.data.tear(.Half)
+    s.backup.tear(.Half)
+    off(mut s)
+    .Yes
+}
+
+/// Nobody is at work, and nothing tells the watchdog to come.
+fn at_rest(s: State) -> bool { !running(s) && s.marker.seen == Marker.None }
+
+pub fn rules() -> Vec<kit.Rule<State>> {
+    [
+        kit.rule_when("fits_at_rest", { s => at_rest(s) && s.updates > 0 }, { s => at_rest(s) && !healthy(s) }),
+        kit.rule_when("not_older", { s => s.updates > 0 }, { s => s.code == Version.V1 }),
+        kit.rule_when("way_back_ends", { s => s.going_back }, { s => s.going_back && at_rest(s) && !healthy(s) }),
+        kit.rule_when("finished_stays", { s => s.told }, { s => s.told && (s.code != Version.V3 || s.data.seen != Data.V3) }),
+    ]
+}
+
+pub fn done(s: State) -> bool { at_rest(s) }
+
+pub fn show(s: State, mut v: kit.View) {
+    v.name("program", s.code)
+    v.name("previous", s.previous)
+    v.name("data", s.data.seen)
+    v.name("backup", s.backup.seen)
+    v.name("marker", s.marker.seen)
+    v.flag("marker is old", s.late)
+    v.name("update", s.u)
+    v.name("watchdog", s.w)
+    v.num("migrations left alone", s.orphans)
+    v.name("data after a power cut", s.data.safe)
+    v.name("backup after a power cut", s.backup.safe)
+    v.name("marker after a power cut", s.marker.safe)
+    v.num("updates started", s.updates)
+    v.num("interruptions", s.faults)
+    v.flag("told finished", s.told)
+    v.flag("way back is open", s.going_back)
+    v.hide("data after a power cut")
+    v.hide("backup after a power cut")
+    v.hide("marker after a power cut")
+    v.hide("updates started")
+    v.hide("interruptions")
+    v.hide("told finished")
+    v.hide("way back is open")
+}

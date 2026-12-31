@@ -1,0 +1,442 @@
+{
+  "schema": 1,
+  "id": "update-script",
+  "title": "An update that is cut short",
+  "goal": "Whatever interrupts the update or its repair, the machine ends with a version that works.",
+  "language": "en",
+  "actors": [
+    {"id": "update", "label": "Update script", "kind": "service"},
+    {"id": "watchdog", "label": "Watchdog, every five minutes", "kind": "job"},
+    {"id": "machine", "label": "Machine", "kind": "external"}
+  ],
+  "steps": [
+    {
+      "id": "u_begins",
+      "label": "The update starts: nothing is running, the installation is healthy",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 7}]
+    },
+    {
+      "id": "u_backs_up",
+      "label": "The update copies the database",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 10}]
+    },
+    {
+      "id": "u_writes_marker",
+      "label": "The update writes the \"update is running\" marker",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 12}]
+    },
+    {
+      "id": "u_migrates",
+      "label": "The database is moved to version 3",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}]
+    },
+    {
+      "id": "u_notes_previous",
+      "label": "The update notes which version ran until now",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 14}]
+    },
+    {
+      "id": "u_switches",
+      "label": "The program is switched to version 3",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 15}]
+    },
+    {
+      "id": "u_check_passes",
+      "label": "The new version starts",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 17}]
+    },
+    {
+      "id": "u_finishes",
+      "label": "The update removes the marker and says \"installed\"",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 18}]
+    },
+    {
+      "id": "u_check_fails",
+      "label": "The new version does not start; the update goes back",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 21}]
+    },
+    {
+      "id": "u_removes_marker",
+      "label": "Way back by the update: the marker is removed",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "repairs": true
+    },
+    {
+      "id": "u_restores_data",
+      "label": "Way back by the update: the database comes from the backup",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 3}],
+      "repairs": true
+    },
+    {
+      "id": "u_switches_back",
+      "label": "Way back by the update: the program is switched back",
+      "actor": "update",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "repairs": true
+    },
+    {
+      "id": "five_minutes",
+      "label": "Five minutes pass while the marker is there",
+      "actor": "machine",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 6}]
+    },
+    {
+      "id": "w_finds",
+      "label": "The watchdog finds the marker and begins to repair",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 5}],
+      "repairs": false
+    },
+    {
+      "id": "w_removes_marker",
+      "label": "The watchdog removes the marker",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "repairs": true
+    },
+    {
+      "id": "w_restores_data",
+      "label": "The watchdog puts the database back from the backup",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 3}],
+      "repairs": true
+    },
+    {
+      "id": "w_switches_back",
+      "label": "The watchdog switches the program back",
+      "actor": "watchdog",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "repairs": true
+    },
+    {
+      "id": "u_dies",
+      "label": "update.sh is killed between two steps",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [],
+      "cuts": [
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "u_finishes",
+        "u_removes_marker",
+        "u_restores_data",
+        "u_switches_back"
+      ]
+    },
+    {
+      "id": "u_dies_inside",
+      "label": "update.sh is killed in the middle of a write",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["u_backs_up", "u_writes_marker", "u_restores_data"]
+    },
+    {
+      "id": "u_loses_ssh",
+      "label": "The ssh connection drops; the script is gone, the migration goes on",
+      "actor": "update",
+      "kind": "fault",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}],
+      "cuts": ["u_migrates"]
+    },
+    {
+      "id": "migration_ends",
+      "label": "The migration that was left alone finishes",
+      "actor": "machine",
+      "kind": "normal",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 13}]
+    },
+    {
+      "id": "w_dies",
+      "label": "The watchdog is killed between two steps",
+      "actor": "watchdog",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["w_removes_marker", "w_restores_data", "w_switches_back"]
+    },
+    {
+      "id": "w_dies_inside",
+      "label": "The watchdog is killed while it copies the database",
+      "actor": "watchdog",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["w_restores_data"]
+    },
+    {
+      "id": "power_cut",
+      "label": "The power fails; unsaved files have their old content again",
+      "actor": "machine",
+      "kind": "fault",
+      "refs": [],
+      "cuts": [
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "u_finishes",
+        "u_removes_marker",
+        "u_restores_data",
+        "u_switches_back",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ]
+    },
+    {
+      "id": "power_cut_empty",
+      "label": "The power fails; unsaved files are there but broken",
+      "actor": "machine",
+      "kind": "fault",
+      "refs": [],
+      "cuts": ["u_backs_up", "u_writes_marker", "u_restores_data", "w_restores_data"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "fits_at_rest",
+      "text": "If the program and its data do not belong together once everything has come to rest, that is a bug.",
+      "harm": "The program does not open, and nobody is coming to repair it.",
+      "source": [{"kind": "doc", "quote": "After an update, finished or not, the program runs."}],
+      "allowed": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_notes_previous", "u_switches", "u_check_passes", "u_finishes"],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "power_cut"],
+      "when": "an update was started and everything has come to rest"
+    },
+    {
+      "id": "not_older",
+      "text": "If the machine ends up with an older version than before the update, that is a bug.",
+      "harm": "The customer loses functions that worked yesterday.",
+      "source": [{"kind": "doc", "quote": "If an update fails, the version from before it comes back."}],
+      "allowed": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ],
+      "allowedAfter": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_restores_data",
+        "w_switches_back",
+        "w_removes_marker"
+      ],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_dies", "five_minutes", "w_finds", "w_removes_marker", "w_restores_data", "w_switches_back"],
+      "when": "an update was started"
+    },
+    {
+      "id": "way_back_ends",
+      "text": "If a way back is cut and nobody finishes it, that is a bug.",
+      "harm": "The repair leaves the machine broken for good; without it, the next check would have helped.",
+      "source": [{"kind": "doc", "quote": "The watchdog repairs an update that was cut short."}],
+      "allowed": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_removes_marker",
+        "w_restores_data",
+        "w_switches_back"
+      ],
+      "allowedAfter": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_dies",
+        "five_minutes",
+        "w_finds",
+        "w_restores_data",
+        "w_switches_back",
+        "w_removes_marker"
+      ],
+      "forbidden": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_dies", "five_minutes", "w_finds", "w_removes_marker", "w_dies"],
+      "when": "a way back has begun"
+    },
+    {
+      "id": "finished_stays",
+      "text": "If an update that was reported as installed is undone, that is a bug.",
+      "harm": "Everything entered since the backup is lost.",
+      "source": [{"kind": "doc", "quote": "\"Installed\" means that the new version stays."}],
+      "allowed": ["u_begins", "u_backs_up", "u_writes_marker", "u_migrates", "u_notes_previous", "u_switches", "u_check_passes", "u_finishes"],
+      "forbidden": [
+        "u_begins",
+        "u_backs_up",
+        "u_writes_marker",
+        "u_migrates",
+        "u_notes_previous",
+        "u_switches",
+        "u_check_passes",
+        "five_minutes",
+        "w_finds",
+        "u_finishes",
+        "w_removes_marker",
+        "w_restores_data"
+      ],
+      "when": "somebody read \"installed\""
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "marker_respected",
+      "label": "An update does not start while the marker is there",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 7}]
+    },
+    {
+      "id": "backup_saved",
+      "label": "The backup is forced to the disk before anything changes",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 11}]
+    },
+    {
+      "id": "removal_saved",
+      "label": "The removal of the marker is forced to the disk before the update says \"installed\"",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 19}]
+    },
+    {
+      "id": "marker_whole",
+      "label": "The marker is written beside its place, forced to the disk and then renamed",
+      "refs": [{"file": "examples/update-script/code/update.sh", "line": 12}],
+      "planned": true
+    },
+    {
+      "id": "back_to_marked",
+      "label": "The way back goes to the version named in the marker",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 4}],
+      "planned": true
+    },
+    {
+      "id": "marker_last",
+      "label": "The way back removes the marker as its last step, after everything else is on the disk",
+      "refs": [{"file": "examples/update-script/code/go-back.sh", "line": 2}],
+      "planned": true
+    },
+    {
+      "id": "lock",
+      "label": "A lock that lasts as long as any process of the update, in place of the five minutes",
+      "refs": [{"file": "examples/update-script/code/watchdog.sh", "line": 6}],
+      "planned": true
+    }
+  ],
+  "assumptions": [{"id": "migration_whole", "text": "The migration is one transaction: it happens completely or not at all."}],
+  "bounds": [
+    {
+      "id": "updates",
+      "label": "How often the update is started",
+      "value": 2,
+      "why": "The second start meets what an interrupted first one left behind."
+    },
+    {"id": "faults", "label": "Interruptions in one story", "value": 2, "why": "One cuts the update, the second one cuts its repair."}
+  ],
+  "willTry": [
+    "a kill between any two steps, and in the middle of a write",
+    "a power cut that loses what was not saved, or leaves it empty",
+    "a lost ssh connection while the migration goes on",
+    "a second interruption during the way back",
+    "a watchdog that comes while a slow update is still running"
+  ],
+  "notCovered": [
+    "a full disk; it stops a copy halfway, which leaves what a kill there leaves",
+    "a link that is itself changed only halfway",
+    "data that users enter while the update runs",
+    "an update from version 3 to a later one",
+    "two watchdogs at once"
+  ],
+  "fields": {
+    "program": {"label": "Program", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3"}},
+    "previous": {"label": "Noted as the version before", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3"}},
+    "data": {"label": "Database", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3", "Half": "half written"}},
+    "backup": {"label": "Backup", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3", "Half": "half written"}},
+    "marker": {"label": "\"Update is running\" marker", "values": {"None": "not there", "Empty": "there, but empty", "Whole": "there, names version 2"}},
+    "marker is old": {"label": "The marker is older than five minutes"},
+    "update": {
+      "label": "Update script",
+      "values": {
+        "Idle": "not running",
+        "Copies": "about to copy the database",
+        "Marks": "about to write the marker",
+        "Migrates": "about to migrate the database",
+        "Notes": "about to note the old version",
+        "Switches": "about to switch the program",
+        "Checks": "about to check the new version",
+        "Finishes": "about to finish",
+        "RemovesMarker": "going back: about to remove the marker",
+        "RestoresData": "going back: about to restore the database",
+        "SwitchesBack": "going back: about to switch the program"
+      }
+    },
+    "watchdog": {
+      "label": "Watchdog",
+      "values": {
+        "Idle": "not running",
+        "Copies": "about to copy the database",
+        "Marks": "about to write the marker",
+        "Migrates": "about to migrate the database",
+        "Notes": "about to note the old version",
+        "Switches": "about to switch the program",
+        "Checks": "about to check the new version",
+        "Finishes": "about to finish",
+        "RemovesMarker": "going back: about to remove the marker",
+        "RestoresData": "going back: about to restore the database",
+        "SwitchesBack": "going back: about to switch the program"
+      }
+    },
+    "migrations left alone": {"label": "Migrations running without their script"},
+    "data after a power cut": {"label": "Database on the disk", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3", "Half": "half written"}},
+    "backup after a power cut": {"label": "Backup on the disk", "values": {"V1": "version 1", "V2": "version 2", "V3": "version 3", "Half": "half written"}},
+    "marker after a power cut": {"label": "Marker on the disk", "values": {"None": "not there", "Empty": "there, but empty", "Whole": "there, names version 2"}},
+    "updates started": {"label": "Updates started"},
+    "interruptions": {"label": "Interruptions so far"},
+    "told finished": {"label": "Somebody read \"installed\""},
+    "way back is open": {"label": "A way back began and has not ended"}
+  }
+}

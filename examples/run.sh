@@ -13,6 +13,7 @@ again file-upload result.json
 again double-charge result.json
 again double-charge result-first-fix.json reuse
 again file-upload-large result.json
+again update-script result.json
 [ "${1:-}" = --proof ] || exit 0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -49,6 +49,14 @@ export function problemsOf(doc: MapDoc): string[] {
     if (!actors.has(step.actor)) out.push(`step ${step.id}: no actor "${step.actor}"`)
     if (step.kind !== 'normal' && step.kind !== 'fault') out.push(`step ${step.id}: kind must be normal or fault`)
     if (step.only !== undefined && step.only !== 'before' && step.only !== 'after') out.push(`step ${step.id}: only must be before or after`)
+    if (step.repairs !== undefined && typeof step.repairs !== 'boolean') out.push(`step ${step.id}: repairs must be true or false`)
+    if (step.repairs === true && step.kind === 'fault') out.push(`step ${step.id}: a fault cannot be a repair; put repairs on the step it cuts`)
+    if (step.cannotBeCut !== undefined && (typeof step.cannotBeCut !== 'string' || step.cannotBeCut.trim() === '')) out.push(`step ${step.id}: cannotBeCut needs a reason`)
+    if (step.cuts !== undefined) {
+      if (step.kind !== 'fault') out.push(`step ${step.id}: only a fault can have cuts`)
+      if (!Array.isArray(step.cuts) || step.cuts.length === 0) out.push(`step ${step.id}: cuts must be a list of step ids`)
+      else for (const id of step.cuts) if (!steps.has(id)) out.push(`step ${step.id}: cuts names unknown step "${id}"`)
+    }
     if (typeof step.label !== 'string' || !Array.isArray(step.refs)) out.push(`step ${step.id}: needs label and refs`)
   }
   for (const rule of doc.rules) {
