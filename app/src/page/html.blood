@@ -1,0 +1,98 @@
+/// One result as one HTML file that stands alone: no script, no other file, nothing from the network. A policy in the page itself forbids it, too.
+namespace pathstorm.page
+
+/// Everything that comes from outside goes through here before it stands in the page.
+pub fn escaped(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 16)
+    for b in std.bytes.of_str(text) {
+        match b {
+            38 => out.push_str("&amp;"),
+            60 => out.push_str("&lt;"),
+            62 => out.push_str("&gt;"),
+            34 => out.push_str("&quot;"),
+            39 => out.push_str("&#39;"),
+            9 | 10 => out.push_byte(b),
+            // Control characters are not allowed in HTML.
+            _ => if b < 32 || b == 127 { out.push_str("\u{FFFD}") } else { out.push_byte(b) },
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn page(s: Sheet) -> str {
+    let lang = s.lang
+    let code = lang.say("en", "tr")
+    let tone = match s.tone { .Good => "good", .Bad => "bad", .Open => "open" }
+    let out = "<!DOCTYPE html>\n<html lang=\"$code\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+    out.push("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">\n")
+    out.push("<link rel=\"icon\" href=\"data:,\">\n")
+    out.push("<title>${escaped(s.word)}: ${escaped(s.name)}</title>\n<style>$STYLE</style>\n</head>\n<body>\n")
+    out.push("<header><b>Pathstorm</b><span>${s.kind}: ${escaped(s.name)}</span><span>${escaped(moment(s.at))}</span></header>\n<main>\n")
+    out.push("<p class=\"word $tone\">${escaped(s.word)}</p>\n<h1>${escaped(s.said)}</h1>\n")
+    for l in s.lead { out.push("<p class=\"lead\">${escaped(l)}</p>\n") }
+    for b in s.blocks { out.push(block_html(b)) }
+    out.push(list_html(lang.say("Not tried, or not known", "Denenmeyen ya da bilinmeyen"), s.untried, lang.say("Nothing is left open here.", "Burada açık kalan bir şey yok.")))
+    out.push(list_html(lang.say("Taken for granted", "Doğru varsayılan"), s.assumed, lang.say("Nothing was taken for granted beyond the files themselves.", "Dosyaların kendisi dışında bir şey varsayılmadı.")))
+    out.push("</main>\n<footer><p>${escaped(s.limits)}</p></footer>\n</body>\n</html>\n")
+    out
+}
+
+/// "2027-01-01T09:30:12Z" as "2027-01-01 09:30 UTC".
+fn moment(at: str) -> str { if at.len() < 16 || !std.text.is_ascii(at) { at.clone() } else { "${at[0..10]} ${at[11..16]} UTC" } }
+
+fn list_html(title: str, items: Vec<str>, none: str) -> str {
+    let out = "<section><h2>${escaped(title)}</h2>\n"
+    if items.is_empty() { out.push("<p>${escaped(none)}</p>") } else {
+        out.push("<ul class=\"plain\">")
+        for i in items { out.push("<li>${escaped(i)}</li>\n") }
+        out.push("</ul>")
+    }
+    out.push("</section>\n")
+    out
+}
+
+fn block_html(b: Block) -> str {
+    match b {
+        .List { title, items } => list_html(title, items, ""),
+        .Lines { title, lines } => "<section><h2>${escaped(title)}</h2>\n<pre>${escaped(std.text.join(lines, "\n"))}</pre></section>\n",
+        .Steps { title, lead, steps } => {
+            // Without a single step the heading would promise something that is not there.
+            if steps.is_empty() { return "" }
+            let out = "<section><h2>${escaped(title)}</h2>\n"
+            if !lead.is_empty() { out.push("<p>${escaped(lead)}</p>\n") }
+            out.push("<ol class=\"steps\">\n")
+            for s in steps {
+                out.push(if s.bad { "<li class=\"hit\"><b>" } else { "<li><b>" })
+                out.push("${escaped(s.text)}</b>")
+                let notes = [n.clone() for n in s.notes if !n.is_empty()]
+                if !notes.is_empty() {
+                    out.push("<ul>")
+                    for n in notes { out.push("<li>${escaped(n)}</li>") }
+                    out.push("</ul>")
+                }
+                out.push("</li>\n")
+            }
+            out.push("</ol></section>\n")
+            out
+        }
+        .Sides { title, lead, left, right, rows } => {
+            let named = false
+            for r in rows { if !r.what.is_empty() { named = true } }
+            let out = "<section><h2>${escaped(title)}</h2>\n"
+            if !lead.is_empty() { out.push("<p>${escaped(lead)}</p>\n") }
+            out.push("<table>")
+            // The first column is only there when a row has a name.
+            out.push(if named { "<colgroup><col class=\"what\"><col><col></colgroup><thead><tr><th></th>" } else { "<colgroup><col><col></colgroup><thead><tr>" })
+            out.push("<th>${escaped(left)}</th><th>${escaped(right)}</th></tr></thead>\n<tbody>")
+            for r in rows {
+                out.push("<tr>")
+                if named { out.push("<th>${escaped(r.what)}</th>") }
+                // On a narrow screen each cell carries the heading of its column.
+                out.push("<td><span class=\"said\">${escaped(left)}</span>${escaped(r.left)}</td>")
+                out.push("<td${if r.bad { " class=\"off\"" } else { "" }}><span class=\"said\">${escaped(right)}</span>${escaped(r.right)}</td></tr>\n")
+            }
+            out.push("</tbody></table></section>\n")
+            out
+        }
+    }
+}

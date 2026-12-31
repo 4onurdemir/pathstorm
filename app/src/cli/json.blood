@@ -1,0 +1,54 @@
+/// Reading and writing JSON of which only the names are known. What is missing or strange is empty, never an error.
+namespace pathstorm.cli
+
+pub fn field_in(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
+
+pub fn text_in(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" }
+}
+
+pub fn yes_in(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+pub fn count_in(v: std.json.Value, key: str) -> Option<u64> {
+    if v.get_view(key) is .Some(x) { x.as_u64() } else { .None }
+}
+
+pub fn items_of(v: std.json.Value) -> Vec<std.json.Value> {
+    if !v.is_array() { return [] }
+    [v.at(i) ?? std.json.Value.Null for i in 0..v.len()]
+}
+
+pub fn list_in(v: std.json.Value, key: str) -> Vec<std.json.Value> { items_of(field_in(v, key)) }
+
+/// The members of an object, in their order.
+pub fn members_of(v: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    if v is .Object { keys, .. } {
+        for key in keys.view_of() { out.push((key.clone(), field_in(v, key))) }
+    }
+    out
+}
+
+/// For people: a text without quotes, everything else as JSON.
+pub fn plain(v: std.json.Value) -> str {
+    match v { .Str(s) => s.clone(), _ => v.encode() }
+}
+
+/// One JSON object, written member by member.
+pub struct Writing { priv out: str }
+pub fn Writing.new() -> Writing { Writing { out: "" } }
+/// `raw` is JSON already.
+pub fn Writing.raw(mut w: Writing, key: str, raw: str) {
+    w.out.push(if w.out.is_empty() { "{" } else { "," })
+    w.out.push(std.json.encode(key))
+    w.out.push(":")
+    w.out.push(raw)
+}
+pub fn Writing.text(mut w: Writing, key: str, value: str) { w.raw(key, std.json.encode(value)) }
+pub fn Writing.count(mut w: Writing, key: str, value: u64) { w.raw(key, "$value") }
+pub fn Writing.texts(mut w: Writing, key: str, values: Vec<str>) { w.raw(key, std.json.encode(values)) }
+pub fn Writing.done(w: Writing) -> str { if w.out.is_empty() { "{}" } else { "${w.out}}" } }
+
+pub fn array(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }

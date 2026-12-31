@@ -1,0 +1,127 @@
+/// What `pick` says to people, in English and Turkish.
+namespace pathstorm.pick
+
+pub fn Tool.word(t: Tool, lang: pathstorm.plan.Lang) -> str {
+    match t {
+        .Plan => "PLAN", .Follow => "FOLLOW", .Holds => "HOLDS",
+        .Table => lang.say("TABLE", "TABLO"), .None => lang.say("NONE", "HİÇBİRİ"), .More => lang.say("MORE", "EKSİK"),
+    }
+}
+/// The word in JSON, the same in both languages.
+pub fn Tool.name(t: Tool) -> str { t.word(.En) }
+
+/// What to do next.
+pub fn Tool.next(t: Tool, plan: str, lang: pathstorm.plan.Lang) -> str {
+    match t {
+        .Plan => lang.say(
+            "Next: write down what should happen, in numbered sentences, and try it before there is code: pathstorm plan --init. Once the code is written: pathstorm follow.",
+            "Sırada: ne olması gerektiğini numaralı cümlelerle yaz ve kod yazmadan önce dene: pathstorm plan --init. Kod yazılınca: pathstorm follow."
+        ),
+        .Follow => lang.say(
+            "Next: let the moves of $plan be played on the real code: pathstorm follow --init node, php or python.",
+            "Sırada: $plan içindeki hareketleri gerçek kodda oynat: pathstorm follow --init node, php ya da python."
+        ),
+        .Holds => lang.say(
+            "Next: find the exact order that goes wrong and see it fail on the old code. Then repair it and run old and new: pathstorm holds --init php, typescript or python.",
+            "Sırada: hatayı çıkaran sırayı tam olarak bul ve eski kodda hata verdiğini gör. Sonra onar, eskiyi ve yeniyi koş: pathstorm holds --init php, typescript ya da python."
+        ),
+        .Table => lang.say(
+            "Next: no tool. Write an ordinary test that reads its cases from a table, with a row on either side of every limit: if 100 is free, then 99.99, 100 and 100.01. One row per combination of who, what and which state.",
+            "Sırada: araç gerekmez. Durumlarını bir tablodan okuyan düz bir test yaz; her sınırın iki yanından satır olsun: 100 ve üstü ücretsizse 99,99, 100 ve 100,01. Kim, ne ve hangi durum birleşimlerinin her biri bir satır."
+        ),
+        .None => lang.say("Next: no tool. Ordinary tests are enough.", "Sırada: araç gerekmez. Düz testler yeter."),
+        .More => lang.say("Next: complete the answers and ask again.", "Sırada: cevapları tamamla ve yeniden sor."),
+    }
+}
+
+pub fn Because.text(b: Because, lang: pathstorm.plan.Lang) -> str {
+    match b {
+        .PlanHolds => lang.say("the plan was tried and holds, and its code is written", "plan denendi ve tutuyor, kodu da yazıldı"),
+        .PlanNotTried => lang.say("there is no result yet that says this plan holds; first run: pathstorm plan <file>", "bu planın tuttuğunu söyleyen bir sonuç yok; önce şunu çalıştır: pathstorm plan <dosya>"),
+        .OrderAndHarm => lang.say("the order of things decides what comes out, and a mistake does harm", "sonuç işlerin sırasına bağlı ve bir hata zarar verir"),
+        .StillOpen => lang.say("after a second reading it is still open, and a mistake could do harm", "ikinci okumadan sonra da belirsiz ve bir hata zarar verebilir"),
+        .LockSettlesNothing => lang.say(
+            "a lock or a transaction does not settle the question: it says nothing about dying halfway, coming twice or arriving late",
+            "kilit ya da transaction olması soruyu kapatmaz: yarıda ölmeyi, iki kez gelmeyi, geç gelmeyi söylemez"
+        ),
+        .GuardGoes => lang.say("a protection goes away or gets narrower", "bir önlem kalkıyor ya da daralıyor"),
+        .NoHarm => lang.say("nothing is harmed if it goes wrong", "bozulursa zarar gören bir şey yok"),
+        .TableToo => lang.say("the part with price or permission also wants an ordinary test with a table of cases", "fiyat ya da yetki kısmı ayrıca durum tablosuyla düz bir test ister"),
+        .OnlyTable => lang.say("the right answer can be written as a table, and the order does not matter", "doğru cevap bir tabloya yazılabilir ve sıra önemli değil"),
+        .Settled(why) => lang.say("the order does not matter: ${why.text(lang)}", "sıra önemli değil: ${why.text(lang)}"),
+        .Open(key) => lang.say("\"$key\" is still open; read the code again. If it stays open, send \"readAgain\": true", "\"$key\" hâlâ belirsiz; kodu yeniden oku. Belirsiz kalırsa \"readAgain\": true gönder"),
+    }
+}
+
+pub fn NoOrder.text(n: NoOrder, lang: pathstorm.plan.Lang) -> str {
+    match n {
+        .ReadOnly => lang.say("it only reads", "yalnız okuyor"),
+        .NeverOverlaps => lang.say("two of these never run at once", "ikisi hiçbir zaman aynı anda çalışmıyor"),
+        .IndependentData => lang.say("each one has data of its own", "her birinin verisi ayrı"),
+        .SameResult => lang.say("every order gives the same result", "her sıra aynı sonucu veriyor"),
+        .OneRule => lang.say("one rule or one statement of the database closes it", "veritabanındaki tek bir kısıt ya da tek bir sorgu bunu kapatıyor"),
+        .Guarded => lang.say("something guards it", "bir önlem var"),
+    }
+}
+
+pub fn Problem.text(p: Problem, lang: pathstorm.plan.Lang) -> str {
+    match p {
+        .NotJson => lang.say("the answers are not a JSON object", "cevaplar bir JSON nesnesi değil"),
+        .Missing(key) => lang.say("\"$key\" is not answered", "\"$key\" cevapsız"),
+        .BadWord { key, one_of } => lang.say("\"$key\": \"answer\" must be one of: $one_of", "\"$key\": \"answer\" şunlardan biri olmalı: $one_of"),
+        .NoWhy(key) => lang.say("\"$key\": the reason is missing or says nothing", "\"$key\": neden yazılmamış ya da bir şey söylemiyor"),
+        .SameWhy { first, second } => lang.say("\"$second\" has the same reason as \"$first\"; each answer needs its own", "\"$second\" ile \"$first\" aynı nedeni taşıyor; her cevap kendi nedenini ister"),
+        .NoPlace(key) => lang.say("\"$key\": no file:line is given", "\"$key\": dosya:satır verilmemiş"),
+        .BadPlace { key, text } => "\"$key\": $text",
+        .NoReason => lang.say("\"order\": a \"no\" needs a \"reason\", one of: $NO_ORDERS", "\"order\": \"no\" bir \"reason\" ister, şunlardan biri: $NO_ORDERS"),
+        .Overlaps(n) => lang.say("\"order\" says that nothing overlaps, but \"paths\" lists $n that write the same data or act outside", "\"order\" hiçbir şey çakışmaz diyor, ama \"paths\" aynı veriye yazan ya da dışarıda iş yapan $n yol sayıyor"),
+        .GoesOut(name) => lang.say("\"order\" says that one rule closes it, but \"$name\" acts outside, and no rule of a database holds that back", "\"order\" tek kısıt kapatır diyor, ama \"$name\" dışarıda iş yapıyor; bunu hiçbir veritabanı kısıtı durduramaz"),
+        .NoPlanFile(path) => lang.say("\"work\": \"plan\" must name the plan file; \"$path\" is not there", "\"work\": \"plan\" plan dosyasını göstermeli; \"$path\" yok"),
+    }
+}
+
+pub fn questions(lang: pathstorm.plan.Lang) -> Vec<(str, str)> {
+    [
+        ("work", lang.say(
+            "What kind of work is it? new: no code yet. rewrite: written again from the start. written: its plan was tried and holds, and the code is there now (add \"plan\"). fix: something goes wrong today. change: any other change of code that exists.",
+            "Nasıl bir iş? new: henüz kodu yok. rewrite: baştan yazılacak. written: planı denendi ve tutuyor, kodu da yazıldı (\"plan\" ekle). fix: bugün bir şey yanlış gidiyor. change: var olan kodda başka bir değişiklik."
+        )),
+        ("paths", lang.say(
+            "What writes the same data or acts outside? List all: web, API, queue, scheduled job, admin, script, and each payment, mail or file with \"goesOut\": true. \"why\": how did you look for them?",
+            "Aynı veriye yazan ya da dışarıda iş yapan neler var? Hepsini yaz: web, API, kuyruk, zamanlanmış iş, yönetici, betik; her ödeme, e-posta ya da dosya için \"goesOut\": true. \"why\": bunları nasıl aradın?"
+        )),
+        ("order", lang.say(
+            "Does the result depend on order or timing: two at once, stopping halfway, coming twice, arriving late, what an earlier step left behind? The same request sent twice counts. A lock or a transaction is no reason for \"no\".",
+            "Sonuç sıraya ya da zamana bağlı mı: aynı anda iki iş, yarıda kalma, iki kez gelme, geç gelme, önceki adımın bıraktığı? Aynı isteğin iki kez gelmesi de sayılır. Kilit ya da transaction olması \"no\" için neden değildir."
+        )),
+        ("harm", lang.say("If it goes wrong, are money, stock, data or permissions harmed, or does work stay stuck?", "Bozulursa para, stok, veri ya da yetki zarar görür mü, iş ortada kalır mı?")),
+        ("guard", lang.say("Does this work take away or narrow a protection that exists now?", "Bu iş, bugün var olan bir önlemi kaldırıyor ya da daraltıyor mu?")),
+        ("table", lang.say("Is there a part whose right answer can be written as a table: price, permission, who may do what in which state?", "Doğru cevabı bir tabloya yazılabilecek bir kısım var mı: fiyat, yetki, kim hangi durumda neyi yapabilir?")),
+    ]
+}
+
+/// The form of the answers.
+pub const FORM: str = r#"{
+  "work":  { "answer": "new | rewrite | written | fix | change", "why": "...", "places": ["src/orders.php:41"] },
+  "paths": { "list": [{ "name": "...", "places": ["src/orders.php:41"], "goesOut": false }], "why": "..." },
+  "order": { "answer": "yes | no | unsure", "reason": "only for no: read-only | never-overlaps | independent-data | same-result | one-rule | guarded", "why": "...", "places": ["..."] },
+  "harm":  { "answer": "yes | no | unsure", "why": "...", "places": ["..."] },
+  "guard": { "answer": "yes | no | unsure", "why": "...", "places": ["..."] },
+  "table": { "answer": "yes | no | unsure", "why": "...", "places": ["..."] },
+  "readAgain": false
+}"#
+
+pub fn questions_text(lang: pathstorm.plan.Lang) -> str {
+    let out = ""
+    let n: u64 = 0
+    for q in questions(lang) {
+        n += 1
+        out.push("$n. [${q.0}] ${q.1}\n")
+    }
+    out.push(lang.say(
+        "\nPut the answers into a JSON file: pathstorm pick answers.json, or - for standard input. Every answer needs a reason of its own. Where there is code, every answer also needs a \"file:line\" from this project, a \"no\" as well.\n\n",
+        "\nCevapları bir JSON dosyasına yaz: pathstorm pick answers.json, standart girdi için -. Her cevap kendi nedenini ister. Kod varsa her cevap bu projeden bir \"dosya:satır\" da ister, \"no\" da ister.\n\n"
+    ))
+    out.push(FORM)
+    out
+}

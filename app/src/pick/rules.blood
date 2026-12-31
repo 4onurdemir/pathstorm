@@ -1,0 +1,78 @@
+/// Which tool for this work? The agent answers six questions, fixed rules decide. The questions grew out of `needed` of 0.4.0, the table of
+/// tools is an idea of porism (inceleme: kinds of work, and "none, because").
+namespace pathstorm.pick
+
+@derive(Copy, Eq, Show)
+pub enum Tool {
+    /// Write the plan and test it before there is code.
+    Plan,
+    /// The plan holds and its code is written: does the code do what the plan says?
+    Follow,
+    /// A repaired bug of order or timing: did the repair hold?
+    Holds,
+    /// Price, permission, who may do what: an ordinary test with a row on either side of every limit.
+    Table,
+    None,
+    /// An answer is missing or cannot be used.
+    More,
+}
+@derive(Copy, Eq, Show)
+pub enum Work { New, Rewrite, Written, Fix, Change }
+@derive(Copy, Eq, Show)
+pub enum Reply { Yes, No, Unsure }
+/// Why the order would not matter. `Guarded` is offered on purpose: a lock or a transaction does not settle the question.
+@derive(Copy, Eq, Show)
+pub enum NoOrder { ReadOnly, NeverOverlaps, IndependentData, SameResult, OneRule, Guarded }
+
+/// The answers, after everything that can be checked was checked.
+@derive(Copy)
+pub struct Answers {
+    pub work: Work
+    pub order: Reply
+    pub no_order: Option<NoOrder>
+    pub harm: Reply
+    /// Does the change take away or narrow a protection?
+    pub guard: Reply
+    /// Can the right answer be written as a table: price, permission, who may do what?
+    pub table: Reply
+    /// The agent went back to the code and it is still open.
+    pub read_again: bool
+    /// Only for `Written`: the last result of that plan was HOLDS.
+    pub plan_holds: bool
+}
+
+/// Why it was decided so; the sentences are in words.blood.
+@derive(Eq, Show)
+pub enum Because {
+    PlanHolds, PlanNotTried, OrderAndHarm, StillOpen, LockSettlesNothing, GuardGoes, NoHarm, Settled(NoOrder), TableToo, OnlyTable, Open(str),
+}
+pub struct Decision { pub tool: Tool, pub because: Vec<Because> }
+
+pub fn decide(a: Answers) -> Decision {
+    if a.work == .Written {
+        if a.plan_holds { return Decision { tool: .Follow, because: [.PlanHolds] } }
+        return Decision { tool: .More, because: [.PlanNotTried] }
+    }
+    // Without harm no tool is worth its time, whatever the order does.
+    if a.harm == .No { return Decision { tool: .None, because: [.NoHarm] } }
+
+    let guarded = a.order == .No && a.no_order == .Some(.Guarded)
+    let settled = a.order == .No && !guarded
+    let open: Vec<Because> = []
+    if a.order == .Unsure { open.push(.Open("order")) }
+    if a.harm == .Unsure { open.push(.Open("harm")) }
+    // A protection that goes only matters where the order seems settled; the table only where nothing else decides.
+    if settled && a.guard == .Unsure { open.push(.Open("guard")) }
+    if settled && a.table == .Unsure { open.push(.Open("table")) }
+    if !open.is_empty() && !a.read_again { return Decision { tool: .More, because: open } }
+
+    let because: Vec<Because> = []
+    if !settled || a.guard != .No {
+        because.push(if guarded { .LockSettlesNothing } else if settled && a.guard == .Yes { .GuardGoes } else if open.is_empty() { .OrderAndHarm } else { .StillOpen })
+        if a.table == .Yes { because.push(.TableToo) }
+        // A repair is compared with the code that was wrong; everything else begins with what should happen.
+        return Decision { tool: if a.work == .Fix { .Holds } else { .Plan }, because }
+    }
+    if a.table != .No { return Decision { tool: .Table, because: [.OnlyTable] } }
+    Decision { tool: .None, because: [.Settled(a.no_order ?? .SameResult)] }
+}

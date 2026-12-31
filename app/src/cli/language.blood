@@ -1,0 +1,123 @@
+/// The language of everything a person reads. The user chooses it once, it is never guessed; the choice is in the same files as in 0.4.0.
+/// The tool's own sentences exist in English and Turkish. For any other language they are English, while the agent still writes in that one.
+namespace pathstorm.cli
+
+pub fn user_settings(home: str) -> str { std.path.join(home, ".local/state/pathstorm/settings.json") }
+pub fn project_settings(p: Project) -> str { std.path.join(p.dir(), "settings.json") }
+
+/// ISO 639-1, and the longer codes that people really use. Any other two or three letters are a slip of the pen.
+const CODES: str = " aa ab ae af ak am an ar as av ay az ba be bg bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu ast ckb fil gsw haw hsb kab yue zgh "
+const NAMED: [(str, str); 16] = [
+    ("english", "en"), ("ingilizce", "en"), ("turkish", "tr"), ("türkçe", "tr"), ("turkce", "tr"), ("german", "de"), ("deutsch", "de"), ("almanca", "de"),
+    ("french", "fr"), ("français", "fr"), ("fransızca", "fr"), ("spanish", "es"), ("español", "es"), ("ispanyolca", "es"), ("arabic", "ar"), ("arapça", "ar"),
+]
+const OWN_NAMES: [(str, str); 5] = [("en", "English"), ("tr", "Türkçe"), ("de", "Deutsch"), ("fr", "français"), ("es", "español")]
+
+/// "TR", "tr_TR" and "Türkçe" become "tr" or "tr-TR". `.None` when it names no language.
+pub fn language_code(input: str) -> Option<str> {
+    let word = std.text.lower(std.text.trim(input)).replace("_", "-")
+    for pair in NAMED { if pair.0 == word { return .Some(pair.1.clone()) } }
+    let parts = word.split("-")
+    let first = parts[0]
+    if first.is_empty() || !CODES.contains(" $first ") { return .None }
+    let out = first.clone()
+    for i in 1..parts.len() {
+        let part = parts[i]
+        if part.len() < 2 || part.len() > 8 { return .None }
+        for b in std.bytes.of_str(part) { if !std.text.is_ascii_alnum(b) { return .None } }
+        out.push("-")
+        // A country is written BR, a script Latn.
+        out.push(if part.len() == 2 { std.text.upper(part) } else if part.len() == 4 { "${std.text.upper(part[0..1])}${part[1..4]}" } else { part.clone() })
+    }
+    .Some(out)
+}
+
+/// The name of a language in that language, or its code.
+pub fn language_name(code: str) -> str {
+    for pair in OWN_NAMES { if pair.0 == code { return pair.1.clone() } }
+    code.clone()
+}
+
+/// A settings file that names no language.
+@derive(Eq, Show)
+pub struct Damaged { pub path: str }
+
+/// `.None`: no such file.
+pub fn language_in(path: str) -> Option<str> needs { std.sys.Fs } fails { Damaged } {
+    if !there(path) { return .None }
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let settings = std.json.Value.parse(text) ?? std.json.Value.Null
+    let .Some(code) = language_code(text_in(settings, "language")) else { fail Damaged { path: path.clone() } }
+    .Some(code)
+}
+
+/// --lang, then PATHSTORM_LANG, then the choice for the project, then the user's choice, then what the computer says.
+pub fn sentences_in(flag: Option<str>, project: Project, home: str) -> pathstorm.plan.Lang needs { std.sys.Fs, std.sys.Env } {
+    if flag is .Some(f) { return pathstorm.plan.Lang.of(f) }
+    if std.sys.Env.var_non_empty("PATHSTORM_LANG") is .Some(l) { return pathstorm.plan.Lang.of(language_code(l) ?? "en") }
+    // A damaged file must not keep the repairing command from speaking.
+    for path in [project_settings(project), user_settings(home)] {
+        if (language_in(path) ?? Option<str>.None) is .Some(code) { return pathstorm.plan.Lang.of(code) }
+    }
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if std.sys.Env.var_non_empty(name) is .Some(l) { return pathstorm.plan.Lang.of(language_code(l.split(".")[0]) ?? "en") }
+    }
+    .En
+}
+
+/// `pathstorm language [code] [--this-project]`
+pub fn language(code: Option<str>, this_project: bool, project: Project, home: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env } {
+    let .Some(wanted) = code else { return show_language(project, home, lang) }
+    let .Some(new) = language_code(wanted) else {
+        return Outcome { code: USAGE, text: lang.say("\"$wanted\" is not a language code. Examples: en, tr, de, pt-BR.", "\"$wanted\" bir dil kodu değil. Örnekler: en, tr, de, pt-BR.") }
+    }
+    let path = if this_project { project_settings(project) } else { user_settings(home) }
+    if write_settings(path, new) is .Some(bad) { return bad }
+    // From here on in that language, although it was chosen only a moment ago.
+    said(new, this_project, pathstorm.plan.Lang.of(new))
+}
+
+fn show_language(project: Project, home: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    try {
+        if language_in(project_settings(project))? is .Some(code) { return said(code, true, lang) }
+        if language_in(user_settings(home))? is .Some(code) { return said(code, false, lang) }
+    } catch { Damaged { path } => { return damaged(path, lang) } }
+    Outcome {
+        code: MISSING
+        text: lang.say(
+            "No language is chosen yet. Ask the user in which language everything a person reads should be written. Do not guess. Then: pathstorm language <code>, for example pathstorm language en",
+            "Henüz dil seçilmedi. İnsanın okuyacağı her şeyin hangi dilde yazılacağını kullanıcıya sor, tahmin etme. Sonra: pathstorm language <kod>, örneğin pathstorm language tr"
+        )
+    }
+}
+
+pub fn damaged(path: str, lang: pathstorm.plan.Lang) -> Outcome {
+    Outcome { code: BROKEN, text: lang.say("$path names no language. Repair it with: pathstorm language <code>", "$path bir dil adı içermiyor. Onarmak için: pathstorm language <kod>") }
+}
+
+fn said(code: str, own: bool, lang: pathstorm.plan.Lang) -> Outcome {
+    let name = language_name(code)
+    let text = lang.say("Language: $name ($code)", "Dil: $name ($code)")
+    if own { text.push(lang.say(", only for this project", ", yalnız bu proje için")) }
+    text.push(".")
+    if !code.starts_with("en") && pathstorm.plan.Lang.of(code) == .En { text.push("\nThe tool's own sentences are in English; the agent writes in the chosen language.") }
+    let json = Writing.new()
+    json.text("language", code)
+    json.text("name", name)
+    json.raw("thisProject", if own { "true" } else { "false" })
+    Outcome { code: OK, text, json: json.done() }
+}
+
+/// Other settings in the file stay as they are.
+fn write_settings(path: str, code: str) -> Option<Outcome> needs { std.sys.Fs } {
+    let old = std.json.Value.parse(std.sys.Fs.read_text(path) ?? "") ?? std.json.Value.Null
+    let json = Writing.new()
+    json.text("language", code)
+    for member in members_of(old) { if member.0 != "language" { json.raw(member.0, member.1.encode()) } }
+    let text = std.json.format_pretty(json.done()) ?? json.done()
+    try {
+        std.sys.Fs.make_dir_all(folder_of(path))?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("$text\n"))?
+        .None
+    } catch { std.sys.IoError { kind, .. } => .Some(Outcome { code: BROKEN, text: "$path: ${kind.message()}" }) }
+}

@@ -3,13 +3,6 @@
 /// `open` and turned into an exit code. To connect a part, replace its line in `Work.Live` at the end of this file. Nothing else has to change.
 namespace pathstorm.cli
 
-/// The language of every sentence for people.
-@derive(Copy, Eq, Show)
-pub enum Lang { En, Tr }
-
-/// The sentence in the chosen language.
-pub fn Lang.say(l: Lang, en: str, tr: str) -> str { match l { .En => en.clone(), .Tr => tr.clone() } }
-
 /// Files are given as the user wrote them, from the folder the program was started in.
 @derive(Eq, Show)
 pub enum Job {
@@ -22,8 +15,8 @@ pub enum Job {
     Holds { settings: str, only: Vec<str>, init: Option<str> },
 }
 
-@derive(Eq, Show)
-pub struct Order { pub job: Job, pub lang: Lang }
+@derive(Eq)
+pub struct Order { pub job: Job, pub lang: pathstorm.plan.Lang }
 
 /// What a command answers.
 @derive(Eq, Show)
@@ -59,15 +52,20 @@ pub service Work {
 pub layer Work.Live: Work needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     fn run(order: Order) -> Outcome {
         match order.job {
-            .Plan { .. } => not_yet("plan", order.lang),
+            .Plan { file, long, status, init } => {
+                if init { plan_init(file, order.lang) } else if status { plan_status(file, here(), order.lang) } else { plan_try(file, long, order.lang) }
+            }
             .Follow { .. } => not_yet("follow", order.lang),
             .Holds { .. } => not_yet("holds", order.lang),
         }
     }
 }
 
+/// The project of the folder the program was started in.
+fn here() -> Project needs { std.sys.Fs, std.sys.Env } { Project.find(".", home_dir()) }
+
 /// For a part that is not connected.
-fn not_yet(name: str, lang: Lang) -> Outcome {
+fn not_yet(name: str, lang: pathstorm.plan.Lang) -> Outcome {
     let text = lang.say("\"$name\" is not part of this build yet. Nothing was tried.", "\"$name\" bu sürümde henüz yok. Hiçbir şey denenmedi.")
     Outcome { code: MISSING, text }
 }

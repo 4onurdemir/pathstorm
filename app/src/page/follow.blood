@@ -1,0 +1,98 @@
+/// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.ts.
+namespace pathstorm.page
+
+fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Sheet {
+    let word = std.text.upper(pathstorm.cli.text_in(r, "word"))
+    let sentences = said_in(r)
+    let played = pathstorm.cli.count_in(r, "played") ?? 0
+    let moves = pathstorm.cli.count_in(r, "moves") ?? 0
+    let kills = pathstorm.cli.count_in(r, "kills") ?? 0
+    let sheet = Sheet {
+        lang, kind: "follow", name: name.clone(), word: follow_word(word, lang), said: follow_said(word, lang)
+        tone: match word { "SAME" => .Good, "DIFFERS" => .Bad, _ => .Open }
+        limits: lang.say(
+            "This speaks only of the moves that were played, on this computer, and only of what was compared. It does not say that the code is correct.",
+            "Bu sonuç yalnız oynatılan hareketler, bu bilgisayar ve karşılaştırılan şeyler için geçerlidir. Kodun doğru olduğunu söylemez."
+        )
+    }
+    sheet.lead.push(lang.say("$played of $moves moves were played on the real code.", "$moves hareketten $played tanesi gerçek kodda oynatıldı."))
+    if kills > 0 { sheet.lead.push(lang.say("The process was really killed $kills times.", "Süreç $kills kez gerçekten öldürüldü.")) }
+    for b in difference_blocks(pathstorm.cli.list_in(r, "differences"), sentences, lang) { sheet.blocks.push(b.clone()) }
+
+    for d in sentences_in(r, "doubts", lang) { sheet.untried.push(d.clone()) }
+    if played < moves {
+        let left = moves - played
+        sheet.untried.push(lang.say("$left moves of the plan were not played.", "Planın $left hareketi oynatılmadı."))
+    }
+    for m in pairs_of(pathstorm.cli.field_in(r, "notPlayed"), lang) { sheet.untried.push(lang.say("not played: ${m.0}, because ${m.1}", "oynatılmadı: ${m.0}, nedeni: ${m.1}")) }
+    for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${m.0}, because ${m.1}", "karşılaştırılmadı: ${m.0}, nedeni: ${m.1}")) }
+    let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
+    if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
+    if red == .Some(false) { sheet.untried.push(lang.say("The code that is known to be wrong passed as well, so this exam does not see the mistake.", "Hatalı olduğu bilinen kod da geçti, yani bu sınav o hatayı görmüyor.")) }
+    sheet.assumed = sentences_in(r, "assumed", lang)
+    sheet
+}
+
+fn follow_word(word: str, lang: pathstorm.plan.Lang) -> str {
+    match word { "SAME" => lang.say("SAME", "AYNI"), "DIFFERS" => lang.say("DIFFERS", "FARKLI"), _ => lang.say("UNKNOWN", "BİLMİYORUM") }
+}
+
+fn follow_said(word: str, lang: pathstorm.plan.Lang) -> str {
+    match word {
+        "SAME" => lang.say("The code did what the plan says, in every move that was played.", "Kod, oynatılan her harekette planın dediğini yaptı."),
+        "DIFFERS" => lang.say("The code does something else than the plan says.", "Kod, planın dediğinden başka bir şey yapıyor."),
+        _ => lang.say("It is not known whether the code does what the plan says.", "Kodun planın dediğini yapıp yapmadığı bilinmiyor."),
+    }
+}
+
+/// Differences at the end of the same moves belong together.
+fn difference_blocks(all: Vec<std.json.Value>, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let done: Vec<str> = []
+    for d in all {
+        let moves = pathstorm.cli.field_in(d, "moves")
+        let key = moves.encode()
+        if done.contains(key) { continue }
+        done.push(key.clone())
+        let rows: Vec<Row> = []
+        let sources: Vec<str> = []
+        for e in all {
+            if pathstorm.cli.field_in(e, "moves").encode() != key { continue }
+            let what = pathstorm.cli.text_in(e, "what")
+            rows.push(Row {
+                what: if what == "answer" { lang.say("answer", "cevap") } else { what }
+                left: shown(pathstorm.cli.field_in(e, "expected"), lang), right: shown(pathstorm.cli.field_in(e, "got"), lang), bad: true
+            })
+            for s in pathstorm.cli.list_in(e, "sources") {
+                let text = source_shown(pathstorm.plan.Source { number: pathstorm.cli.text_in(s, "number"), line: pathstorm.cli.count_in(s, "line") ?? 0 }, sentences, lang)
+                if !sources.contains(text) { sources.push(text) }
+            }
+        }
+        let steps = [Step { text: move_words(pathstorm.cli.text_in(m, "step"), stop_in(m), lang) } for m in pathstorm.cli.items_of(moves)]
+        if !steps.is_empty() { mark_last(mut steps) }
+        out.push(.Sides {
+            title: lang.say("Where plan and code part", "Plan ile kodun ayrıldığı yer"), lead: std.text.join(sources, " · ")
+            left: lang.say("What the plan says", "Planın dediği"), right: lang.say("What the code did", "Kodun yaptığı"), rows
+        })
+        out.push(.Steps { title: lang.say("The moves up to there", "Oraya kadarki hareketler"), lead: "", steps })
+    }
+    out
+}
+
+fn shown(v: std.json.Value, lang: pathstorm.plan.Lang) -> str {
+    if v.is_null() { return lang.say("nothing", "hiçbir şey") }
+    if !v.is_object() { return pathstorm.cli.plain(v) }
+    // An answer: its name and its parts.
+    let name = pathstorm.cli.text_in(v, "name")
+    if name.is_empty() { return v.encode() }
+    let parts = ["${p.0}: ${p.1}" for p in pairs_of(pathstorm.cli.field_in(v, "parts"), lang)]
+    if parts.is_empty() { name } else { "$name (${std.text.join(parts, ", ")})" }
+}
+
+fn said_in(r: std.json.Value) -> Vec<Said> {
+    [Said { number: pathstorm.cli.text_in(s, "number"), line: pathstorm.cli.count_in(s, "line") ?? 0, text: pathstorm.cli.text_in(s, "text") } for s in pathstorm.cli.list_in(r, "sentences")]
+}
+
+fn stop_in(m: std.json.Value) -> Option<pathstorm.plan.Stop> {
+    match pathstorm.cli.text_in(m, "stop") { "after-answer" | "AfterAnswer" => .Some(.AfterAnswer), "after-write" | "AfterWrite" => .Some(.AfterWrite), _ => .None }
+}

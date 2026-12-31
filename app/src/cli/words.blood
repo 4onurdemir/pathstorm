@@ -1,0 +1,101 @@
+/// The words of the command line, taken apart by the list of commands. Whatever is not in the list is a mistake, never ignored.
+namespace pathstorm.cli
+
+pub struct Words {
+    /// Empty: only common flags were given.
+    pub command: str = ""
+    pub word: Option<str> = .None
+    /// The flags that were given; one without a value has an empty text.
+    pub flags: Map<str, str>
+}
+
+@derive(Eq, Show)
+pub enum Mistake {
+    UnknownCommand(str),
+    UnknownFlag(str),
+    NoValue { flag: str, value: str },
+    /// A value that is not one of the possible ones, or a value where none belongs.
+    BadValue { flag: str, value: str },
+    Twice(str),
+    TooManyWords(str),
+}
+
+pub fn read_words(args: Vec<str>) -> Words fails { Mistake } {
+    let command: Option<Command> = .None
+    let out = Words { flags: Map.new() }
+    let only_words = false
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        // A lone "-" is a word: standard input.
+        if only_words || arg == "-" || !arg.starts_with("-") {
+            if out.command.is_empty() {
+                command = command_named(arg)
+                if command.is_none() { fail Mistake.UnknownCommand(arg) }
+                out.command = arg
+                continue
+            }
+            let room = if command is .Some(c) { !c.takes.is_empty() } else { false }
+            if !room || out.word.is_some() { fail Mistake.TooManyWords(arg) }
+            out.word = .Some(arg)
+            continue
+        }
+        if arg == "--" {
+            only_words = true
+            continue
+        }
+        let (name, given) = apart(arg)
+        let .Some(flag) = flag_named(name, command) else { fail Mistake.UnknownFlag(arg) }
+        if out.flags.contains(name) { fail Mistake.Twice("--$name") }
+        if flag.value.is_empty() {
+            if given is .Some(v) { fail Mistake.BadValue { flag: "--$name", value: v.clone() } }
+            out.flags.insert(name.clone(), "")
+            continue
+        }
+        let value: str = if given is .Some(v) { v.clone() } else { "" }
+        if given.is_none() && i < args.len() && !args[i].starts_with("-") {
+            value = args[i].clone()
+            i += 1
+        }
+        if value.is_empty() { fail Mistake.NoValue { flag: "--$name", value: flag.value.clone() } }
+        if flag.value.contains("|") && !flag.value.split("|").contains(value) { fail Mistake.BadValue { flag: "--$name", value: value.clone() } }
+        out.flags.insert(name.clone(), value.clone())
+    }
+    out
+}
+
+/// "--only=a,b" is "only" and "a,b". "-h" is the only short one.
+fn apart(arg: str) -> (str, Option<str>) {
+    if arg == "-h" { return ("help", .None) }
+    if !arg.starts_with("--") { return (arg.clone(), .None) }
+    let body = arg[2..arg.len()].clone()
+    try {
+        let p = std.text.split_once(body, "=")?
+        (p.before, .Some(p.after))
+    } catch { NotFound { .. } => (body, .None) }
+}
+
+fn flag_named(name: str, command: Option<Command>) -> Option<Flag> {
+    for f in move common_flags() { if f.name == name { return .Some(f) } }
+    if command is .Some(c) { for f in c.flags { if f.name == name { return .Some(f.clone()) } } }
+    .None
+}
+
+pub fn Words.has(w: Words, flag: str) -> bool { w.flags.contains(flag) }
+pub fn Words.value(w: Words, flag: str) -> Option<str> { w.flags.lookup(flag) }
+/// "a, b" as a list, without the empty ones.
+pub fn Words.list(w: Words, flag: str) -> Vec<str> {
+    [std.text.trim(x) for x in (w.value(flag) ?? "").split(",") if !std.text.trim(x).is_empty()]
+}
+
+pub fn Mistake.text(m: Mistake, lang: pathstorm.plan.Lang) -> str {
+    match m {
+        .UnknownCommand(c) => lang.say("There is no command \"$c\".", "\"$c\" diye bir komut yok."),
+        .UnknownFlag(f) => lang.say("There is no \"$f\" here.", "Burada \"$f\" diye bir seçenek yok."),
+        .NoValue { flag, value } => lang.say("$flag needs a value: $value", "$flag bir değer ister: $value"),
+        .BadValue { flag, value } => lang.say("$flag cannot be \"$value\".", "$flag için \"$value\" olmaz."),
+        .Twice(f) => lang.say("$f is given twice.", "$f iki kez yazılmış."),
+        .TooManyWords(w) => lang.say("\"$w\" is one word too many.", "\"$w\" fazladan bir söz."),
+    }
+}
