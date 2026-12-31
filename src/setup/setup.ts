@@ -4,9 +4,10 @@
  * changed its own settings in the meantime, takes out only what was added here.
  */
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { withLock } from '../cli/lock.ts'
+import { moveOver } from '../cli/move.ts'
 import { product } from '../product.ts'
 import { AGENTS, onPath, type Agent, type Command } from './agents.ts'
 import { getRaw, keysAt, removeAt, setRaw } from './jsonEdit.ts'
@@ -68,7 +69,7 @@ function replaceFile(path: string, content: Bytes | string, from?: Bytes | null)
   try {
     if (existsSync(target)) chmodSync(temp, statSync(target).mode & 0o7777)
     if (from !== undefined && !sameBytes(read(path), from)) throw new Changed('the file keeps changing; try again when the agent is closed')
-    renameSync(temp, target)
+    moveOver(temp, target)
   } catch (e) { rmSync(temp, { force: true }); throw e }
 }
 /** Settings hold secrets, so copies are readable by their owner only. */
@@ -124,8 +125,9 @@ function sameJson(raw: string, entry: unknown): boolean {
   try { return JSON.stringify(JSON.parse(raw)) === JSON.stringify(entry) } catch { return false }
 }
 
+/** Paths with "/" on every system: they are compared with the names in the package and kept in the journal. */
 function filesIn(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory() ? filesIn(join(dir, d.name), base) : d.isFile() && !d.name.startsWith('.') ? [relative(base, join(dir, d.name))] : []).sort()
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory() ? filesIn(join(dir, d.name), base) : d.isFile() && !d.name.startsWith('.') ? [relative(base, join(dir, d.name)).split(sep).join('/')] : []).sort()
 }
 
 function planSkill(dir: string, who: string[], o: SetupOptions, journal: Journal): Planned {
@@ -286,7 +288,11 @@ export function reminderFiles(root: string, agents: Agent[]): string[] {
 
 /** How an agent starts this very installation: by name when the name leads here, else by full path. */
 export function launcher(script: string, env: NodeJS.ProcessEnv, version: string): Command {
-  if (/[\\/]_npx[\\/]/.test(script)) return { command: 'npx', args: ['-y', `${product.name.toLowerCase()}@${version}`, 'mcp'] }
+  if (/[\\/]_npx[\\/]/.test(script)) {
+    const args = ['-y', `${product.name.toLowerCase()}@${version}`, 'mcp']
+    // On Windows npx is a .cmd file, which programs cannot start directly.
+    return process.platform === 'win32' ? { command: 'cmd', args: ['/c', 'npx', ...args] } : { command: 'npx', args }
+  }
   const named = process.platform === 'win32' ? null : onPath(NAME, env)
   if (named && realpathSync(named) === realpathSync(script)) return { command: NAME, args: ['mcp'] }
   return { command: process.execPath, args: [resolve(script), 'mcp'] }

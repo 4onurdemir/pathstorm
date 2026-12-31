@@ -18,7 +18,7 @@ function manifest(version: string, change: (m: EngineFile) => void = () => {}): 
 function ask(env: Record<string, string>) {
   const code = `const v = await import(${JSON.stringify(new URL('../../src/engine/version.ts', import.meta.url).href)}); const p = await import(${JSON.stringify(new URL('../../src/product.ts', import.meta.url).href)});
     console.log(JSON.stringify({ current: v.currentEngine, product: p.product.engineVersion, source: v.manifestSource, versions: Object.keys(v.engineFile.versions), lock: v.lockFile(v.currentEngine), older: v.lockFile(${JSON.stringify(old)}), nobody: v.lockFile('1.2.3') }))`
-  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } }))
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, PATHSTORM_ENGINE_MANIFEST: '', ...env } }))
 }
 
 test('the shipped manifest is valid, and its lock is engine/package.lock', () => {

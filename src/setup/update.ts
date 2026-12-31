@@ -4,9 +4,10 @@
  * installed beside the old one and used only after the self test passed with it.
  */
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withLock } from '../cli/lock.ts'
+import { moveOver } from '../cli/move.ts'
 import { compareVersions, parseManifest } from '../engine/version.ts'
 import { REPOSITORY } from './repository.ts'
 
@@ -52,7 +53,7 @@ export async function look(o: { url: string; have: string; toolVersion: string; 
 export type Try = (env: NodeJS.ProcessEnv, args: string[]) => Promise<{ code: number | null; out: string }>
 /** The choice of engine is made when the program starts, so the new one is tried in a process of its own. */
 export const tryWith = (script: string, log: (l: string) => void): Try => (env, args) => new Promise((done) => {
-  const child = spawn(process.execPath, [script, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [script, ...args], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   child.stdout.on('data', (d: Buffer) => { out += String(d) })
   child.stderr.on('data', (d: Buffer) => { out += String(d); for (const l of String(d).split('\n')) if (l.trim()) log(l) })
@@ -82,7 +83,7 @@ export async function switchTo(o: { manifest: string; version: string; cache: st
       let now: string | undefined
       try { now = parseManifest(readFileSync(file, 'utf8')).current } catch { /* none, or not usable */ }
       if (now && isNewer(now, o.version)) return { ok: false as const, why: `engine ${now} was put in use in the meantime` }
-      renameSync(candidate, file)
+      moveOver(candidate, file)
       return { ok: true as const }
     })
   } finally { rmSync(candidate, { force: true }) }

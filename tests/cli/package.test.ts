@@ -4,6 +4,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+// @ts-expect-error a script without types
+import { answerOf, npm } from '../../scripts/npm.mjs'
 import { root, tempDir } from './helpers.ts'
 
 /** Built in a copy, so a build running elsewhere is not disturbed. */
@@ -19,7 +21,7 @@ before(() => {
   delete own.scripts.prepare
   writeFileSync(join(copy, 'package.json'), JSON.stringify(own))
   execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: copy, stdio: 'pipe' })
-  files = (JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts', '--cache', join(copy, '.npm')], { cwd: copy, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path)
+  files = (JSON.parse(execFileSync(...npm(['pack', '--dry-run', '--json', '--ignore-scripts', '--cache', join(copy, '.npm')]), { cwd: copy, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path)
 })
 after(() => rmSync(copy, { recursive: true, force: true }))
 
@@ -32,6 +34,12 @@ test('no tests, examples, sources, inner contract or stale files are in the pack
   const allowed = [/^dist\/(bind|cli|engine|mcp|report|server|setup|ui)\//, /^dist\/(contract|names|product)\.(js|d\.ts)$/, /^engine\/(engine\.json|main\.blood|package\.(blood|lock))$/, /^engine\/(kit|template|locks)\//, /^skills\/pathstorm\/[\w-]+\.md$/, /^docs\/(authoring|binding)\.md$/, /^(LICENSE|README\.md|package\.json)$/]
   assert.deepEqual(files.filter((f) => !allowed.some((a) => a.test(f))), [])
   assert.deepEqual(files.filter((f) => !/^dist\/engine\/selftest\./.test(f) && /test|example|contract\.md|fixture|leftover/i.test(f)), [])
+})
+
+test('npm\'s answer is found behind the words of the build', () => {
+  const said = '\n> pathstorm@0.1.0 prepare\n> node scripts/prepare.mjs\n\n{ not json\n'
+  assert.deepEqual(answerOf(`${said}[\n  { "files": [] }\n]\n`), [{ files: [] }])
+  assert.throws(() => answerOf(said), /gave no JSON answer/)
 })
 
 test('the built program runs from the packed files alone, through a link', () => {

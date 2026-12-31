@@ -12,6 +12,7 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { answerOf, npm } from './npm.mjs'
 
 const root = join(import.meta.dirname, '..')
 const MAX_BYTES = 5 * 1000 * 1000
@@ -88,7 +89,7 @@ function checkFile(path) {
 }
 
 function packedFiles() {
-  const answer = JSON.parse(run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { shell: process.platform === 'win32' }))
+  const answer = answerOf(run(...npm(['pack', '--dry-run', '--json', '--ignore-scripts'])))
   return (Array.isArray(answer) ? answer[0] : Object.values(answer)[0]).files.map((f) => f.path.replaceAll('\\', '/'))
 }
 

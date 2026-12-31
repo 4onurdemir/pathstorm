@@ -6,15 +6,17 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { cpSync, mkdirSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
-import { existsSync, join, agreed, project, readFileSync, root, tempDir, writeFileSync, type Bench } from './helpers.ts'
+import { pathToFileURL } from 'node:url'
+import { cleanEnv, existsSync, join, agreed, project, readFileSync, root, tempDir, writeFileSync, type Bench } from './helpers.ts'
 
 const main = join(root, 'src/cli/main.ts')
 /** The real program in a process of its own, with a fake home. */
-const program = (b: Bench, argv: string[], env: Record<string, string> = {}) => new Promise<{ code: number | null; signal: string | null; out: string }>((done) => {
-  const child = spawn(process.execPath, ['--import', join(root, 'tests/cli/preload.mjs'), main, ...argv], { cwd: b.dir, env: { PATH: process.env.PATH, HOME: b.home, LANG: 'en_US.UTF-8', ...env } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+const preload = pathToFileURL(join(root, 'tests/cli/preload.mjs')).href
+const program = (b: Bench, argv: string[], env: Record<string, string> = {}) => new Promise<{ code: number | null; killed: boolean; out: string }>((done) => {
+  const child = spawn(process.execPath, ['--import', preload, main, ...argv], { cwd: b.dir, env: cleanEnv(b.home, env), stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   child.stdout.on('data', (d) => { out += d }); child.stderr.on('data', (d) => { out += d })
-  child.on('close', (code, signal) => done({ code, signal, out }))
+  child.on('close', (code) => done({ code, killed: code !== 0 && /KILLED HERE\s*$/.test(out), out }))
 })
 const approval = (b: Bench, map = 'coupon') => JSON.parse(readFileSync(join(b.dir, `.pathstorm/maps/${map}/approval.json`), 'utf8'))
 const second = (b: Bench, id: string) => { const to = join(b.dir, `.pathstorm/maps/${id}`); mkdirSync(to, { recursive: true }); for (const f of ['map.json', 'map.blood']) cpSync(join(b.map, f), join(to, f)); const doc = JSON.parse(readFileSync(join(to, 'map.json'), 'utf8')); writeFileSync(join(to, 'map.json'), JSON.stringify({ ...doc, id })) }
@@ -163,7 +165,7 @@ for (const [where, env] of Object.entries({ 'nowhere (control)': {}, 'right afte
       const b = project()
       homeOf(b)
       const first = await program(b, SETUP, env)
-      assert.equal(first.signal, Object.keys(env).length ? 'SIGKILL' : null, first.out)
+      assert.deepEqual([first.killed, first.code === 0], Object.keys(env).length ? [true, false] : [false, true], first.out)
       if (again) assert.equal((await program(b, SETUP)).code, 0)
       await program(b, ['setup', '--undo', '--yes'])
       same(b)
@@ -192,7 +194,7 @@ for (const together of [true, false]) test(`oks for four maps ${together ? 'at o
 
 test('a lock ends with its owner, however the owner ends', async () => {
   const file = join(tempDir(), 'x.lock'), lock = join(root, 'src/cli/lock.ts')
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { withLock } from ${JSON.stringify(lock)}; withLock(${JSON.stringify(file)}, () => { console.log('held'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000) })`], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { withLock } from ${JSON.stringify(pathToFileURL(lock).href)}; withLock(${JSON.stringify(file)}, () => { console.log('held'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000) })`], { stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((done) => child.stdout.once('data', done))
   const { withLock, Busy } = await import('../../src/cli/lock.ts')
   assert.throws(() => withLock(file, () => 1, 50), Busy)
@@ -202,9 +204,9 @@ test('a lock ends with its owner, however the owner ends', async () => {
 })
 
 test('the documents of the engine are there whole or not at all', async () => {
-  const b = project(), cache = tempDir(), folder = `import(${JSON.stringify(join(root, 'src/cli/install.ts'))}).then((m) => console.log(m.documentsFolder()))`
-  const go = (env: Record<string, string>) => new Promise<{ signal: string | null; out: string }>((done) => { const c = spawn(process.execPath, ['--import', join(root, 'tests/cli/preload.mjs'), '-e', folder], { env: { PATH: process.env.PATH, HOME: b.home, PATHSTORM_CACHE: cache, ...env } as NodeJS.ProcessEnv }); let out = ''; c.stdout.on('data', (d) => { out += d }); c.on('close', (_, signal) => done({ signal, out: out.trim() })) })
-  assert.equal((await go({ KILL_AT_COPY: '3' })).signal, 'SIGKILL')
+  const b = project(), cache = tempDir(), folder = `import(${JSON.stringify(pathToFileURL(join(root, 'src/cli/install.ts')).href)}).then((m) => console.log(m.documentsFolder()))`
+  const go = (env: Record<string, string>) => new Promise<{ out: string; errors: string }>((done) => { const c = spawn(process.execPath, ['--import', preload, '-e', folder], { env: cleanEnv(b.home, { PATHSTORM_CACHE: cache, ...env }) }); let out = '', errors = ''; c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { errors += d }); c.on('close', () => done({ out: out.trim(), errors })) })
+  assert.match((await go({ KILL_AT_COPY: '3' })).errors, /KILLED HERE\s*$/)
   assert.deepEqual(readdirSync(join(cache, 'documents')).filter((d) => !d.startsWith('.')), [], 'nobody may find half a folder')
   const [one, two] = await Promise.all([go({}), go({})])
   assert.equal(one.out, two.out)

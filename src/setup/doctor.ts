@@ -25,7 +25,7 @@ const atLeast = (have: string, want: number[]) => {
 }
 
 const ask = (command: string, args: string[]) => {
-  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] })
+  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   return r.status === 0 ? r.stdout.trim() : null
 }
 export async function lookAround(root: string, engine: () => Promise<boolean>, mysqld: () => string | null): Promise<Machine> {
@@ -35,7 +35,7 @@ export async function lookAround(root: string, engine: () => Promise<boolean>, m
     platform: platform(), arch: arch(), node: process.versions.node,
     macos: mac ? ask('sw_vers', ['-productVersion']) : null, translated: mac && arch() === 'x64' && ask('sysctl', ['-n', 'sysctl.proc_translated']) === '1',
     glibc: header?.glibcVersionRuntime ?? null,
-    clang: /version (\d[\d.]*)/.exec(ask('clang', ['--version']) ?? '')?.[1] ?? null,
+    clang: /version (\d[\d.]*)/.exec(ask(process.env.BLOOD_CC ?? 'clang', ['--version']) ?? '')?.[1] ?? null,
     linuxTool: linux ? ['apt-get', 'dnf', 'pacman', 'zypper', 'apk'].find((t) => ['/usr/bin', '/bin', '/sbin', '/usr/sbin'].some((d) => existsSync(join(d, t)))) ?? null : null,
     wsl: linux && /microsoft/i.test(release()),
     engine: await engine(), ui: existsSync(join(root, 'dist/ui/index.html')), skill: existsSync(join(root, 'skills', product.bin, 'SKILL.md')), mysqld: mysqld(),

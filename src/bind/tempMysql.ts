@@ -32,7 +32,7 @@ export async function startTempMysql(options: { mysqld?: string; parent?: string
   const own = ['--no-defaults', `--datadir=${data}`, `--log-error=${log}`]
   const why = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('[ERROR]')).join('\n') : '')
 
-  const made = spawn(mysqld, [...own, '--initialize-insecure'], { stdio: 'ignore' })
+  const made = spawn(mysqld, [...own, '--initialize-insecure'], { stdio: 'ignore', windowsHide: true })
   const code = await new Promise((done) => { made.on('close', done); made.on('error', done) })
   if (code !== 0) { const text = why(); rmSync(dir, { recursive: true, force: true }); throw new CannotCompare(`mysqld could not make a data folder. ${text}`) }
 
@@ -40,7 +40,7 @@ export async function startTempMysql(options: { mysqld?: string; parent?: string
   const child = spawn(mysqld, [
     ...own, `--init-file=${init}`, '--bind-address=127.0.0.1', `--port=${port}`, `--socket=${join(dir, 's')}`, `--pid-file=${join(dir, 'pid')}`,
     '--mysqlx=OFF', '--skip-log-bin', '--innodb-flush-log-at-trx-commit=0', '--innodb-buffer-pool-size=64M',
-  ], { stdio: 'ignore' })
+  ], { stdio: 'ignore', windowsHide: true })
   let gone = false
   const closed = new Promise<void>((done) => child.on('close', () => { gone = true; done() }))
   child.on('error', () => { gone = true })

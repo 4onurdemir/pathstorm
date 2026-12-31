@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, lstatSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, relative } from 'node:path'
+import { dirname, posix, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { diagnose, type Machine } from '../../src/setup/doctor.ts'
 import { getRaw, removeAt, setRaw } from '../../src/setup/jsonEdit.ts'
@@ -18,7 +18,7 @@ const files: Record<string, string> = { '.claude.json': CLAUDE, '.codex/config.t
 function fill(home: string, which = files) { for (const [f, text] of Object.entries(which)) { mkdirSync(dirname(join(home, f)), { recursive: true }); writeFileSync(join(home, f), text) } }
 function tree(dir: string): Record<string, string> {
   const out: Record<string, string> = {}
-  const go = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) { out[`${relative(dir, p)}/`] = ''; go(p) } else out[relative(dir, p)] = `${(lstatSync(p).mode & 0o777).toString(8)} ${readFileSync(p, 'latin1')}` } }
+  const go = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name), name = relative(dir, p).split(sep).join('/'); if (e.isDirectory()) { out[`${name}/`] = ''; go(p) } else out[name] = `${(lstatSync(p).mode & 0o777).toString(8)} ${readFileSync(p, 'latin1')}` } }
   go(dir)
   return out
 }
@@ -36,7 +36,8 @@ test('setup shows first, writes only with --yes, and --undo gives back every byt
 
   assert.equal((await setup(b, '--yes')).code, 0)
   const now = tree(b.home), at = (f: string) => readFileSync(join(b.home, f), 'utf8')
-  assert.equal(now['.claude.json']!.slice(0, 3), '600')
+  // Windows has no such rights: Node reports every file that can be written as 666.
+  assert.equal(now['.claude.json']!.slice(0, 3), process.platform === 'win32' ? '666' : '600')
   assert.deepEqual(parse(at('.claude.json')).mcpServers.other, { command: 'x' })
   assert.equal(parse(at('.claude.json')).mcpServers.pathstorm.type, 'stdio')
   assert.ok(at('.codex/config.toml').startsWith(CODEX) && /\[mcp_servers\.pathstorm\]\ncommand = ".+"\nargs = \[.*"mcp"\]\n$/.test(at('.codex/config.toml')))
@@ -144,16 +145,18 @@ test('the installed skill has no link that leads nowhere', () => {
   assert.ok(ship.has('SKILL.md'))
   for (const [file, body] of ship) if (file.endsWith('.md')) for (const m of body.toString().matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^[a-z]+:|^#/i.test(m[1]!)) continue
-    assert.ok(ship.has(join(dirname(file), m[1]!.split('#')[0]!)), `${file}: ${m[1]}`)
+    assert.ok(ship.has(posix.join(posix.dirname(file), m[1]!.split('#')[0]!)), `${file}: ${m[1]}`)
   }
 })
 
 test('the start command: by name when the name leads here, else by full path', () => {
   const dir = tempDir(), script = join(dir, 'main.js')
   writeFileSync(script, ''); chmodSync(script, 0o755); mkdirSync(join(dir, 'bin')); symlinkSync(script, join(dir, 'bin/pathstorm'))
-  assert.deepEqual(launcher(script, { PATH: join(dir, 'bin') }, '1.0.0'), { command: 'pathstorm', args: ['mcp'] })
+  // On Windows the name leads to a .cmd file, which agents cannot start, so it is always the full path there.
+  const windows = process.platform === 'win32'
+  assert.deepEqual(launcher(script, { PATH: join(dir, 'bin') }, '1.0.0'), windows ? { command: process.execPath, args: [script, 'mcp'] } : { command: 'pathstorm', args: ['mcp'] })
   assert.deepEqual(launcher(script, { PATH: '' }, '1.0.0'), { command: process.execPath, args: [script, 'mcp'] })
-  assert.deepEqual(launcher('/x/_npx/1/main.js', {}, '1.0.0'), { command: 'npx', args: ['-y', 'pathstorm@1.0.0', 'mcp'] })
+  assert.deepEqual(launcher('/x/_npx/1/main.js', {}, '1.0.0'), windows ? { command: 'cmd', args: ['/c', 'npx', '-y', 'pathstorm@1.0.0', 'mcp'] } : { command: 'npx', args: ['-y', 'pathstorm@1.0.0', 'mcp'] })
 })
 
 test('doctor: other computers get the exact repair, or a clear no', async () => {

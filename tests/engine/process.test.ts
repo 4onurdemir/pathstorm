@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { RunEvent } from '../../src/contract.ts'
 import { compileMap } from '../../src/engine/compile.ts'
@@ -13,8 +13,12 @@ import { COUNTERS, COUNTERS_DOC } from '../../src/engine/selftest.ts'
 import { codes, doc, explore, slowCounters, source, tempDir, writeMap } from './helpers.ts'
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** Windows: asked by the folder name, a hash, because the same path can be written in two ways there. */
 const processesOf = (program: string) => {
-  try { return execFileSync('pgrep', ['-f', program], { encoding: 'utf8' }).trim().split('\n').map(Number) } catch { return [] }
+  const [command, args] = process.platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "Name='${basename(program)}'" | Where-Object ExecutablePath -like '*${basename(dirname(program))}*').ProcessId`]] as const
+    : ['pgrep', ['-f', program]] as const
+  try { return execFileSync(command, args, { encoding: 'utf8' }).split(/\s+/).filter(Boolean).map(Number) } catch { return [] }
 }
 async function until<T>(what: string, ask: () => T | false | undefined | null, ms = 20_000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) { const got = ask(); if (got) return got }

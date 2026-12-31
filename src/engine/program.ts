@@ -79,7 +79,7 @@ const finishedLayers = (p: { layers: [number, number][]; whole: boolean }) =>
 
 /** Windows branch: not run here. */
 const residentBytes = (pid: number) => new Promise<number>((done) => {
-  if (process.platform === 'win32') execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], (error, out) => done(error ? 0 : Number(out.trim().split('","').at(-1)!.replace(/\D/g, '')) * 1024))
+  if (process.platform === 'win32') execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true }, (error, out) => done(error ? 0 : Number(out.trim().split('","').at(-1)!.replace(/\D/g, '')) * 1024))
   else execFile('ps', ['-o', 'rss=', '-p', String(pid)], (error, out) => done(error ? 0 : Number(out.trim()) * 1024))
 })
 
@@ -90,7 +90,7 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
       ending: 'killed', message: '', declared: null, examples: [], found: new Map(), controlCaught: false, progress: null, summary: null,
       places: new Map(), nodes: [], states: [], trail: null, elapsedMs: 0,
     }
-    const child = spawn(program, [], { stdio: ['pipe', 'pipe', 'pipe'], env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {} })
+    const child = spawn(program, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {} })
     let ended = false, stop: Ending | null = null, errors = '', rest = '', closed = false
     const parents: { parent: number; step: string }[] = []
     let trying: { state: number; step: string | null } | null = null
@@ -143,6 +143,8 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
       run.elapsedMs = Math.round(performance.now() - startedAt)
       if (stop) run.ending = stop
       else if (code === 0 && ended) run.ending = 'finished'
+      // Windows has no signals: a process ended from outside has an ordinary exit code. A crash explains itself or has a system code.
+      else if (process.platform === 'win32' && code !== null && code !== 0 && code < 0x80000000 && !errors.trim()) run.ending = 'killed'
       else if (code !== null || /^SIG(TRAP|ILL|SEGV|BUS|ABRT|FPE)$/.test(signal ?? '') || error) run.ending = 'crash'
       run.message = error ?? (errors.trim() || (signal ? `ended by ${signal}` : code !== 0 ? `exit code ${code}` : ended ? '' : 'the map ended without its last line'))
       if (trying) {

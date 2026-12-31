@@ -74,7 +74,7 @@ const engineDir = (version: string) => join(cacheRoot(), 'engine', version)
 
 export function run(command: string, args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ code: number | null; out: string; /** Ended by a signal, for example Ctrl-C, instead of by itself. */ interrupted: boolean }> {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], timeout: opts.timeoutMs })
+    const child = spawn(command, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: opts.timeoutMs })
     let out = ''
     child.stdout.on('data', (d) => { out += d })
     child.stderr.on('data', (d) => { out += d })
@@ -83,8 +83,8 @@ export function run(command: string, args: string[], opts: { cwd?: string; env?:
     opts.signal?.addEventListener('abort', stop, { once: true })
     const end = (code: number | null, signal: string | null, more = '') => {
       opts.signal?.removeEventListener('abort', stop)
-      // 128 plus the number of the signal is how a program says that it stopped because of one.
-      done({ code, out: out + more, interrupted: signal !== null || opts.signal?.aborted === true || [129, 130, 137, 143].includes(code ?? 0) })
+      // 128 plus the number of the signal is how a program says that it stopped because of one; the last code is Ctrl-C on Windows.
+      done({ code, out: out + more, interrupted: signal !== null || opts.signal?.aborted === true || [129, 130, 137, 143, 0xC000013A].includes(code ?? 0) })
     }
     child.on('error', (e) => end(null, null, e.message))
     child.on('close', (code, signal) => end(code, signal))

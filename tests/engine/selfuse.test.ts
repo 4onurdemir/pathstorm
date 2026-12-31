@@ -12,7 +12,7 @@ import { findEngine } from '../../src/engine/toolchain.ts'
 import { currentEngine } from '../../src/engine/version.ts'
 import { codes, doc, explore, source, tempDir, writeMap, type Pieces } from './helpers.ts'
 
-const root = new URL('../../', import.meta.url).pathname
+const root = join(import.meta.dirname, '../..')
 const lines = (...events: object[]) => events.map((e) => `${JSON.stringify(e)}\n`).join('')
 const started = (pid: number) => ({ t: 'started', runId: 'r', mapHash: 'h', at: '', pid })
 /** A process number nobody has: of a process that has ended. */
@@ -38,7 +38,7 @@ test('a run that ends while it is being read is finished, not interrupted', asyn
   assert.equal((await readRun(dir)).state, 'finished')
 })
 
-test('Ctrl-C while compiling is an interrupted run and says nothing about the map', { skip: process.platform === 'win32' }, async () => {
+test('Ctrl-C while compiling is an interrupted run and says nothing about the map', { skip: process.platform === 'win32' && 'Windows cannot send Ctrl-C to one group of processes' }, async () => {
   const dir = writeMap(doc(), `${source()}\n// ${Date.now()} ${Math.random()}\n`), runDir = join(tempDir(), 'run'), engine = (await findEngine())!
   // An own process group, so that the signal reaches the tool and the compiler together, as a terminal does it.
   const tool = spawn(process.execPath, ['src/engine/cli.ts', 'explore', dir, '--unapproved', '--out', runDir], { cwd: root, stdio: 'ignore', detached: true })

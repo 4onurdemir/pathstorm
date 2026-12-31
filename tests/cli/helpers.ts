@@ -11,6 +11,15 @@ import type { Exploration, MapDoc, Result, Verdict } from '../../src/contract.ts
 import { loadMap } from '../../src/engine/mapFile.ts'
 import { readRun } from '../../src/engine/readRun.ts'
 
+/**
+ * What a program under test may see of this computer. Windows takes the home folder from USERPROFILE and
+ * would fall back to the real one; without SystemRoot programs do not start there.
+ */
+export function cleanEnv(home: string, more: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const keep = ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'PATHEXT', 'COMSPEC'].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]]))
+  return { ...Object.fromEntries(keep), HOME: home, USERPROFILE: home, LANG: 'en_US.UTF-8', ...more }
+}
+
 export const root = join(import.meta.dirname, '../..')
 const made: string[] = []
 after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }) })

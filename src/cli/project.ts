@@ -1,8 +1,9 @@
 /** Files of the tool inside the user's project. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { product } from '../product.ts'
+import { moveOver } from './move.ts'
 
 export const EXIT = { ok: 0, found: 1, usage: 2, notApproved: 3, undecided: 4, broken: 5, missing: 6 } as const
 
@@ -98,6 +99,6 @@ export function writeText(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.tmp`
   writeFileSync(temp, text)
-  renameSync(temp, path)
+  moveOver(temp, path)
 }
 export const writeJson = (path: string, value: unknown) => writeText(path, `${JSON.stringify(value, null, 2)}\n`)
