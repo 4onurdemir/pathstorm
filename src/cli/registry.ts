@@ -103,7 +103,7 @@ export const COMMANDS: Record<string, Command> = {
       command: text('"<command>"', 'runs only this test', 'yalnız bu testi koşan, projenin kendi komutu'),
       old: text('<folder|commit>', 'code with the bug; default: this project', 'hatalı kod; verilmezse projenin şu anki hali'),
       fixed: text('<folder|commit>', 'the repaired code', 'onarılmış kod'),
-      carry: text('a,b', 'files to put over a commit: the test, vendor', 'commit\'in üstüne konacak dosya ve klasörler: test, vendor, node_modules'),
+      carry: text('a,b', 'files to put over a commit', 'commit\'in üstüne konacak dosya ve klasörler: test, vendor, node_modules'),
       repeats: text('<n>', 'default: 3', 'her taraftaki koşu sayısı; verilmezse 3, en az 2'),
       timeout: text('<seconds>', 'per run; default: 120', 'bir koşu için saniye; verilmezse 120'),
     }, mcp: { slow: true }, run: c.testcheck,
@@ -112,7 +112,7 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
     flags: {
       config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN,
-      quick: yes('only findings and --steps, no comparison', 'karşılaştırma değil, hızlı bakış: yalnız bulgular ve --steps; çıkış kodu hiçbir zaman 0 olmaz'),
+      quick: yes('only findings and --steps', 'karşılaştırma değil, hızlı bakış: yalnız bulgular ve --steps; çıkış kodu hiçbir zaman 0 olmaz'),
       steps: text('a,b', 'for --quick', '--quick ile: haritanın değişen adımları'),
     },
     more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. docs/binding.md explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
