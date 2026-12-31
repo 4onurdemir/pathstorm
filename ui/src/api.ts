@@ -1,4 +1,4 @@
-import type { MapDoc, Result, RunDetail, RunEvent, RunSummary, Settings, Verdict } from './types.ts'
+import type { Decision, MapDoc, Result, RunDetail, RunEvent, RunSummary, Settings, Verdict } from './types.ts'
 
 export class ApiError extends Error { constructor(readonly kind: 'offline' | 'denied' | 'missing' | 'bad-data', message = kind as string) { super(message) } }
 
@@ -42,10 +42,24 @@ export const listRuns = async (): Promise<RunSummary[]> => (await json<{ runs: (
   // A server from before this shape: its counts are kept, and nothing is claimed as fixed.
   .map((r) => r.findings ? r : { ...r, before: r.verdict ?? null, after: null, findings: { confirmed: r.confirmed ?? 0, possible: r.possible ?? 0 }, fixed: 0, codeChanged: true })
 export const getRun = async (id: string): Promise<RunDetail> => {
-  if (embedded) return { state: 'finished', result: embedded }
+  if (embedded) {
+    const result = id === embedded.runId ? embedded : embedded.others?.[id]
+    if (!result) throw new ApiError('missing')
+    return { state: 'finished', result }
+  }
   const d = await json<RunDetail>(`/api/runs/${encodeURIComponent(id)}`)
   if (d.state === 'finished' && (d.result?.schema !== 1 || !Array.isArray(d.result.explorations))) throw new ApiError('bad-data')
   return d
+}
+
+/** The summary was replaced while this page showed the old one. */
+export class Replaced extends Error {}
+/** The only thing this page writes. Returns every decision of the summary as it is stored now. */
+export async function sendDecision(run: string, work: string, row: string, decision: Decision | null): Promise<Record<string, Decision>> {
+  const r = await fetch(`/api/runs/${encodeURIComponent(run)}/decisions`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ work, row, decision }) })
+  if (r.status === 409) throw new Replaced()
+  if (!r.ok) throw new ApiError(r.status === 401 || r.status === 403 ? 'denied' : 'offline', `HTTP ${r.status}`)
+  return ((await r.json()) as { decisions: Record<string, Decision> }).decisions
 }
 
 /**

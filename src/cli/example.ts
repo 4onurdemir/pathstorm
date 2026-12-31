@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { MapDoc, Ref } from '../contract.ts'
 import { loadRun, type Context, type FullRun, type Words } from '../report/run.ts'
 import { shortText } from '../report/text.ts'
+import { saveWork } from '../report/workStore.ts'
 import { keep } from './approval.ts'
 import { exitOf, type Args, type Ctx, type Outcome } from './commands.ts'
 import { readMap, withFrozen } from './frozen.ts'
@@ -69,6 +70,8 @@ async function place(p: Project, engine: EnginePart, name: string, code: string,
   const result = await withFrozen(map, (d) => engine.exploreMap(d, { runDir, runId, signal: ctx.signal, onEvent: (e) => { if (e.t === 'progress' && e.elapsedMs - last > 3000) { last = e.elapsedMs; ctx.log(t.exploring(e.states, e.depth, Math.round(e.elapsedMs / 1000))) } } }))
   const say = readJson<Sentences>(inLanguage(from, 'words', code))
   if (say) writeJson(join(runDir, 'words.json'), { findings: result.findings.flatMap((f) => (say.findings[f.ruleId] ? [{ id: f.id, ...say.findings[f.ruleId] }] : [])) } satisfies Words)
+  const work = inLanguage(from, 'work', code)
+  if (existsSync(work)) await saveWork(p, engine, await loadRun(p, engine, runId, code.startsWith('tr') ? 'tr' : 'en'), readJson(work), code.startsWith('tr') ? 'tr' : 'en', ctx.signal)
   return runId
 }
 

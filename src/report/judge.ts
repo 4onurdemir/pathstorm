@@ -15,7 +15,7 @@ export function strictVerdict(e: Exploration, r: Result): Verdict {
 }
 
 /** Confirmed on the old code, green on the fixed code, and the map with the fix holds the rule. */
-function isFixed(f: Finding, r: Result): boolean {
+export function isFixed(f: Finding, r: Result): boolean {
   const after = r.explorations.find((e) => e.variant === 'after')
   if (!f.fix || f.status !== 'confirmed' || !after?.controlRuleCaught) return false
   if (f.proof?.overlappedOld !== 'red' || f.proof.serialOld !== 'green' || f.proof.overlappedFixed !== 'green') return false

@@ -1,0 +1,52 @@
+{
+  "kind": "debug",
+  "title": "A user keeps more files than the plan allows.",
+  "recommendation": "Both orders pass through the cleanup job. Look in the logs for an upload that was both “cancelled” and “expired”.",
+  "rows": [
+    {
+      "id": "place-from-nothing",
+      "happens": "The quota is given back twice, and a third file takes a place that is not there.",
+      "finding": "F3",
+      "story": [
+        "Upload A begins.",
+        "A passes one hour.",
+        "Request A dies.",
+        "Upload B begins, the quota is full.",
+        "The cleanup job puts A on its list.",
+        "The user cancels A, the quota goes down by one.",
+        "Upload C begins, the quota is full again.",
+        "The cleanup job takes one more off the quota for A.",
+        "A begins again: three files where two are allowed."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "The cleanup job may give the quota back only if it changed the record itself."
+    },
+    {
+      "id": "wrong-count",
+      "happens": "Shorter: even with one upload the counter ends one too low.",
+      "finding": "F2",
+      "story": [
+        "Upload A begins.",
+        "A passes one hour.",
+        "The cleanup job puts A on its list.",
+        "The user cancels A and the quota is given back.",
+        "The cleanup job gives the quota back once more."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "A query that compares the counter with the real number of files shows who is affected."
+    }
+  ],
+  "notChecked": [
+    "The logs of the live system; nothing shows yet that these orders really happened",
+    "An admin page that changes the quota by hand",
+    "Disk errors"
+  ]
+}

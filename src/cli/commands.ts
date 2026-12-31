@@ -1,10 +1,11 @@
 /** All commands as functions. The command line and the MCP server call the same ones. */
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import type { Exploration, Finding, MapDoc } from '../contract.ts'
+import type { Exploration, Finding, MapDoc, Result } from '../contract.ts'
 import { reportHtml } from '../report/html.ts'
 import { loadRun, type Context, type FullRun, type Words } from '../report/run.ts'
-import { reportText, shortText } from '../report/text.ts'
+import { reportText, shortText, workNotes } from '../report/text.ts'
+import { saveWork, withWork } from '../report/workStore.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
 import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Variant } from '../scenarios/index.ts'
@@ -316,14 +317,26 @@ function missingSentences(run: FullRun): { id: string; fields: string[] }[] {
   })).filter((m) => m.fields.length > 0)
 }
 
+/** The other runs a summary speaks of; a single file has nobody to ask for them later. */
+async function others(s: Setup, run: FullRun): Promise<Record<string, Result>> {
+  const out: Record<string, Result> = {}
+  for (const [id, there] of Object.entries(run.result.work?.runs ?? {})) if (there && id !== run.runId) out[id] = (await loadRun(s.project, s.engine, id, s.lang)).result
+  return out
+}
+
 export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), runId = s.project.existingRun(str(args.run), args.words !== undefined || args.final ? 'write' : 'read', s.t.whichRun)
-  if (args.words !== undefined) {
-    let input = args.words
-    if (typeof input === 'string') { const raw = input === '-' ? await ctx.stdin() : readFileSync(resolve(ctx.cwd, input), 'utf8'); try { input = JSON.parse(raw) } catch (e) { throw new Stop(`not valid JSON: ${(e as Error).message}`) } }
-    addWords(s, runId, input)
+  const s = await open(ctx, args), runId = s.project.existingRun(str(args.run), args.words !== undefined || args.work !== undefined || args.final ? 'write' : 'read', s.t.whichRun)
+  const given = async (input: unknown): Promise<unknown> => {
+    if (typeof input !== 'string') return input
+    const raw = input === '-' ? await ctx.stdin() : readFileSync(resolve(ctx.cwd, input), 'utf8')
+    try { return JSON.parse(raw) } catch (e) { throw new Stop(`not valid JSON: ${(e as Error).message}`) }
   }
-  const run = await loadRun(s.project, s.engine, runId, s.lang), html = str(args.html)
+  if (args.words !== undefined) addWords(s, runId, await given(args.words))
+  if (args.work !== undefined) {
+    const done = await saveWork(s.project, s.engine, await loadRun(s.project, s.engine, runId, s.lang), await given(args.work), s.lang, ctx.signal)
+    for (const line of workNotes(done, s.lang)) ctx.log(line)
+  }
+  const run = await withWork(s.project, s.engine, await loadRun(s.project, s.engine, runId, s.lang), s.lang), html = str(args.html)
   if (args.final) {
     if (run.state !== 'finished' || !run.mapId) throw new Stop(s.t.noRunForMap(run.mapId ?? '?'), EXIT.missing)
     if (run.context?.example) throw new Stop(s.t.exampleNext(runId))
@@ -333,7 +346,7 @@ export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
     ctx.log(s.t.closed)
     ctx.log(s.t.openAtEnd(runId))
   }
-  if (html !== undefined) { const file = resolve(ctx.cwd, html); writeFileSync(file, reportHtml(run.result)); return { code: EXIT.ok, text: file, data: { runId, file } } }
+  if (html !== undefined) { const file = resolve(ctx.cwd, html); writeFileSync(file, reportHtml(run.result, undefined, await others(s, run))); return { code: EXIT.ok, text: file, data: { runId, file } } }
   return { code: exitOf(run.result.explorations), text: reportText(run, s.lang), data: { runId, state: run.state, result: run.result as unknown, changed: run.changed, bound: run.bound, approval: run.context?.approval ?? null } }
 }
 

@@ -1,0 +1,79 @@
+{
+  "kind": "design",
+  "title": "Aynı sayfa iki yerden istenirse tek iş, tek ücret",
+  "recommendation": "Açık işe katılmak tek başına yetmez. Bekleyeni sayma ve ölen işi devralma da birlikte girsin.",
+  "rows": [
+    {
+      "id": "paid-twice",
+      "happens": "Müşteri tek sayfa için iki kez öder.",
+      "finding": "F1",
+      "story": [
+        "Editör sayfayı ister.",
+        "İş kuyruğa girer.",
+        "Toplu ekran aynı sayfayı ister.",
+        "İkinci iş de kuyruğa girer.",
+        "Birinci iş biter, ücret kesilir.",
+        "İkinci iş biter, bir ücret daha kesilir."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Aynı sayfanın açık işi varsa yeni iş açma, ona katıl."
+    },
+    {
+      "id": "cancel-shared",
+      "happens": "Editörde iptal edince toplu ekran da sayfasız kalır mı?",
+      "path": [
+        "a_asks",
+        "a_launches",
+        "b_asks",
+        "a_cancels"
+      ],
+      "story": [
+        "Editör sayfayı ister.",
+        "İş kuyruğa girer.",
+        "Toplu ekran aynı sayfayı ister.",
+        "Kullanıcı editörde iptal eder."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "İptal, işi ancak bekleyen başka kimse yoksa kapatsın."
+    },
+    {
+      "id": "dead-request",
+      "happens": "İşi açan istek ölür, sayfayı bekleyen öteki yer ne olur?",
+      "path": [
+        "a_asks",
+        "a_dies",
+        "a_leaves",
+        "b_asks"
+      ],
+      "story": [
+        "Editör sayfayı ister.",
+        "İstek işi kuyruğa koyamadan ölür.",
+        "Kullanıcı editörü kapatır.",
+        "Toplu ekran aynı sayfayı ister."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Kuyruğa girmeden ölen işi, bekleyen kim varsa o devralsın."
+    }
+  ],
+  "questions": [
+    "Aynı sayfa farklı ayarlarla istenirse bu tek iş mi, iki iş mi?",
+    "Biri iptal ederken öteki bekliyorsa, iptal edene ne yazılsın?"
+  ],
+  "notChecked": [
+    "Aynı sayfanın farklı ayarlarla istenmesi",
+    "Aynı anda ikiden çok yer",
+    "Ücretin tutarı"
+  ]
+}

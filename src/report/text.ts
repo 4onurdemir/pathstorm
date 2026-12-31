@@ -3,7 +3,7 @@
  * what was loosened; open decisions; assumptions and numbers; confirmed, then possible bugs;
  * the fix; what was set aside.
  */
-import type { Binding, Exploration, Finding, MapDoc } from '../contract.ts'
+import type { Binding, Exploration, Finding, MapDoc, WorkView } from '../contract.ts'
 import { fieldLabel, valueText } from '../words.ts'
 import type { Lang } from '../cli/text.ts'
 import { reportWords, type Words } from './words.ts'
@@ -40,6 +40,9 @@ export function reportText(run: FullRun, lang: Lang): string {
   out.push(...withFixLine(run, w), ...bindingLines(r.binding, w, r.map))
   if (run.bound) out.push(...boundLines(run, w))
   out.push(`${w.notCovered}: ${r.notCovered.length ? r.notCovered.join('; ') : w.nothingNamed}`)
+
+  // The summary of the agent with what the user decided; only a run that has one shows it.
+  if (r.work) part(`${w.work}: ${r.work.work.title}`, workLines(r.work, w))
 
   // 2. Loosened or disputed.
   part(w.loosened, r.loosened.map((l) => `- ${l}`))
@@ -81,6 +84,19 @@ export function reportText(run: FullRun, lang: Lang): string {
   part(w.fix, fixes)
   part(w.dropped, r.findings.filter(isOut).map((f) => `- ${f.id} [${f.ruleId}] ${w.status[f.status]}: ${f.summary ?? f.actual}`))
   return out.join('\n')
+}
+
+function workLines({ work, checks, decisions }: WorkView, w: Words): string[] {
+  const rows = work.rows.map((row) => {
+    const check = checks[row.id], d = decisions[row.id], about = [d ? w.decided[d] : w.undecided, ...(check ? (check.breaks.length || row.finding ? [] : [w.breaksNone]) : [w.offMap])]
+    return `- ${row.id} [${about.join('; ')}] ${row.happens} ${row.advice}`
+  })
+  return [...rows, ...(work.questions?.length ? [`${w.questions}:`, ...work.questions.map((q) => `- ${q}`)] : []), ...(work.notChecked.length ? [`${w.notCovered}:`, ...work.notChecked.map((q) => `- ${q}`)] : [])]
+}
+/** Said to the agent when it hands the summary in. */
+export function workNotes(done: { rows: number; walked: number; offMap: string[]; harmless: string[]; undrawn: string[]; forgotten: string[] }, lang: Lang): string[] {
+  const w = reportWords[lang]
+  return [w.workSaved(done.rows, done.walked), ...([['offMap', w.workOff], ['harmless', w.workHarmless], ['undrawn', w.workUndrawn], ['forgotten', w.workForgotten]] as const).flatMap(([k, say]) => (done[k].length ? [say(done[k].join(', '))] : []))]
 }
 
 /** Without this line a fix that breaks a rule would vanish from the report of a cut run. */

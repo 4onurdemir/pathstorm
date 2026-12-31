@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { Result } from './types.ts'
 import { useT } from './i18n/index.ts'
 
-type Item = { kind: 'page' | 'bug' | 'rule' | 'step' | 'file' | 'gap'; text: string; to: string }
+type Item = { kind: 'page' | 'row' | 'bug' | 'rule' | 'step' | 'file' | 'gap'; text: string; to: string }
 export function Search({ r, pages, open, onClose, go }: { r: Result; pages: { id: string; label: string }[]; open: boolean; onClose: () => void; go: (p: string) => void }) {
   const t = useT(), box = useRef<HTMLDialogElement>(null), [q, setQ] = useState(''), [at, setAt] = useState(0)
   const items = useMemo(() => {
     const out: Item[] = pages.map((p) => ({ kind: 'page', text: p.label, to: p.id }))
+    r.work?.work.rows.forEach((x) => out.push({ kind: 'row', text: x.happens, to: `work/${x.id}` }))
     r.findings.forEach((f) => out.push({ kind: 'bug', text: f.harm, to: `bugs/${f.id}` }))
     r.map.rules.forEach((x) => out.push({ kind: 'rule', text: x.text, to: `rules/${x.id}` }))
     r.map.steps.forEach((x) => out.push({ kind: 'step', text: x.label, to: `map/${x.id}` }))
@@ -31,6 +32,6 @@ export function Search({ r, pages, open, onClose, go }: { r: Result; pages: { id
       }} />
     <ul id="hits" role="listbox">{hits.map((h, i) => <li key={h.kind + h.text + i} id={`hit-${i}`} role="option" aria-selected={i === at} onClick={() => choose(h)} onPointerMove={() => i !== at && setAt(i)}><span>{h.text}</span><small>{t.search.kinds[h.kind]}</small></li>)}</ul>
     {!hits.length && <p>{t.search.none(q)}</p>}
-    <p class="quiet">{t.search.keys}</p>
+    <p class="quiet">{r.work ? t.search.keysWork : t.search.keys}</p>
   </dialog>
 }

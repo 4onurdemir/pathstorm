@@ -1,0 +1,110 @@
+{
+  "kind": "scenarios",
+  "title": "Yükleme sırasında kullanıcının başına gelebilecekler",
+  "recommendation": "Önce temizlik görevini düzelt: ilk iki satır aynı UPDATE yüzünden oluyor.",
+  "rows": [
+    {
+      "id": "lost-file",
+      "happens": "“Tamam” yazısını gördüğü dosya kayboluyor.",
+      "finding": "F1",
+      "story": [
+        "A yüklemesi başlar.",
+        "Dosya diske iner.",
+        "Yükleme bir saati geçer.",
+        "Temizlik görevi yarım yüklemeleri listeler, A da listede.",
+        "A biter, kullanıcı “tamam” yazısını görür.",
+        "Temizlik görevi listesindeki A’yı siler."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Silmeden önce, aynı UPDATE içinde yüklemenin hâlâ yarım olduğuna bak."
+    },
+    {
+      "id": "quota-twice",
+      "happens": "Kotası iki kez geri veriliyor, ekranda yanlış sayı görüyor.",
+      "finding": "F2",
+      "story": [
+        "A yüklemesi başlar.",
+        "Yükleme bir saati geçer.",
+        "Temizlik görevi A’yı listesine alır.",
+        "Kullanıcı A’yı iptal eder, kota geri verilir.",
+        "Temizlik görevi A için kotayı bir kez daha geri verir."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Kotayı yalnız kaydı gerçekten değiştiren geri versin."
+    },
+    {
+      "id": "cancel-while-writing",
+      "happens": "Dosya inmişken iptal ediyor. Dosya diskte kalır mı?",
+      "path": [
+        "a_begin",
+        "a_write",
+        "a_cancel",
+        "a_finish"
+      ],
+      "story": [
+        "A yüklemesi başlar.",
+        "Dosya diske iner.",
+        "Kullanıcı iptal eder.",
+        "A isteği sona gelir."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Kodda değişiklik gerekmiyor. Bu sırayı bir testle koru."
+    },
+    {
+      "id": "request-dies",
+      "happens": "Yükleme yarıda ölürse yeri bir süre dolu kalıyor.",
+      "path": [
+        "a_begin",
+        "a_dies",
+        "a_ages",
+        "job_reads",
+        "job_removes"
+      ],
+      "story": [
+        "A yüklemesi başlar.",
+        "A isteği yarıda ölür.",
+        "Bir saat geçer.",
+        "Temizlik görevi A’yı bulur.",
+        "Görev A’yı siler, yer açılır."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Bir saat beklemek kabul mü, karar ver."
+    },
+    {
+      "id": "disk-full",
+      "happens": "Disk doluyken yükleme yapıyor.",
+      "story": [
+        "A yüklemesi başlar, kota düşer.",
+        "Disk dolu olduğu için yazma hata verir.",
+        "İstek hatayla biter, kayıt “yükleniyor” kalır."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Haritada disk hatası yok. Bunu gerçek kodda bir testle dene."
+    }
+  ],
+  "notChecked": [
+    "Dolu disk ve öteki disk hataları",
+    "İptal isteğinin dosyayı silemeden ölmesi",
+    "Aynı anda ikiden çok yükleme"
+  ]
+}

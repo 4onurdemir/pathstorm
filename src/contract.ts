@@ -110,6 +110,42 @@ export type Finding = {
   fix?: { summary: string; diff: string; newlyAllowed: string[]; testedOnMapFirst: boolean }
 }
 
+/** What the person decided about a row: do it, knew it already, not needed. */
+export type Decision = 'plan' | 'known' | 'no'
+export type WorkKind = 'scenarios' | 'debug' | 'design' | 'audit'
+export type WorkRow = {
+  id: string; /** What the user goes through, one sentence. */ happens: string
+  finding?: string; /** Steps of the map; walked on it before they are shown. */ path?: string[]
+  story: string[]; often?: string
+  known: 'new' | 'known' | 'has-test' | 'unknown'
+  status: 'possible' | 'confirmed' | 'found-in-design' | 'idea'
+  test?: { state: 'red' | 'green' | 'none'; where?: string }
+  advice: string
+  /** For an audit: the section it belongs to, and the run it comes from if that is another one. */
+  section?: string; run?: string
+}
+/** The agent's summary of the whole work. In `debug` the title is the symptom. */
+export type Work = {
+  kind: WorkKind; title: string; rows: WorkRow[]; recommendation?: string; notChecked: string[]
+  questions?: string[]; sections?: { id: string; title: string; run?: string }[]
+}
+/** A row's way as it was really walked on the map. `ends`: nothing can happen after it. */
+export type WorkCheck = { side: 'before' | 'after'; start: StateView; path: PathStep[]; breaks: string[]; ends: boolean; nodes?: number[]; afterFix?: AfterFix }
+export type WorkRun = {
+  title: string; before: Verdict | null; after: Verdict | null; binding: Binding; notCovered: string[]
+  findings: Record<string, { status: Status; ruleId: string; proof: 'red' | 'fixed' | null }>
+}
+export type WorkView = {
+  /** Names this version of the summary. A decision about an older one is refused. */
+  id: string
+  work: Work; checks: Record<string, WorkCheck>
+  /** Per run: situations to add to its `sample`, so that every way above can be drawn on it. */
+  dots: Record<string, { before?: SampleNode[]; after?: SampleNode[] }>
+  /** Null: the run is gone. */
+  runs: Record<string, WorkRun | null>
+  decisions: Record<string, Decision>
+}
+
 export type Result = {
   schema: 1; runId: string; /** The engine this run used. */ engine?: { name: 'blood'; version: string }
   map: MapDoc; mapHash: string; startedAt: string; finishedAt: string
@@ -124,6 +160,8 @@ export type Result = {
   fixDiff?: { newlyAllowed: string[]; newlyRefused: string[] } | null
   findings: Finding[]
   loosened: string[]; pendingDecisions: string[]; notCovered: string[]
+  /** Extra: the agent's summary, read from work.json and decisions.json beside the result. */
+  work?: WorkView
 }
 
 export type PhaseName = 'explore' | 'safeguards' | 'assumptions' | 'bind' | 'prove' | 'fix' | 'recheck' | 'report'

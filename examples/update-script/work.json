@@ -1,0 +1,134 @@
+{
+  "kind": "audit",
+  "title": "When the update script is cut short",
+  "recommendation": "Leave the marker for last: the way back removes it only after everything else is on the disk.",
+  "sections": [
+    {
+      "id": "install",
+      "title": "Installation (update.sh)"
+    },
+    {
+      "id": "back",
+      "title": "Way back (go-back.sh)"
+    },
+    {
+      "id": "watch",
+      "title": "Watchdog (watchdog.sh)"
+    }
+  ],
+  "rows": [
+    {
+      "id": "power",
+      "happens": "After a power cut the program does not start, and nothing comes to repair it.",
+      "section": "install",
+      "finding": "F1",
+      "story": [
+        "The update begins.",
+        "A backup is made.",
+        "The “running” marker is written.",
+        "The database moves to version 3.",
+        "The power goes and the marker, not yet on the disk, is lost."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Sync the marker to the disk before the database is touched."
+    },
+    {
+      "id": "empty-marker",
+      "happens": "The machine can never be updated again.",
+      "section": "install",
+      "finding": "F5",
+      "story": [
+        "The update begins.",
+        "A backup is made.",
+        "The script is killed while it writes the marker and leaves an empty file.",
+        "Five minutes pass. The watchdog takes the empty marker for “no update”."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Write the marker beside its place, then move it there."
+    },
+    {
+      "id": "half-repair",
+      "happens": "A repair that is cut short leaves half a database.",
+      "section": "back",
+      "finding": "F3",
+      "story": [
+        "The update begins.",
+        "A backup is made.",
+        "The marker is written.",
+        "Five minutes pass.",
+        "The watchdog begins a repair.",
+        "It removes the marker first.",
+        "The update is killed.",
+        "The watchdog is killed while it copies the database."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Remove the marker last, so that the next check can start over."
+    },
+    {
+      "id": "too-old",
+      "happens": "A slow update throws the machine two versions back.",
+      "section": "back",
+      "finding": "F2",
+      "story": [
+        "The update begins.",
+        "A backup is made.",
+        "The marker is written.",
+        "Five minutes pass, the migration is still going on.",
+        "The watchdog takes the update for dead.",
+        "It removes the marker.",
+        "It puts the backup back.",
+        "It returns to the version in the old note."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Go back to the version that the marker names."
+    },
+    {
+      "id": "undone",
+      "happens": "After “installed” the old database comes back.",
+      "section": "watch",
+      "finding": "F4",
+      "story": [
+        "The update begins.",
+        "A backup is made.",
+        "The marker is written.",
+        "The database moves to version 3.",
+        "The previous version is noted.",
+        "The program is switched to version 3.",
+        "The new version starts.",
+        "Five minutes are over.",
+        "The watchdog begins a repair.",
+        "The update ends and says “installed”.",
+        "The watchdog removes the marker.",
+        "The watchdog puts the old backup back."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Use a lock that is held until the last process ends, not the five minute rule."
+    }
+  ],
+  "notChecked": [
+    "A full disk",
+    "Two watchdogs at once",
+    "What users enter while the update is running",
+    "Updates after version 3"
+  ]
+}

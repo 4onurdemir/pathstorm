@@ -27,6 +27,7 @@ export function tools(): Tool[] {
     if (k.rest) properties[k.rest] = { type: 'array', items: { type: 'string' }, description: 'for example ["guide", "list"]' }
     if (name === 'needed') properties.answers = { type: 'object', description: 'the answers; leave out to get the questions' }
     if (name === 'report') properties.words = { type: 'object', description: COMMANDS.report!.flags.words!.en }
+    if (name === 'report') properties.work = { type: 'object', description: `${COMMANDS.report!.flags.work!.en}. ${COMMANDS.report!.more!}` }
     return {
       name, description: k.en + (k.mcp!.slow ? ' May answer "still running" with a number for "more".' : ''),
       inputSchema: { type: 'object', properties: { ...properties, project: WHERE, lang: { type: 'string', enum: ['en', 'tr'] } }, required: name === 'approve' ? ['reply'] : k.takes.includes('finding') || name === 'new' ? k.takes : k.rest ? [k.rest] : [], additionalProperties: false },

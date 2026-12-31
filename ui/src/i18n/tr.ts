@@ -4,6 +4,24 @@ const n = (v: number) => v.toLocaleString('tr-TR')
 const tr: Messages = {
   code: 'tr', n, written: (language) => `Bu denemenin metinleri şu dilde: ${language}.`, yes: 'evet', no: 'hayır',
   nav: { overview: 'Özet', bugs: 'Hatalar', rules: 'Kurallar', changes: 'Kod değişiklikleri', unchecked: 'Denetlenmeyenler', map: 'Harita', runs: 'Tüm denemeler', search: 'Ara', main: 'Deneme bölümleri' },
+  work: {
+    tab: { scenarios: 'Senaryolar', debug: 'Belirti', design: 'Tasarım', audit: 'Denetim' },
+    head: { happens: 'Kullanıcı ne yaşar', known: 'Yeni mi', test: 'Test', decision: 'Kararın' },
+    debugLead: (k) => (k === 1 ? 'Buraya götürebilecek bir sıra var. Sonuçtan geriye doğru oku.' : `Buraya götürebilecek ${n(k)} sıra var. Sonuçtan geriye doğru oku.`),
+    auditLead: (c, p) => `${n(c)} kanıtlı, ${n(p)} olası bulgu.`, waitingQuestions: (k) => `${n(k)} soru cevabını bekliyor`,
+    recommendation: 'Öneri', questions: 'Cevabını bekleyenler', proven: 'Kanıtlı', open: 'Olası', other: 'Öteki satırlar', noRows: 'Buraya satır yazılmadı.', readOnly: 'Yalnız okundu, harita kurulmadı.', gone: 'Bu deneme artık yok.',
+    empty: 'Liste boş.', known: { new: 'Yeni', known: 'Biliniyordu', 'has-test': 'Testi var', unknown: 'Bilinmiyor' },
+    evidence: { fixed: 'Düzeltildi', proved: 'Gerçek kodda bozuldu', red: 'Test kırmızı', green: 'Test yeşil', none: 'Henüz test yok' },
+    evidenceLong: { fixed: 'Gerçek kod bu sırayla bozuluyordu, düzeltilmiş kod bozulmuyor.', proved: 'Gerçek kod bu sırayla çalıştırıldı ve kuralı bozdu.', red: 'Ajanın yazdığına göre test kırmızı.', green: 'Ajanın yazdığına göre test geçiyor.', none: 'Bu sıra gerçek kodda denenmedi.' },
+    offMap: 'Haritada denenmedi', offMapLong: 'Haritada bu adımlar yok. Sıra, ajanın kendi anlatımı.', noBreakShort: 'Haritada denendi, bozulan kural yok', noBreak: 'Haritada denendi: bu sırada bozulan kural yok.', stuck: 'Bundan sonra iş hiç ilerleyemiyor.', breaks: 'Bozulan kural', symptom: 'Belirti burada görülüyor.',
+    advice: 'Öneri', isNew: 'Yeni mi', often: 'Ne sıklıkta', oftenUnknown: 'Bilinmiyor', test: 'Test', state: 'Durum', states: { possible: 'Olası', confirmed: 'Kanıtlı', 'found-in-design': 'Tasarımda bulundu', idea: 'Denenen soru' }, details: 'Hatanın ayrıntısı',
+    orders: 'Değişiklikten önce ya da sonra', before: 'Önce', after: 'Sonra', playBack: 'Geriye oynat', earlier: 'Daha önce', later: 'Daha sonra', pieces: 'Adımlar',
+    decide: 'Bu satır için kararın', plan: 'Plana al', knew: 'Biliyorduk', no: 'Gerek yok', decided: { plan: 'Plana alındı', known: 'Biliyorduk', no: 'Gerek yok' },
+    progress: (d, of) => `${n(of)} satırdan ${n(d)} karar`, toList: 'İş listesi', undo: 'Geri al', notSaved: 'Karar kaydedilemedi. Yeniden dene.', replaced: 'Liste değişmiş. Yenisi gösteriliyor.', readOnlyFile: 'Bu bir kopya. Karar, yerel pencerede verilir.',
+    untried: (k) => `${n(k)} konu denenmedi`, untriedTitle: 'Ajanın yazdıkları', untriedNone: 'Ajan buraya bir şey yazmadı. Bu, her şeye bakıldığı anlamına gelmez.', untriedRows: 'Haritada denenmeyen satırlar', keys: '1, 2, 3 karar verir. N ve P satırı değiştirir. Ok tuşları adımlarda gezer, boşluk oynatır.', keysFile: 'N ve P satırı değiştirir. Ok tuşları adımlarda gezer, boşluk oynatır.',
+    listTitle: 'İş listen', listEmpty: 'Henüz plana alınan yok.', back: 'Satırlara dön', copy: 'Listeyi kopyala', copied: 'Kopyalandı', copyFailed: 'Burada kopyalamaya izin yok. Aşağıdaki metni seç.', planned: 'Plana alınanlar', waiting: 'Karar bekleyenler', order: 'Sıra',
+    counted: (d, of) => `${n(of)} satırdan ${n(d)} tanesine karar verildi`, loading: 'Bu satırın haritası açılıyor',
+  },
   opening: {
     replay: (t) => `Bitmiş bir denemenin tekrarı. Gerçeği ${t} sürdü.`,
     reached: 'farklı duruma ulaşıldı', skip: 'Geç', skipHint: 'Herhangi bir tuş ya da tıklama geçer',
@@ -96,7 +114,7 @@ const tr: Messages = {
     title: 'Yollar deneniyor', states: 'duruma ulaşıldı', edges: 'Denenen adım', depth: 'Adım derinliği', bad: 'Şimdiye kadar kuralı bozan', exactNote: 'Biten halkaların sayısı kesin, dış halka hâlâ büyüyor. Noktalar raporla gelir.', found: (r, k) => `${n(k)} adımda olası hata: ${r}`, note: 'Halkalar ilerleme mesajlarından tahmin ediliyor. Kesin sayılar ve noktalar raporla gelir.', lost: 'Bağlantı koptu. Yeniden deneniyor.', interrupted: 'Bu deneme yarıda kesildi', interruptedBody: 'Hiç bitmedi, bu yüzden ulaşmadığı yollar hakkında bir şey söylemez. Bulduğu olası hatalar geçerli.', waiting: 'İlk mesaj bekleniyor', partial: 'Deneme bitmeden hiçbir şey kesin değil.', open: 'Raporu aç',
     phases: { explore: 'Bütün yollar deneniyor', safeguards: 'Önlemler tek tek kapatılıyor', assumptions: 'Varsayımlar sınanıyor', bind: 'Gerçek kodla karşılaştırılıyor', prove: 'Gerçek kodda kanıtlanıyor', fix: 'Düzeltiliyor', recheck: 'Düzeltilmiş harita deneniyor', report: 'Rapor yazılıyor' },
   },
-  search: { title: 'Git', placeholder: 'Hata, kural, adım, dosya', none: (q) => `“${q}” ile eşleşen bir şey yok.`, kinds: { page: 'Sayfa', bug: 'Hata', rule: 'Kural', step: 'Adım', file: 'Dosya', gap: 'Denetlenmedi' }, keys: '1–6 tuşları sayfaları açar.' },
+  search: { title: 'Git', placeholder: 'Hata, kural, adım, dosya', none: (q) => `“${q}” ile eşleşen bir şey yok.`, kinds: { page: 'Sayfa', row: 'Satır', bug: 'Hata', rule: 'Kural', step: 'Adım', file: 'Dosya', gap: 'Denetlenmedi' }, keys: '1–6 tuşları sayfaları açar.', keysWork: 'Enter açar.' },
   errors: {
     offline: 'Yerel sunucu yanıt vermiyor', offlineBody: (bin) => `“${bin} open” ile yeniden başlat, sonra tekrar dene.`, denied: 'Bu bağlantı artık geçerli değil', deniedBody: (bin) => `Yenisini almak için “${bin} open” çalıştır.`, missing: 'Böyle bir deneme yok', missingBody: 'Silinmiş olabilir.', 'bad-data': 'Bu rapor okunamıyor', 'bad-dataBody': (bin) => `Sonuç dosyası bozuk ya da başka bir sürümden. “${bin} report” komutunu yeniden çalıştır.`, retry: 'Yeniden dene',
   },

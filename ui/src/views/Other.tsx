@@ -1,5 +1,6 @@
 import { Fragment } from 'preact'
-import type { Result } from '../types.ts'
+import type { Result, WorkView } from '../types.ts'
+import { inOrder, untried } from '../work.ts'
 import { useT } from '../i18n/index.ts'
 import { bindingPart, Mark, Refs, ruleText, stepLabel } from '../parts.tsx'
 import { cannotBreak, onlyPlanned, ordered, reasons, summary } from '../judge.ts'
@@ -49,13 +50,24 @@ export function Changes({ r, go }: P) {
   return <><h1>{t.changes.title}</h1>{list.map((f) => <article key={f.id}><h2>{t.changes.forBug}: <a href={go(`bugs/${f.id}`)}>{f.harm}</a></h2><Fix f={f} r={r} bare /></article>)}</>
 }
 
-export function Unchecked({ r }: P) {
+/** What the summary itself leaves open, before what the map leaves open. */
+function Untried({ r, w, go }: P & { w: WorkView }) {
+  const t = useT(), rows = untried(inOrder(w, r.runId)), others = Object.entries(w.runs).filter(([id, x]) => x && id !== r.runId && x.notCovered.length)
+  return <>
+    <section><h2>{t.work.untriedTitle}</h2>{w.work.notChecked.length ? <ul>{w.work.notChecked.map((x) => <li key={x}>{x}</li>)}</ul> : <p>{t.work.untriedNone}</p>}</section>
+    {!!rows.length && <section><h2>{t.work.untriedRows}</h2><ul>{rows.map((x) => <li key={x.row.id}><a href={go(`work/${x.row.id}`)}>{x.row.happens}</a></li>)}</ul></section>}
+    {others.map(([id, x]) => <section key={id}><h2>{x!.title}</h2><ul>{x!.notCovered.map((y) => <li key={y}>{y}</li>)}</ul></section>)}
+  </>
+}
+
+export function Unchecked({ r, go }: P) {
   const t = useT(), { latest, now } = summary(r), b = t.binding[r.binding.state]
   const mute = r.map.rules.filter((x) => cannotBreak(latest, x.id))
   const untested = r.map.rules.filter((x) => !mute.includes(x) && (latest?.rules.find((o) => o.id === x.id)?.outcome ?? 'untested') === 'untested')
   const hits = latest?.boundsHit ?? [], why = reasons(latest, r, t)
   return <>
     <h1>{t.unchecked.title}</h1><p class="lead">{t.unchecked.body}</p>
+    {r.work && <Untried r={r} w={r.work} go={go} />}
     {(!!why.length || now.doubt) && <section><h2>{t.unchecked.reason}</h2><ul>{why.map((x) => <li key={x}>{x}</li>)}{now.doubt && <li>{t.doubt[now.doubt]}</li>}</ul></section>}
     {!!latest?.recovery?.hopeless && <section><h2>{t.unchecked.hopeless}</h2><p>{t.unchecked.hopelessLine(latest.recovery.hopeless)}</p></section>}
     <section><h2>{t.unchecked.outside}</h2>{r.notCovered.length ? <ul>{r.notCovered.map((x) => <li key={x}>{x}</li>)}</ul> : <p>{t.unchecked.nothingListed}</p>}</section>

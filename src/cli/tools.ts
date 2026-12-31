@@ -1,6 +1,6 @@
 /** The seam between the commands and the engine and binding modules. Tests put a fake engine here. */
 import { fileURLToPath } from 'node:url'
-import type { RunOnDisk } from '../engine/index.ts'
+import type { Drawn, RunOnDisk, Walk } from '../engine/index.ts'
 import type { MapDoc, Result, RunEvent } from '../contract.ts'
 
 /** One reading of a map; `json` and `source` are the texts the hash was made of. */
@@ -12,6 +12,10 @@ export type EnginePart = {
   checkMap(dir: string): Promise<{ ok: boolean; mapHash: string; problems: string[]; notes: string[]; /** Names and values without words in map.json. */ wordless?: string[]; /** Repairs that no fault cuts. Advice only. */ uncut?: { uncut: string[]; unmarked: string[] } }>
   exploreMap(dir: string, opts: ExploreCall): Promise<Result>
   exportTransitions(dir: string, opts?: { fixes?: string[]; off?: string[] }): Promise<string | readonly string[]>
+  /** Walks written ways on the map, without exploring it. */
+  walkWays(dir: string, ways: { key: string; steps: string[] }[], fixes?: string[]): Promise<Walk[]>
+  /** The sample of an exploration once more, with these ways among its dots. */
+  drawWays(dir: string, ways: Walk[], o: { fixes?: string[]; states: number; signal?: AbortSignal }): Promise<Drawn | null>
   readRun(dir: string): Promise<RunOnDisk>
   newRunId(): string
   selftest(): Promise<{ ok: boolean; checks: SelfCheck[] }>
