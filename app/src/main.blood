@@ -4,7 +4,7 @@ namespace pathstorm
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
     provide { pathstorm.cli.Work.Live } {
         match pathstorm.cli.reply_to(std.os.args(), pathstorm.cli.home_dir()) {
-            .Serve => 5,
+            .Serve => provide { std.tasks.PoolTasks } { pathstorm.mcp.serve() },
             .Say { code, out, err } => pathstorm.cli.print_reply(code, out, err),
         }
     }

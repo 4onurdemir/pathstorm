@@ -1,0 +1,117 @@
+/// Commands that an agent started. Each runs as a process of its own, this same program with a command line: it cannot take the server down,
+/// it cannot write between the lines of the protocol, and it can be stopped.
+namespace pathstorm.mcp
+
+/// A command and what is known about it.
+pub struct Job { pub id: u64, pub out: str, pub err: str, pub done: bool = false, pub code: u64 = 0, pub text: str = "" }
+
+struct Running { id: u64, child: std.sys.IoChild }
+
+pub struct Jobs {
+    priv program: str
+    /// A folder of the server, only for the user, with what the commands print.
+    priv folder: str
+    priv all: Vec<Job>
+    priv running: Vec<Running>
+    priv count: u64
+}
+
+/// More at once would only make each of them slower.
+const MOST_RUNNING: u64 = 6
+const MOST_KEPT: u64 = 50
+
+pub fn Jobs.new(program: str, folder: str) -> Jobs { Jobs { program: program.clone(), folder: folder.clone(), all: [], running: std.Vec.new_linear<Running>(), count: 0 } }
+
+pub fn Jobs.is_busy(j: Jobs) -> bool { !std.Vec.is_empty_linear(j.running) }
+pub fn Jobs.find(j: Jobs, id: u64) -> Option<Job> {
+    for x in j.all { if x.id == id { return .Some(x.clone()) } }
+    .None
+}
+
+/// The number of the new job.
+pub fn Jobs.start(mut j: Jobs, call: Call) -> u64 needs { std.sys.Fs, std.sys.Process } fails { BadCall } {
+    if std.Vec.len_linear(j.running) >= MOST_RUNNING { fail BadCall { text: "$MOST_RUNNING commands are running already; wait for one of them with \"more\"" } }
+    if !call.folder.is_empty() && (!call.folder.starts_with("/") && !call.folder.contains(":") || !pathstorm.cli.there(call.folder)) {
+        fail BadCall { text: "\"project\" has to be the absolute path of a folder that is there" }
+    }
+    j.count += 1
+    let id = j.count
+    let job = Job { id, out: std.path.join(j.folder, "$id.out"), err: std.path.join(j.folder, "$id.err") }
+    let cmd = std.sys.command(j.program)
+    for a in call.args { std.sys.arg(mut cmd, a) }
+    if call.answers is .Some(answers) {
+        let path = std.path.join(j.folder, "$id.json")
+        std.sys.write_text(path, answers) catch { std.sys.IoError { kind, .. } => fail BadCall { text: "$path: ${kind.message()}" } }
+        std.sys.arg(mut cmd, path)
+    }
+    if !call.folder.is_empty() { std.sys.in_dir(mut cmd, call.folder) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: job.out.clone() }, stderr: .File { path: job.err.clone() }, own_group: true, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { kind, path } => fail BadCall { text: "$path: ${kind.message()}" } }
+    std.Vec.push_linear(mut j.running, Running { id, child: move child })
+    j.all.push(job)
+    j.forget_old()
+    id
+}
+
+/// Old answers are let go, running commands never.
+fn Jobs.forget_old(mut j: Jobs) needs { std.sys.Fs } {
+    while j.all.len() > MOST_KEPT {
+        let .Some(at) = j.all.find_index({ x => x.done }) else { return }
+        let _ = j.all.remove(at) catch { NotFound { .. } => return }
+    }
+}
+
+/// Looks which commands have ended since the last time.
+pub fn Jobs.look(mut j: Jobs) needs { std.sys.Fs, std.sys.Process } {
+    let before = std.mem.replace(mut j.running, move std.Vec.new_linear<Running>())
+    for r in move before {
+        let Running { id, child } = move r
+        let over = try { child.try_wait()?.is_some() } catch { std.sys.IoError { .. } => true }
+        if !over { std.Vec.push_linear(mut j.running, Running { id, child: move child }); continue }
+        let exit = std.sys.IoChild.close_exit(move child) catch { std.sys.IoError { .. } => .Unknown }
+        j.ended(id, exit)
+    }
+}
+
+fn Jobs.ended(mut j: Jobs, id: u64, exit: std.sys.Exit) needs { std.sys.Fs } {
+    for x in mut j.all {
+        if x.id != id { continue }
+        let out = read_lossy(x.out)
+        let err = read_lossy(x.err)
+        x.done = true
+        x.code = if exit is .Code { code } { code.to_u64() } else { pathstorm.cli.BROKEN.to_u64() }
+        // An answer stands in the output; only a failure is told on the other side.
+        x.text = std.text.trim(if out.trim().is_empty() { err } else { out })
+        if x.code > pathstorm.cli.MISSING.to_u64() || !(exit is .Code { .. }) { x.text = "The tool itself broke; this says nothing about the plan or the code.\n${x.text}" }
+        for path in [x.out.clone(), x.err.clone(), x.out.replace(".out", ".json")] { std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => () } }
+    }
+}
+
+fn read_lossy(path: str) -> str needs { std.sys.Fs } { std.sys.decode_utf8_lossy(std.sys.Fs.read(path) ?? []) }
+
+/// The last line of progress, if there is one.
+pub fn Job.progress(x: Job) -> str needs { std.sys.Fs } {
+    let last = ""
+    for l in read_lossy(x.err).lines() { if !l.trim().is_empty() { last = std.text.trim(l) } }
+    last
+}
+
+/// Ends one command with everything it started.
+pub fn Jobs.stop(mut j: Jobs, wanted: u64) needs { std.sys.Process } {
+    let before = std.mem.replace(mut j.running, move std.Vec.new_linear<Running>())
+    for r in move before {
+        let Running { id, child } = move r
+        if id != wanted { std.Vec.push_linear(mut j.running, Running { id, child: move child }); continue }
+        std.sys.IoChild.abort(move child)
+        for x in mut j.all { if x.id == id { x.done = true; x.code = pathstorm.cli.UNSURE.to_u64(); x.text = "stopped before it had a result" } }
+    }
+}
+
+/// Ends all of them.
+pub fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
+    let Jobs { running, .. } = move j
+    for r in move running {
+        let Running { child, .. } = move r
+        std.sys.IoChild.abort(move child)
+    }
+}
