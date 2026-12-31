@@ -47,7 +47,7 @@ export const COMMANDS: Record<string, Command> = {
   example: {
     takes: ['example'], en: 'Put an example into this project, code included, and explore it. Without a name: file-upload.', tr: 'Bir örneği koduyla birlikte bu projeye koyar ve dener. Ad yazılmazsa: file-upload.',
     flags: {
-      proof: yes('also show the bugs in the real code; needs MySQL and downloads mysql2 into a temporary folder', 'hataları gerçek kodda da göster; MySQL ister, mysql2 paketini geçici klasöre indirir'),
+      proof: yes('also show the bugs in the real code; needs MySQL, downloads mysql2', 'hataları gerçek kodda da göster; MySQL ister, mysql2 paketini geçici klasöre indirir'),
       yes: yes('the user agreed to that download', 'kullanıcı bu indirmeyi kabul etti'),
     }, mcp: { slow: true }, run: example,
   },
@@ -71,12 +71,12 @@ export const COMMANDS: Record<string, Command> = {
   },
   explore: {
     takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok, or --draft for a small doubt of your own.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir; kendi küçük şüphen için --draft yeter.',
-    flags: { draft: yes('without the user\'s ok; only with "stakes": "low" in map.json; never clean, proved or final', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
+    flags: { draft: yes('no ok needed; only with "stakes": "low" in map.json; never clean or proved', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
     takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok or a draft.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
     flags: {
-      level: text('step|pair|triple', 'cover every step (default), two or three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
+      level: text('step|pair|triple', 'cover one (default), two or three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
       count: text('<n>', 'at most so many in each part (default 10), or scenarios in all', 'her bölümde en çok bu kadar (verilmezse 10); öteki biçimlerde yalnız en değerli n senaryo'),
       format: text('brief|table|csv|gherkin|json', 'default: brief; the others write whole scenarios', 'verilmezse brief; ötekiler her sırayı tam bir senaryo olarak yazar, json her satıra bir tane'),
       rule: text('<id>', 'brief form: only orders that break this rule, or "stuck"', 'kısa biçimde: yalnız bu kuralı ya da "stuck" kuralını bozan sıralar'),
@@ -87,7 +87,7 @@ export const COMMANDS: Record<string, Command> = {
     flags: { count: text('<n>', 'at most so many questions; default 7', 'en çok bu kadar soru; verilmezse 7') }, mcp: { slow: true, readOnly: true }, run: c.openQuestions,
   },
   tests: {
-    takes: ['map'], en: 'Test recipes for scenarios: steps, where requests meet, how to hold them there. You write the test, then testcheck.', tr: 'Her senaryo için test tarifi: dosya ve satırıyla adımlar, isteklerin nerede çakıştığı ve orada nasıl tutulacağı, kırmızının ne zaman sayılacağı. Testi sen yazarsın, sonra testcheck çalıştırırsın.',
+    takes: ['map'], en: 'Test recipes for scenarios. You write the test, then testcheck.', tr: 'Her senaryo için test tarifi: dosya ve satırıyla adımlar, isteklerin nerede çakıştığı ve orada nasıl tutulacağı, kırmızının ne zaman sayılacağı. Testi sen yazarsın, sonra testcheck çalıştırırsın.',
     flags: {
       scenario: text('a,b', 'ids from "scenarios"', '"scenarios" komutunun verdiği numaralarla bu senaryolar'),
       top: text('<n>', 'default: 5', 'ilk n tanesi; verilmezse 5'),
@@ -126,7 +126,7 @@ export const COMMANDS: Record<string, Command> = {
     flags: {
       html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}'),
       work: text('<file|->', 'your summary, the list the user reads first; section 6 of the skill has its form', 'işin özeti, kullanıcının ilk gördüğü liste; biçimi aşağıda. Her yol haritada oynatılıp denetlenir'),
-      final: yes('this ends the work the user agreed to, once every finding has its sentences; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
+      final: yes('ends the work the user agreed to; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
     }, more: `--work, for example:\n${show(WORK_HELP)}\nkind: scenarios, debug (the title is the symptom), design, audit. known: new, known, has-test, unknown. status: possible, confirmed, found-in-design, idea. A row without path and without finding is shown as not tried on the map. Also possible: "questions" (texts that wait for an answer), "sections" ([{"id","title","run"}]) with "section" on a row, and "run" on a row that comes from another run. The user's decisions are in the report: plan, known, no.`, mcp: {}, run: c.report,
   },
   open: {
