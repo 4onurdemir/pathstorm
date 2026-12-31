@@ -30,6 +30,9 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
   const token = randomBytes(32).toString('base64url'), want = Buffer.from(`Bearer ${token}`)
   const mayRead = (q: IncomingMessage) => { const got = Buffer.from(q.headers.authorization ?? ''); return got.length === want.length && timingSafeEqual(got, want) }
   let port = 0, streams = 0, lastUse = Date.now(), language = o.language ?? o.lang
+  // A window that was started and has not called yet. What it should show is told to it when it does.
+  let expected = 0, waiting: string | null = null
+  const onItsWay = () => Date.now() - expected < 10_000
   const pages = new Set<ServerResponse>()
 
   const server = createServer((q, s) => {
@@ -53,12 +56,15 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     if (!mayRead(q)) return send(s, 401, { error: 'token missing or wrong' })
     if (path === '/api/settings') return send(s, 200, { language })
     if (path === '/api/page') return page(q, s)
+    if (path === '/api/expect') { expected = Date.now(); return send(s, 200, {}) }
     const show = /^\/api\/show\/([^/]*)$/.exec(path)
     if (show) {
       if (show[1] && !runsOf(o.project).includes(show[1])) return send(s, 404, { error: 'not found' })
       language = new URL(q.url!, 'http://x').searchParams.get('language') || language
-      for (const one of pages) one.write(`event: show\ndata: ${JSON.stringify({ runId: show[1] || null, language })}\n\n`)
-      return send(s, 200, { windows: pages.size || (streams > 0 ? 1 : 0) })
+      const message = `event: show\ndata: ${JSON.stringify({ runId: show[1] || null, language })}\n\n`
+      for (const one of pages) one.write(message)
+      if (!pages.size && onItsWay()) waiting = message
+      return send(s, 200, { windows: pages.size || (streams > 0 || onItsWay() ? 1 : 0) })
     }
     if (path === '/api/runs') return send(s, 200, { runs: await summaries(o) })
     const m = /^\/api\/runs\/([^/]+)(\/events)?$/.exec(path)
@@ -75,6 +81,8 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     s.writeHead(200, { ...SAFE, 'content-type': 'text/event-stream; charset=utf-8' })
     s.write(': open\n\n')
     pages.add(s)
+    if (waiting && onItsWay()) s.write(waiting)
+    expected = 0; waiting = null
     const beat = setInterval(() => { s.write(': still open\n\n') }, 15_000)
     q.on('close', () => { clearInterval(beat); pages.delete(s); lastUse = Date.now() })
   }

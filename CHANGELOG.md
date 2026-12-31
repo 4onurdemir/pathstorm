@@ -9,6 +9,15 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
+## 0.2.1
+
+Found by using the tool on its own interface:
+
+- An open window now shows the newest report; before, a fixed bug could still read "possible".
+- A late answer can no longer replace a newer report or the chosen language.
+- Space, the back button during the opening, and opening a bug from a zoomed view work again.
+- A second `open` right after the first does not start another window.
+
 ## 0.2.0
 
 - The interface is three-dimensional: turn, zoom and move through the storm, click a situation to see how one gets there.

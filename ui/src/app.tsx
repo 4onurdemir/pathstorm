@@ -11,6 +11,8 @@ import { Logo } from './Logo.tsx'
 import { ruleText } from './parts.tsx'
 import { wrong } from './words.ts'
 import { homeOf, summary } from './judge.ts'
+import { latest } from './latest.ts'
+import { onShow } from './moves.ts'
 import { Overview } from './views/Overview.tsx'
 import { Bugs, split, type Telling } from './views/Bugs.tsx'
 import { Changes, MapView, Rules, Unchecked } from './views/Other.tsx'
@@ -30,19 +32,20 @@ const seen = (id: string) => { try { return !!localStorage.getItem(`played:${id}
 const mark = (id: string) => { try { localStorage.setItem(`played:${id}`, '1') } catch { /* private window */ } }
 
 function App() {
-  const [route, setRoute] = useState(read), [lang, setLang] = useState<string | null>(null), chosen = useRef<string | null>(null)
+  const [route, setRoute] = useState(read), [asked, setAsked] = useState(0), [lang, setLang] = useState<string | null>(null), chosen = useRef<string | null>(null)
   useEffect(() => { const f = () => setRoute(read()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   // The language was chosen at installation. Only a server that does not know it leaves the choice to the run.
-  useEffect(() => { void getSettings().then((s) => { chosen.current = s?.language ?? null; setLang(pick(s?.language)) }) }, [])
+  useEffect(() => { void getSettings().then((s) => { if (chosen.current) return; chosen.current = s?.language ?? null; setLang(pick(s?.language)) }) }, [])
   useEffect(() => { if (lang) document.documentElement.lang = lang }, [lang])
   useEffect(() => heldOpen(({ runId, language }) => {
     if (language) { chosen.current = language; setLang(pick(language)) }
-    if (runId !== read().run) location.hash = runId ? `#/run/${encodeURIComponent(runId)}` : '#/'
+    if (onShow(runId, read().run) === 'ask again') setAsked((n) => n + 1)
+    else location.hash = runId ? `#/run/${encodeURIComponent(runId)}` : '#/'
     window.focus()
   }), [])
   const suggest = useCallback((l?: string) => { if (!chosen.current) setLang(pick(l)) }, [])
   if (!lang) return null
-  return <Lang.Provider value={LANGS[lang]}>{route.run ? <Run key={route.run} route={route} suggest={suggest} /> : <Runs />}</Lang.Provider>
+  return <Lang.Provider value={LANGS[lang]}>{route.run ? <Run key={route.run} route={route} asked={asked} suggest={suggest} /> : <Runs />}</Lang.Provider>
 }
 
 const Name = ({ home, title }: { home?: boolean; title?: string }) => home && !embedded ? <a class="name" href="#/" title={title}><Logo /><span>{product.name}</span></a> : <span class="name"><Logo /><span>{product.name}</span></span>
@@ -85,13 +88,14 @@ function Runs() {
     </main>}</div>
 }
 
-function Run(p: { route: Route; suggest: (l?: string) => void }) {
-  const id = p.route.run!, [d, setD] = useState<RunDetail | null>(null), [err, setErr] = useState<ApiError | null>(null), t = useT()
+function Run(p: { route: Route; asked: number; suggest: (l?: string) => void }) {
+  const id = p.route.run!, [d, setD] = useState<RunDetail | null>(null), [err, setErr] = useState<ApiError | null>(null), t = useT(), answers = useMemo(latest, [id])
   const load = useCallback(() => {
     setErr(null)
-    getRun(id).then((x) => { p.suggest(x.state === 'finished' ? x.result.map.language : x.map?.language); setD(x) }, (e) => setErr(e instanceof ApiError ? e : new ApiError('bad-data')))
+    answers.ask(getRun(id), (x) => { p.suggest(x.state === 'finished' ? x.result.map.language : x.map?.language); setD(x) }, (e) => setErr(e instanceof ApiError ? e : new ApiError('bad-data')))
   }, [id])
-  useEffect(load, [load])
+  useEffect(load, [load, p.asked])
+  useEffect(() => () => answers.drop(), [answers])
   const bar = (title: string) => <header class="bar"><Name home title={t.nav.runs} /><span class="title">{title}</span></header>
   if (err) return <div class="shell">{bar('')}<Failure e={err} retry={load} /></div>
   if (!d) return <div class="shell">{bar('')}</div>
@@ -104,6 +108,9 @@ function Report({ r, route }: { r: Result; route: Route }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   const worth = s.now.verdict !== 'BROKEN_MAP' && r.explorations.length > 0
   const [opening, setOpening] = useState(() => worth && !still && route.view === 'overview' && !seen(r.runId))
+  // The opening belongs to the overview. Whoever leaves it, with the back button for example, has seen enough.
+  const playing = opening && route.view === 'overview'
+  useEffect(() => playing ? () => setOpening(false) : undefined, [playing])
   const [search, setSearch] = useState(false), sheet = useRef<HTMLElement>(null)
   const href = (path: string) => `#/run/${encodeURIComponent(r.runId)}/${path}`
   const go = (path: string) => { location.hash = href(path) }
@@ -139,16 +146,16 @@ function Report({ r, route }: { r: Result; route: Route }) {
   const tabs = VIEWS.map((id) => ({ id, label: t.nav[id] }))
   const body = view === 'bugs' ? <Bugs r={r} id={finding?.id} at={at} telling={after ? 'after' : 'bug'} go={href} onStep={onStep} /> : view === 'rules' ? <Rules r={r} go={href} sel={arg} /> : view === 'changes' ? <Changes r={r} go={href} />
     : view === 'unchecked' ? <Unchecked r={r} go={href} /> : view === 'map' ? <MapView r={r} go={href} sel={arg} /> : <Overview r={r} go={href} />
-  return <div class={`shell${opening ? ' is-opening' : ''}`}>
-    <header class="bar" inert={opening}>
+  return <div class={`shell${playing ? ' is-opening' : ''}`}>
+    <header class="bar" inert={playing}>
       <Name home title={t.nav.runs} />
       <nav class="tabs" aria-label={t.nav.main}>{tabs.map((x) => <a key={x.id} href={href(x.id)} aria-current={view === x.id ? 'page' : undefined}><span>{x.label}</span>{x.id === 'bugs' && bugs > 0 && <span class="n">{t.n(bugs)}</span>}</a>)}</nav>
       <span class="grow" />
       <button type="button" class="find" onClick={() => setSearch(true)}>{t.nav.search}<kbd>/</kbd></button>
     </header>
     <div class={`run view-${view}`}>
-      <main class="sheet" ref={sheet} inert={opening} tabIndex={-1}><Written language={r.map.language} />{body}</main>
-      {r.explorations.length > 0 && <Plate result={r} aim={aim} opening={opening} onDone={() => setOpening(false)} onReplay={() => { if (view !== 'overview') go('overview'); setOpening(true) }} onStep={onStep} />}
+      <main class="sheet" ref={sheet} inert={playing} tabIndex={-1}><Written language={r.map.language} />{body}</main>
+      {r.explorations.length > 0 && <Plate result={r} aim={aim} opening={playing} onDone={() => setOpening(false)} onReplay={() => { if (view !== 'overview') go('overview'); setOpening(true) }} onStep={onStep} />}
     </div>
     <Search r={r} pages={tabs} open={search} onClose={() => setSearch(false)} go={go} />
   </div>

@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync } from 'nod
 import { request } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { startServer, type LocalServer, type ServerOptions } from '../../src/server/server.ts'
-import { rememberServer, runningServer } from '../../src/server/running.ts'
+import { expectWindow, rememberServer, runningServer } from '../../src/server/running.ts'
 import { browsersOf, hasDisplay, openWindow } from '../../src/server/window.ts'
 import { Project } from '../../src/cli/project.ts'
 import { agreed, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
@@ -175,4 +175,21 @@ test('no window without a screen', () => {
   assert.equal(hasDisplay({ WAYLAND_DISPLAY: 'w' }, 'linux'), true)
   assert.equal(hasDisplay({}, 'darwin'), true)
   assert.equal(hasDisplay({ SSH_CONNECTION: 'x' }, 'darwin'), false)
+})
+
+test('open right after open: the window that is still starting counts, and it learns what was asked last', async (t) => {
+  const b = project()
+  await agreed(b); await b.cli('explore', 'coupon'); await b.cli('explore', 'coupon')
+  const s = await serve(t, b), windows = async (run: string) => JSON.parse((await ask(s, `/api/show/${run}`, bearer(s))).body).windows
+  assert.equal(await windows('run-001'), 0)
+  await expectWindow(s.url('run-001'))
+  assert.equal(await windows('run-002'), 1)
+  const first = await new Promise<string>((done, fail) => {
+    let text = ''
+    const q = request({ host: '127.0.0.1', port: s.port, path: '/api/page', headers: bearer(s) }, (r) => { r.on('error', () => {}); r.on('data', (d) => { text += d; if (text.includes('data:')) { done(text); q.destroy() } }) })
+    q.on('error', fail); q.end()
+  })
+  assert.match(first, /event: show\ndata: \{"runId":"run-002"/)
+  for (let i = 0; i < 100 && await windows('run-001') > 0; i++) await new Promise((done) => setTimeout(done, 10))
+  assert.equal(await windows('run-001'), 0, 'the window is closed again')
 })

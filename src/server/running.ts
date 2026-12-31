@@ -21,6 +21,12 @@ function read(root: string): Note | null {
   try { return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Note : null } catch { return null }
 }
 
+/** Tells the server that a window was just started, so that a second `open` right after it does not start another one. */
+export async function expectWindow(url: string): Promise<void> {
+  const at = new URL(url)
+  await fetch(`${at.origin}/api/expect`, { headers: { authorization: `Bearer ${at.searchParams.get('token')}` }, signal: AbortSignal.timeout(2000) }).catch(() => {})
+}
+
 /** The server that answers for this project, with the number of pages that are open. Open pages are led to the run. */
 export async function runningServer(root: string, runId: string | undefined, language: string): Promise<{ url: string; windows: number } | null> {
   const note = read(root)

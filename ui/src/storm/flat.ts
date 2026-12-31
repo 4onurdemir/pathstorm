@@ -8,7 +8,9 @@ export class FlatPainter implements Painter {
   readonly relief = 0
   private ctx: CanvasRenderingContext2D
   private small = document.createElement('canvas')
-  constructor(private canvas: HTMLCanvasElement) {
+  private canvas: HTMLCanvasElement
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
     const c = canvas.getContext('2d'); if (!c) throw new Error('no canvas'); this.ctx = c
   }
   draw(scenes: Scene[], w: number, h: number, dpr: number) {

@@ -50,8 +50,11 @@ export class StormView {
   frames: number[] = []            // frame gaps in ms while something moves
   costs: number[] = []             // script time per frame in ms
   readonly kind: 'webgl' | 'canvas'
+  private host: HTMLElement
+  private onFrame: (f: Frame) => void
 
-  constructor(canvas: HTMLCanvasElement, private host: HTMLElement, private onFrame: (f: Frame) => void) {
+  constructor(canvas: HTMLCanvasElement, host: HTMLElement, onFrame: (f: Frame) => void) {
+    this.host = host; this.onFrame = onFrame
     let painter: Painter, kind: 'webgl' | 'canvas' = 'webgl'
     try {
       if (new URLSearchParams(location.search).has('nowebgl')) throw new Error('asked')
@@ -61,7 +64,9 @@ export class StormView {
     this.watch = new ResizeObserver(() => { this.measure(); this.snapRects(); this.kick() })
     this.watch.observe(host)
     this.measure()
+    // The graphics card can take everything back, for example after sleep. What was uploaded is gone then and is built again.
     canvas.addEventListener('webglcontextlost', (e) => e.preventDefault())
+    canvas.addEventListener('webglcontextrestored', () => { if (kind === 'webgl') { this.painter = new GlPainter(canvas); this.kick() } })
   }
   private measure() { this.size = { w: this.host.clientWidth, h: this.host.clientHeight } }
 
@@ -83,7 +88,7 @@ export class StormView {
       const key = `${p.side}:${p.idx.join()}`
       if (this.path?.key !== key) {
         // Another path is another thing to look at, so the camera may choose again. A dot under the pointer is not.
-        if (p.focus && this.path?.focus) this.free = false
+        if (p.focus) this.free = false
         this.path = this.makePath(p.side, key, p.idx, p.focus, this.path || !p.focus ? p.head : 0)
       } else if (this.path) this.path.focus = p.focus
       if (p.focus && this.free && before?.focus && before.head !== p.head) this.followStep(p.head)

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { cacheRoot } from '../engine/cache.ts'
 import { kitRoot, lockFile } from '../engine/version.ts'
 import { startServer } from '../server/server.ts'
-import { rememberServer, runningServer } from '../server/running.ts'
+import { expectWindow, rememberServer, runningServer } from '../server/running.ts'
 import { hasDisplay, openWindow } from '../server/window.ts'
 import { loadRun } from '../report/run.ts'
 import { isClosed } from './approval.ts'
@@ -217,6 +217,7 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
   if (running && running.windows > 0) return { code: EXIT.ok, text: t.shownThere(running.url), data: { url: running.url, opened: 'already', early } }
   if (running) {
     const how = quiet ? 'none' : await openWindow(running.url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
+    if (how !== 'none') await expectWindow(running.url)
     return { code: EXIT.ok, text: [t.opened(running.url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url: running.url, opened: how, early } }
   }
   const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', language], { cwd: project.root, env: ctx.env, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -229,5 +230,6 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
   })
   child.removeAllListeners(); child.stdout.destroy(); child.stderr.destroy(); child.unref()
   const how = quiet ? 'none' : await openWindow(url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
+  if (how !== 'none') await expectWindow(url)
   return { code: EXIT.ok, text: [t.opened(url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url, opened: how, pid: child.pid, early } }
 }

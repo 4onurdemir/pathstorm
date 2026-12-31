@@ -5,6 +5,7 @@ import { useT } from '../i18n/index.ts'
 import { actorLabel, Mark, Refs, ruleText, typing } from '../parts.tsx'
 import { fixState, homeOf, onlyPlanned, ordered, proven } from '../judge.ts'
 import { fieldLabel, fieldValue, isRaw, wrong } from '../words.ts'
+import { pressPlay } from '../moves.ts'
 import { Left, Right } from '../Icons.tsx'
 import { Diff } from '../diff.tsx'
 
@@ -52,7 +53,8 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
   const { start, steps } = after ? split(again?.path ?? [], home.start) : split(f.path, home.start), n = steps.length
   const [play, setPlay] = useState(false), [all, setAll] = useState(false)
   const go = (k: number) => onStep(Math.max(0, Math.min(n, k)))
-  const ref = useRef({ at, go, n }); ref.current = { at, go, n }
+  const toggle = () => { const next = pressPlay({ play, at, n }); if (next.at !== at) go(next.at); setPlay(next.play) }
+  const ref = useRef({ at, go, toggle }); ref.current = { at, go, toggle }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
@@ -60,7 +62,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
       const range = el?.matches?.('input[type=range]')
       if (e.key === 'ArrowRight' && !range) { setPlay(false); c.go(c.at + 1) }
       else if (e.key === 'ArrowLeft' && !range) { setPlay(false); c.go(c.at - 1) }
-      else if (e.key === ' ' && !el?.closest?.('button, a, summary')) { e.preventDefault(); setPlay((p) => !p) }
+      else if (e.key === ' ' && !el?.closest?.('button, a, summary')) { e.preventDefault(); c.toggle() }
     }
     addEventListener('keydown', key); return () => removeEventListener('keydown', key)
   }, [])
@@ -100,7 +102,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
     </div>
     <div class="controls">
       <button type="button" onClick={() => { setPlay(false); go(at - 1) }} disabled={at <= 0}>{t.bug.prev}</button>
-      <button type="button" class="main" onClick={() => { if (!play && at >= n) go(0); setPlay(!play) }}>{play ? t.bug.pause : t.bug.play}</button>
+      <button type="button" class="main" onClick={toggle}>{play ? t.bug.pause : t.bug.play}</button>
       <button type="button" onClick={() => { setPlay(false); go(at + 1) }} disabled={at >= n}>{t.bug.next}</button>
       <input type="range" min={0} max={n} value={at} aria-label={t.bug.scrub} aria-valuetext={cur ? `${t.bug.of(at, n)}: ${cur.label}` : t.bug.start} onInput={(e) => { setPlay(false); go(+e.currentTarget.value) }} />
       <span class="where">{at ? t.bug.of(at, n) : t.bug.start}</span>
