@@ -132,18 +132,27 @@ pub fn proof_lines(r: FollowResult, words: Vec<pathstorm.plan.Called>, lang: pat
     out.push("$ask $told")
     out
 }
+/// A good result, and nobody has seen that this exam finds a real mistake.
+pub fn FollowResult.is_unproved(r: FollowResult) -> bool { r.word == .Same && r.can_turn_red.is_none() }
+pub fn unproved_line(lang: pathstorm.plan.Lang) -> str { pick(lang, "But nobody has shown yet that this exam finds a real mistake: a stand-in that forgives too much would look the same. Give it a wrong version of the code (\"broken\" in the settings).", "Ama bu sınavın gerçek bir hatayı bulduğu daha gösterilmedi: fazla hoşgörülü bir taklit (vekil) de aynı sonucu verirdi. Kodun hatalı bir sürümünü de verin (ayarlarda \"broken\").") }
 /// What this exam cannot see, whatever its result is.
 pub fn blind_lines(r: FollowResult, lang: pathstorm.plan.Lang) -> Vec<str> {
-    let out = [pick(lang, "This exam never tries two things at the very same moment, nor anything the plan does not speak of. It believes what the driver says it has read, so read the driver, too.", "Bu sınav iki işi tam aynı anda hiç denemez; planın sözünü etmediği şeylere de bakmaz. Sürücünün \"okudum\" dediğine inanır; bu yüzden sürücüyü de okuyun.")]
+    let out: Vec<str> = [pick(lang, "This exam never tries two things at the very same moment, nor anything the plan does not speak of. It believes what the driver says it has read, so read the driver, too.", "Bu sınav iki işi tam aynı anda hiç denemez; planın sözünü etmediği şeylere de bakmaz. Sürücünün \"okudum\" dediğine inanır; bu yüzden sürücüyü de okuyun.")]
     let n = r.unseen_stops
-    if n == 0 { return [out[0].clone()] }
-    [out[0].clone(), pick(lang, "In $n moves the process is killed inside a step at a point where nothing has changed yet for the plan. Whether the driver stood at the right place there cannot be seen.", "$n harekette süreç, plan için henüz hiçbir şey değişmemişken adımın ortasında öldürülüyor. Sürücünün orada doğru yerde durup durmadığı görülemez.")]
+    if !r.woke_and_wrote.is_empty() {
+        let files = std.text.join(r.woke_and_wrote, ", ")
+        out.push(pick(lang, "After a death, before any step, somebody had already changed $files. If that was the code, the plan needs a step for it; if it was the driver, it hides what the code leaves behind. Look at what the driver does for \"resume\".", "Ölümden sonra, daha hiçbir adım atılmadan $files değişmişti. Bunu kod yaptıysa planda bir adımı olmalı; sürücü yaptıysa kodun geride bıraktığını gizliyor. Sürücünün \"resume\" için ne yaptığına bakın."))
+    }
+    if n > 0 { out.push(pick(lang, "In $n ${if n == 1 { "move" } else { "moves" }} a death inside a step leaves the same behind as a death before it. Whether the driver stood at the right place there cannot be seen.", "$n harekette adımın ortasındaki ölüm, adımdan önceki ölümle aynı izi bırakıyor. Sürücünün orada doğru yerde durup durmadığı görülemez.")) }
+    out
 }
 
 /// `words`: those of the plan file.
 pub fn follow_text(r: FollowResult, words: Vec<pathstorm.plan.Called>, lang: pathstorm.plan.Lang) -> str {
     let v = Voice { words: words.clone(), lang }
-    let out: Vec<str> = [first_line(r, lang), ""]
+    let out: Vec<str> = [first_line(r, lang)]
+    if r.is_unproved() { out.push(unproved_line(lang)) }
+    out.push("")
     v.differences_text(r, mut out)
     if !r.doubts.is_empty() {
         out.push(if r.word == .Unknown { pick(lang, "Why:", "Neden:") } else { pick(lang, "Also open:", "Ayrıca açık kalan:") })

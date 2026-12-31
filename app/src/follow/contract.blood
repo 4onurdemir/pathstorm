@@ -97,8 +97,11 @@ pub struct FollowResult {
     /// Does the exam need the code at all? One entry for each file of `code`.
     pub without_code: Vec<Emptied> = []
     pub line_out: LineOut = LineOut {}
-    /// Deaths inside a step after which the plan sees nothing new: nobody can tell whether the driver stood at the right place.
+    /// Deaths inside a step that leave the same behind as a death before it: nobody can tell whether the driver stood at the right place.
     pub unseen_stops: u64 = 0
+    /// Files in PATHSTORM_TMP that had another content when the driver gave its first answer after a death. The driver may not repair anything;
+    /// whether the code did it or the driver, a person has to look.
+    pub woke_and_wrote: Vec<str> = []
     /// Only these routes were asked for.
     pub only: Vec<str> = []
     /// The folder of the project, from the folder of the settings. The names in `stamps` start there.

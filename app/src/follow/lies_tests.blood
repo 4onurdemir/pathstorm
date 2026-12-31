@@ -70,6 +70,19 @@ test "an exam that cannot be moved to a copy says that the proof is missing" {
         assert follow_text(r, [], .Tr).contains("Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: ")
     }
 }
+test "a driver that does something else in a copy of the project" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("two-faces"), .Some(.Unknown), "In an unchanged copy of the project the code does not do what the plan says")? } }
+test "a driver that changes the store when it wakes up is told on" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("repairs"))?
+        assert r.word == .Same && r.woke_and_wrote == ["state.json"]
+        assert follow_text(r, [], .En).contains("somebody had already changed state.json") && follow_text(r, [], .Tr).contains("daha hiçbir adım atılmadan state.json değişmişti")
+        // One of the two deaths inside a step can leave what a death before it leaves.
+        assert r.unseen_stops == 1 && follow_text(r, [], .En).contains("\nIn 1 move a death inside a step")
+        assert follow_text(r, [], .En).lines()[1].starts_with("But nobody has shown yet that this exam finds a real mistake")
+    }
+}
 test "a promise about something that is not compared can break unseen" {
     provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let plan = pathstorm.plan.PlanFile { promises: [pathstorm.plan.PromiseLine { promise: "P1", when: .Always, never: [pathstorm.plan.Condition { name: "taken", negate: false, any: [.Is(.Number(2))] }], source: here("P1", 7) }], ..pay_plan() }

@@ -28,7 +28,7 @@ test "as JSON a result has the names of the contract, and comes back as it was" 
         without_code: [Emptied { file: "a.mjs", shown: .NotShown, why: .Some(Doubt.Cut.say()) }], line_out: LineOut { shown: .Noticed, file: "a.mjs", line: 3, tried: 4 }
     }
     let v = std.json.Value.parse(std.json.encode(r))?
-    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "redBy", "withoutCode", "lineOut", "unseenStops", "only", "root", "stamps"]
+    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "redBy", "withoutCode", "lineOut", "unseenStops", "wokeAndWrote", "only", "root", "stamps"]
     assert v.get("word")? == .Str("DIFFERS") && v.get("canTurnRed")? == .Bool(true) && v.get("notPlayed")?.get("Dies")? == .Str("cannot be done here") && v.get("stamps")?.get("plan.json")? == .Str("ab")
     assert v.get("withoutCode")?.at(0)?.get("shown")? == .Str("not shown") && v.get("lineOut")?.get("shown")? == .Str("noticed")
     assert v.get("differences")?.at(0)?.get("moves")?.at(0)?.get("step")? == .Str("Charges") && v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")

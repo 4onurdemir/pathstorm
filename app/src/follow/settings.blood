@@ -100,6 +100,7 @@ pub fn read_follow(file: str) -> FollowSettings needs { std.sys.Fs } fails { Bad
     if !plan.is_empty() && !is_file(below(folder, plan)) { bad.push("plan: there is no file $plan in the folder of the settings") }
     if !command.is_empty() && files_in(command, root).is_empty() { bad.push("command: none of its words is a file in $root. Name the file of the driver, so that a change of it is noticed. If the project is another folder, name it as \"root\"") }
     if code.is_empty() { bad.push("code: at least one file is needed") }
+    for f in files_in(command, root) { if code.any({ c => below(root, c) == below(root, f) }) { bad.push("code: $f is the driver; name the files that it tests") } }
     for f in code {
         if outside(root, below(root, f)) { bad.push("code: $f is outside the project") }
         else if !is_file(below(root, f)) { bad.push("code: there is no file $f in $root") }

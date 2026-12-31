@@ -55,6 +55,8 @@ priv fn without_code(home: str, plan: pathstorm.plan.PlanFile, settings: FollowS
     if why.is_none() && probes.is_empty() { why = .Some(.NoMoves) }
     // In the copy as it is, the exam has to go as well as in the project, or a red there says nothing about the code.
     if why.is_none() { why = match look(Stage { settings: settings.clone(), ..quick.clone() }, probes)? { .Same => .None, .Red => .Some(.NotTheSameInCopy), .Stuck(d) => .Some(d) } }
+    // The same code differs there: either it is not the code that was played before, or the driver knows where it is.
+    if why == .Some(.NotTheSameInCopy) { out.doubts.push(.NotTheSameInCopy) }
     if why is .Some(d) {
         let said = Doubt.CopyFails { en: d.say().en.clone(), tr: d.say().tr.clone() }.say()
         out.files = [Emptied { file: f.clone(), shown: .NotShown, why: .Some(said.clone()) } for f in settings.code]

@@ -13,6 +13,8 @@ pub linear struct Player {
     priv chance: std.rand.Rng
     /// Kills that were seen to work.
     priv kills: u64
+    /// Files that had another content when the first answer after a death came.
+    priv woke: Vec<str>
 }
 
 /// So long a driver that says it stands still is watched before it is killed.
@@ -20,7 +22,7 @@ const WATCH_MS: u64 = 40
 
 pub fn Player.new(move stage: Stage, seed: u64) -> Player {
     let fields = Fields.new(stage.plan, stage.settings.not_compared)
-    Player { stage, fields, driver: Vec.new_linear(), chance: std.rand.seeded(seed), kills: 0 }
+    Player { stage, fields, driver: Vec.new_linear(), chance: std.rand.seeded(seed), kills: 0, woke: [] }
 }
 pub fn is_left_out(m: pathstorm.plan.Move, not_played: Vec<Reason>) -> bool { is_named(not_played, m.step) || is_named(not_played, move_name(m)) }
 /// Does the tool kill the process in this move?
@@ -49,6 +51,16 @@ priv fn print_of(folder: str) -> str needs { std.sys.Fs } {
         if !e.is_dir && (try std.sys.Fs.stat(e.path)) is .Ok(s) { print.push("${e.path} ${s.len} ${s.modified.ns} ") }
     }
     print
+}
+/// What a dead process has left. Not the lock table of SQLite, which every opening writes.
+priv fn contents_of(folder: str) -> Map<str, str> needs { std.sys.Fs } {
+    let all: Map<str, str> = Map.new()
+    for e in std.fs_ops.walk_dir(folder) ?? [] {
+        if e.is_dir || e.path.ends_with("-shm") { continue }
+        // A large store costs too much here, and this is only a hint.
+        if (try std.sys.Fs.stat(e.path)) is .Ok(s) && s.len < 5_000_000 { all.insert(std.path.relative(folder, e.path), stamp_of(e.path)) }
+    }
+    all
 }
 priv fn empty(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? }
@@ -87,7 +99,9 @@ priv fn make(mut p: Player, turn: pathstorm.plan.Turn, mut heard: str) -> Vec<Of
     if is_death(turn.move_) {
         if turn.move_.stop is .Some(s) { stop_inside(mut p, turn.move_.step, stop_name(s), at)? }
         else { let family = family_now(p); die(mut p, at, family)? }
+        let left = contents_of(p.stage.tmp)
         reply = ask(mut p, "\"do\":\"resume\"", "resume")?
+        for f in changed_between(left, contents_of(p.stage.tmp)) { note(mut p.woke, f) }
         place = "$at, resume"
     } else {
         reply = ask(mut p, "\"do\":\"step\",\"step\":${std.json.encode(at)}", at)?

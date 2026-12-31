@@ -18,6 +18,8 @@ let starts = 0
 
 /** What is told about the state. Most lies are here. */
 function told(s) {
+  // Another face where it thinks that nobody looks.
+  if (mode === 'two-faces' && process.cwd().endsWith('/copy') && s.record === 'Paid') return status({ ...s, taken: 2 })
   if (mode === 'constant' || mode === 'all-constant') return status(START)
   if (mode === 'lacks-a-note') return { facts: { record: s.record }, notes: {} }
   if (mode === 'knows-more') return { facts: { record: s.record, colour: 'red' }, notes: { taken: s.taken } }
@@ -50,6 +52,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (mode === 'at-home' && process.cwd() !== process.argv[3]) { say({ id, error: 'only at home' }); continue }
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
+  if (what === 'resume' && mode === 'repairs') save({ ...load(), repaired: true })
   if (what !== 'step') { if (what === 'start') { starts++; save(START); if (mode === 'leaves-when-idle') setTimeout(() => process.exit(0), 8) } say({ id, status: told(load()) }); continue }
   if (mode === 'skips-steps') { say({ id, status: told(load()) }); continue }
   if (mode === 'mirror-calls') { const db = shop.openStore(':memory:'); await shop.pay(db, { charge: async () => {} }, 'order-1', 100); await shop.finishOpen(db, { charge: async () => {} }); db.close() }

@@ -50,6 +50,7 @@ test "the good code cannot be carried over the wrong code" {
         assert mistakes_in(tmp.path(), settings_text(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\"code\"]}" }))?.contains("carry: code would put code/pay.mjs over the wrong code")
         assert mistakes_in(tmp.path(), settings_text(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\".\"]}" }))?.contains("carry: . has to lie inside the project")
         assert mistakes_in(tmp.path(), settings_text(Given {}))? == ""
+        assert mistakes_in(tmp.path(), settings_text(Given { code: "./driver.mjs", broken: "" }))? == "code: driver.mjs is the driver; name the files that it tests"
     }
 }
 

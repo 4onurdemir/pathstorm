@@ -4,9 +4,11 @@ import type { Answer, Move, Situation } from '../plan/contract.ts'
 export type FollowSettings = {
   /** plan.json, from the folder of this file. */
   plan: string
-  /** Starts the driver, run in the folder of the project. */
+  /** The folder of the project, from the folder of this file; left out: that folder. The command runs there, `code` and `carry` start there. */
+  root?: string
+  /** Starts the driver. */
   command: string
-  /** The files of the project that do the work. If one changes, an earlier result is stale. */
+  /** The files of the project that do the work, never the driver itself. If one changes, an earlier result is stale. */
   code: string[]
   /** Facts, notes and answers that are not compared, with the reason. */
   notCompared?: Record<string, string>
@@ -35,6 +37,8 @@ export type Ask =
   | { id: number; do: 'step'; step: string; stop?: Move['stop'] }
 export type Reply = { id: number; status?: Situation; answer?: Answer | string; stopped?: Move['stop']; error?: string }
 
+export type Shown = 'noticed' | 'passes' | 'not shown' | 'not tried'
+export type Sentence = { en: string; tr: string }
 export type FollowWord = 'SAME' | 'DIFFERS' | 'UNKNOWN'
 export type Difference = {
   route: string
@@ -49,13 +53,27 @@ export type Difference = {
 export type FollowResult = {
   word: FollowWord
   differences: Difference[]
-  /** Why it is not known, each a sentence for people. */
-  doubts: string[]
+  /** Why it is not known. */
+  doubts: Sentence[]
   played: number; moves: number
   kills: number
   notCompared: Record<string, string>; notPlayed: Record<string, string>
   /** Did the exam turn red on `broken`? null: no wrong code was given, and the result says so. */
   canTurnRed: boolean | null
+  /** What it noticed there. */
+  redBy: Difference | null
+  /** Each file of `code`, emptied in a copy of the project: does the exam notice? One that "passes" makes the result UNKNOWN. */
+  withoutCode: { file: string; shown: Shown; why: Sentence | null }[]
+  /** Only without `broken`: single lines taken out in the copy, one at a time, until the exam notices one. "passes": it missed none of them, UNKNOWN. */
+  lineOut: { shown: Shown; file: string; line: number; tried: number }
+  /** Deaths inside a step that leave the same behind as a death before it: nobody can tell whether the driver stood at the right place. */
+  unseenStops: number
+  /** Files in PATHSTORM_TMP that had another content when the driver gave its first answer after a death. Shown, not judged. */
+  wokeAndWrote: string[]
+  /** Only these routes were asked for; never SAME then. */
+  only: string[]
+  /** `root` of the settings: the names in `stamps` start there. */
+  root: string
   /** SHA-256 per file: plan, doc, settings, driver and code. */
   stamps: Record<string, string>
 }

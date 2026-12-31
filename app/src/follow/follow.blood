@@ -12,7 +12,7 @@ const TROUBLES: u64 = 3
 const ELSEWHERE: str = "docker docker-compose podman kubectl ssh sail ddev lando"
 
 /// `solid`: seen twice, and not only a value the driver never changes. `weak`: seen twice, but of a value that was always the same.
-priv struct Exam { priv solid: Vec<Difference>, priv weak: Vec<Difference>, priv doubts: Vec<Doubt>, priv done: Set<str>, priv kills: u64 }
+priv struct Exam { priv solid: Vec<Difference>, priv weak: Vec<Difference>, priv doubts: Vec<Doubt>, priv done: Set<str>, priv kills: u64, priv woke: Vec<str> }
 
 priv fn add(mut all: Vec<Doubt>, more: Vec<Doubt>) { for d in more { if !all.contains(d) { all.push(d.clone()) } } }
 /// The moves of a way, up to where it differed.
@@ -68,7 +68,7 @@ priv fn examine(move stage: Stage, routes: Vec<pathstorm.plan.Route>, until_red:
         }
         else if played.doubts.is_empty() { well.push((i, played)) }
         else { troubles += 1 }
-        if until_red { let (solid, weak) = split(p.fields, found); if !solid.is_empty() { return Exam { solid, weak, doubts: [], done, kills: p.kills } } }
+        if until_red { let (solid, weak) = split(p.fields, found); if !solid.is_empty() { return Exam { solid, weak, doubts: [], done, kills: p.kills, woke: p.woke.clone() } } }
         if troubles == TROUBLES && i + 1 < routes.len() { doubts.push(.GaveUp(TROUBLES)); break }
     }
     // In a new process, so that what the first one remembers cannot help.
@@ -78,7 +78,7 @@ priv fn examine(move stage: Stage, routes: Vec<pathstorm.plan.Route>, until_red:
     for i in 0..std.num.min(AGAIN, well.len()) { let _ = holds_again(mut p, routes[well[i].0], well[i].1, mut doubts)? }
     for c in p.fields.constant() { doubts.push(.Constant { name: c.0.clone(), value: c.1.clone() }) }
     let (solid, weak) = split(p.fields, found)
-    Exam { solid, weak, doubts, done, kills: p.kills }
+    Exam { solid, weak, doubts, done, kills: p.kills, woke: p.woke.clone() }
 }
 
 /// The same difference is met on many ways. Once is enough, and the shortest way comes first.
@@ -141,10 +141,16 @@ priv fn unseen_promises(plan: pathstorm.plan.PlanFile, skipped: Vec<Reason>) -> 
     }
     doubts
 }
-/// Deaths inside a step after which nothing is new for the plan.
-priv fn unseen_stops(turns: Vec<pathstorm.plan.Turn>) -> u64 {
+/// Deaths inside a step that leave the same behind as a death before it.
+priv fn unseen_stops(plan: pathstorm.plan.PlanFile, turns: Vec<pathstorm.plan.Turn>) -> u64 {
+    let lost: Vec<str> = match plan.dies { .Forgets(names) => names.clone(), .Cannot(_) => [] }
     let met: Set<str> = []
-    for t in turns { if t.move_.stop.is_some() && t.from == t.to { met.insert(key_of(t)) } }
+    for t in turns {
+        if t.move_.stop.is_none() { continue }
+        let before = t.from.clone()
+        for h in mut before.facts { if lost.contains(h.name) && plan.facts.find({ f => f.name == h.name }) is .Some(slot) { h.value = slot.start.clone() } }
+        if before == t.to { met.insert(key_of(t)) }
+    }
     met.len()
 }
 priv fn as_map(all: Vec<Reason>) -> Map<str, str> { let m: Map<str, str> = Map.new(); for r in all { m.insert(r.name.clone(), r.why.clone()) }; m }
@@ -224,7 +230,8 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
     out.played = exam.done.len()
     out.moves = moves
     out.kills = exam.kills
-    out.unseen_stops = unseen_stops(turns)
+    out.unseen_stops = unseen_stops(plan, turns)
+    out.woke_and_wrote = exam.woke.clone()
     out
 }
 /// The proof of an earlier result, if it was a good one and nothing has changed since.

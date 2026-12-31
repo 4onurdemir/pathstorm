@@ -38,6 +38,7 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
     for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${say.name(m.0)}, because ${m.1}", "karşılaştırılmadı: ${say.name(m.0)}, nedeni: ${m.1}")) }
     let typed = try std.json.decode<pathstorm.follow.FollowResult>(r.encode())
     if typed is .Ok(t) {
+        if t.is_unproved() { sheet.lead.push(pathstorm.follow.unproved_line(lang)) }
         let proof = pathstorm.follow.proof_lines(t, say.words, lang)
         if !proof.is_empty() { sheet.blocks.push(.List { title: lang.say("What this exam can see", "Bu sınav neyi görebiliyor"), items: proof }) }
         for l in pathstorm.follow.blind_lines(t, lang) { sheet.untried.push(l.clone()) }
