@@ -173,6 +173,6 @@ export type PhaseName = 'explore' | 'safeguards' | 'assumptions' | 'bind' | 'pro
 export type RunEvent =
   | { t: 'started'; runId: string; mapHash: string; at: string; /** Extra. */ pid?: number }
   | { t: 'progress'; states: number; edges: number; depth: number; elapsedMs: number; /** Layers that are complete, with exact counts. */ layers?: { depth: number; states: number; bad: number }[] }
-  | { t: 'found'; ruleId: string; length: number }
+  | { t: 'found'; ruleId: string; length: number; /** The steps of the way, a shortest one. */ path?: string[] }
   | { t: 'phase'; name: PhaseName }
   | { t: 'finished'; mapHash: string; at: string }

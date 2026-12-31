@@ -214,3 +214,15 @@ test('progress names the finished layers with their exact counts', async () => {
   assert.ok(progress.length > 2)
   for (const p of progress) for (const l of p.layers!) assert.deepEqual(l, r.explorations[0].layers[l.depth])
 })
+
+test('the way told while the run goes on is the way in the result, and the tables change no verdict', async () => {
+  const seen: RunEvent[] = [], dir = join(root, 'examples/file-upload'), o = { withoutApproval: true, runDir: null }
+  const whole = await exploreMap(dir, { ...o, onEvent: (e) => seen.push(e) }), quick = await exploreMap(dir, { ...o, tables: false, notTried: ['no tables'] })
+  const told = new Map(seen.slice(0, seen.findIndex((e) => e.t === 'phase' && e.name === 'recheck')).flatMap((e) => (e.t === 'found' ? [[e.ruleId, e.path]] : [])))
+  const broken = whole.explorations[0].rules.filter((r) => r.outcome === 'broken')
+  assert.ok(broken.length > 1)
+  for (const r of broken) assert.deepEqual(told.get(r.id), r.path!.map((p) => p.step))
+  assert.deepEqual(quick.explorations.map((e) => [e.variant, e.verdict, e.states]), whole.explorations.map((e) => [e.variant, e.verdict, e.states]))
+  assert.deepEqual(quick.findings.map((f) => [f.id, f.ruleId, f.path.length]), whole.findings.map((f) => [f.id, f.ruleId, f.path.length]))
+  assert.deepEqual([quick.safeguardTable, quick.notCovered.at(-1)], [[], 'no tables'])
+})

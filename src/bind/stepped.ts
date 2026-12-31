@@ -40,7 +40,10 @@ export type SteppedOptions = {
   /** Default 60000. */
   maxMs?: number
   patienceMs?: number
+  /** Told at once when it happens: a bug path that was walked, the first difference of each kind. */
+  onNews?: (news: SteppedNews) => void
 }
+export type SteppedNews = { kind: 'path'; walk: BugWalk } | { kind: 'difference'; difference: SteppedDifference }
 
 export type SteppedDifference = {
   /** Steps from the start, then the step that differs. */
@@ -182,8 +185,10 @@ export class Stage {
   async settle(request: string): Promise<Moved> {
     const s = this.standing.get(request)!, news = s.news!, run = s.run!, patience = this.options.patienceMs ?? 10_000
     const from = Date.now()
-    for (let confirmed = 0; ;) {
-      await Promise.race([news.any, sleep(15)])
+    for (let confirmed = 0, pause = 4; ;) {
+      // A request that goes on ends the pause by itself; only one that waits is asked about, soon at first.
+      await Promise.race([news.any, sleep(pause)])
+      pause = confirmed ? 4 : Math.min(pause * 2, 15)
       if (news.event) break
       const doing = await whatDoes(this.bench.admin!, s.lane.proxy!.connections)
       if (news.event) break
@@ -231,6 +236,10 @@ class Walker {
   at = 0
   path: string[] = []
   private last: { step: number; request: string } | null = null
+  /** True once the walk ended because nothing more could be tried, not because the time was up. */
+  private triedAll = false
+  /** While the map is wrong on purpose, a difference is no news. */
+  private lying = false
   result: SteppedResult
 
   constructor(stage: Stage, options: SteppedOptions, map: TransitionMap, result: SteppedResult) {
@@ -249,6 +258,8 @@ class Walker {
     this.status = this.edges.map((row, s) => row.map((e, i) => this.known(s, i, e)))
     this.plan()
   }
+
+  unknown(step: string): boolean { return !this.steps.includes(step) }
 
   private spec(request: string): RequestSpec { return specOf(request, this.o) }
 
@@ -323,7 +334,11 @@ class Walker {
     const same = this.result.differences.find((d) => d.step === this.steps[step] && d.kind === kind && canonical(d.differs) === canonical(differs))
     this.status[this.at]![step] = 'the code and the map differ here'
     this.blocked.add(`${this.at} ${step}`)
-    if (!same) this.result.differences.push({ path: [...this.path], step: this.steps[step]!, kind, expected, actual, differs, ...(detail ? { detail } : {}), times: 1 })
+    if (!same) {
+      const difference = { path: [...this.path], step: this.steps[step]!, kind, expected, actual, differs, ...(detail ? { detail } : {}), times: 1 }
+      this.result.differences.push(difference)
+      if (!this.lying) this.o.onNews?.({ kind: 'difference', difference })
+    }
     else {
       same.times++
       if (this.path.length < same.path.length) Object.assign(same, { path: [...this.path], expected, actual, detail })
@@ -442,18 +457,63 @@ class Walker {
     }
     walk.reached = walk.walked === names.length
     walk.end = await this.observe()
+    this.o.onNews?.({ kind: 'path', walk })
   }
 
-  async pairs(): Promise<void> {
+  /** `about`: only pairs in which one of these steps takes part. Returns how many of them are left. */
+  async pairs(about?: string[]): Promise<number> {
+    const wanted = about && new Set(about.map((s) => this.steps.indexOf(s)))
+    const left = () => [...this.pairsLeft.values()].filter((p) => !wanted || wanted.has(p.x) || wanted.has(p.y)).length
     for (const [id, p] of [...this.pairsLeft]) {
-      if (this.late) return
-      if (!this.pairsLeft.has(id)) continue
+      if (this.late) return left()
+      if (!this.pairsLeft.has(id) || (wanted && !wanted.has(p.x) && !wanted.has(p.y))) continue
       const { found, route } = this.search(0, (s) => s === p.from)
       if (found === null) continue
       await this.restart()
       if (await this.follow(route) && await this.take(p.x) && this.at === p.to) await this.take(p.y)
     }
+    return left()
   }
+
+  /**
+   * The quick look at one finding: its way, and where the map (now with the fix) refuses a step of it, the
+   * code must refuse as well. Unlike `bugPath` it does not stop short of that step.
+   */
+  async lookAtPath(rule: string, names: string[]): Promise<QuickPath> {
+    const before = this.result.bugPaths.length
+    await this.bugPath(rule, names)
+    const { end: _, ...walk } = this.result.bugPaths[before]!, name = names[walk.walked]
+    if (walk.reached || name === undefined || !walk.reason?.startsWith('the map does not allow')) return { ...walk, closed: false }
+    const step = this.steps.indexOf(name), at = this.at
+    await this.take(step)
+    const closed = this.status[at]![step] === CHECKED
+    return { ...walk, closed, reason: closed ? `the map and the code both refuse "${name}" here` : `the map refuses "${name}" here; in the code: ${this.status[at]![step] || 'not tried'}` }
+  }
+
+  /** The nearest places where the map allows the step and where it refuses it, each compared once. */
+  async lookAtStep(name: string): Promise<QuickStep> {
+    const step = this.steps.indexOf(name), out: QuickStep = { step: name, allowed: 'not tried', refused: 'not tried' }
+    for (const accepted of [true, false]) {
+      const side = accepted ? 'allowed' : 'refused', here = (s: number) => this.edges[s]![step]!.accepted === accepted
+      if (!this.keys.some((_, s) => here(s) && this.status[s]![step] !== AT_BOUND)) { out[side] = 'never on the map'; continue }
+      const seen = this.result.differences.length
+      let tries = 0, nobody = 0
+      for (; tries < 10 && !this.late; tries++) {
+        if (this.keys.some((_, s) => here(s) && (this.status[s]![step] === CHECKED || this.tries.has(`${s} ${step}`)))) { out[side] = 'agrees'; break }
+        const { found, route } = this.search(0, (s) => here(s) && this.status[s]![step] === PENDING && !this.blocked.has(`${s} ${step}`))
+        if (found === null) { if (!accepted) out[side] = 'no place found'; break }
+        await this.restart()
+        if (await this.follow(route)) await this.take(step)
+        if (this.status[found]![step] === NOT_THERE) nobody++
+        if (this.result.differences.slice(seen).some((d) => d.step === name)) { out[side] = 'differs'; break }
+      }
+      if (tries === 10 && nobody === tries && out[side] === 'not tried') out[side] = 'no place found'
+    }
+    return out
+  }
+
+  get timeUp(): boolean { return this.late }
+  get pairsNotWalked(): number { return this.pairsLeft.size }
 
   hurry(ms: number): void { this.until = Math.min(this.until, Date.now() + ms) }
 
@@ -484,7 +544,7 @@ class Walker {
         if (again.found !== null && (near.found === null || again.route.length + 2 < near.route.length)) { route = again.route; fresh = true; break }
         if (near.found !== null) { route = near.route; break }
       }
-      if (!route) return
+      if (!route) { this.triedAll = true; return }
       const goal = route.at(-1)?.to ?? 0
       visits.set(goal, (visits.get(goal) ?? 0) + 1)
       if (fresh) await this.restart()
@@ -501,6 +561,7 @@ class Walker {
     const kept = this.result.differences, checked = this.result.binding.checked, by = { ...this.result.checkedBy }
     const lies: Edge[] = [{ ...real, to: [at] }, { ...real, accepted: false, to: [at] }]
     this.result.differences = []
+    this.lying = true
     for (const lie of lies) {
       await this.restart()
       if (!await this.follow(route)) break
@@ -509,6 +570,7 @@ class Walker {
       await this.take(step)
       this.edges[at]![step] = real; this.status[at]![step] = CHECKED; this.blocked.delete(`${at} ${step}`)
     }
+    this.lying = false
     const caught = this.result.differences.length
     this.result.differences = kept; this.result.binding.checked = checked; this.result.checkedBy = by
     return caught === lies.length ? 'caught' : 'missed'
@@ -520,7 +582,7 @@ class Walker {
       if (status === AT_BOUND) return
       const unseen = this.edges[s]![i]!.to.length - (this.tries.get(`${s} ${i}`)?.seen.size ?? 0)
       if (unseen === 0) return
-      const reason = status === CHECKED ? 'another result that the map allows as well did not show up' : status !== PENDING ? status : distance.has(s) ? 'not reached in the time given' : 'only reachable through a step that is not driven'
+      const reason = status === CHECKED ? 'another result that the map allows as well did not show up' : status !== PENDING ? status : distance.has(s) ? this.triedAll ? 'the walk did not get there in several tries' : 'not reached in the time given' : 'only reachable through a step that is not driven'
       counts.set(reason, (counts.get(reason) ?? 0) + unseen)
     }))
     const r = this.result, name = (i: number) => this.steps[i]!
@@ -546,7 +608,72 @@ export function settingsProblems(steps: string[], o: Settings): string[] {
   return wrong
 }
 
+/** Calls the driver must know. */
+export function neededCalls(steps: string[], o: Settings): string[] {
+  const inRequests = new Set(namedSteps(o))
+  return [...Object.entries(o.requests).map(([name, r]) => r.call ?? name), ...o.byHand ?? [], ...steps.filter((s) => !inRequests.has(s))]
+}
+
 export async function steppedReplay(options: SteppedOptions): Promise<SteppedResult> {
+  return (await walkMap(options, async (walker, result) => {
+    for (const [rule, path] of Object.entries(options.bugPaths ?? {})) await walker.bugPath(rule, path)
+    await walker.pairs()
+    // It does not match already. A little more of the walk collects other differences; all of it would only make the repair wait.
+    if (result.differences.length) walker.hurry(AFTER_DIFFERENCE_MS)
+    await walker.rest()
+  })).result
+}
+
+export type QuickPath = Omit<BugWalk, 'end'> & { /** The map with the fix refuses the way, and the code refused it at the same place. */ closed: boolean }
+/** `no place found`: the map refuses it only where no request stands at it, as far as was looked. */
+type Seen = 'agrees' | 'differs' | 'not tried' | 'no place found' | 'never on the map'
+export type QuickStep = { step: string; allowed: Seen; refused: Seen }
+/** Deliberately not a `SteppedResult` and without a `binding`: no part of a quick look counts as a comparison of the map. */
+export type QuickResult = {
+  state: 'QUICK_LOOK_ONLY'
+  /** `nothing-seen`: everything that was asked was tried and agreed. `incomplete`: some of it was not tried. */
+  outcome: 'difference' | 'nothing-seen' | 'incomplete' | 'invalid'
+  reason?: string
+  paths: QuickPath[]
+  steps: QuickStep[]
+  differences: SteppedDifference[]
+  /** Transitions of the map that were compared, and those that were not. */
+  tried: number; notTried: number
+  /** Neighbouring steps of different requests. `asked`: those with a changed step that were not walked. */
+  pairs: { walked: number; notWalked: number; askedLeft: number }
+  /** Steps of the map that the code never did here. */
+  stepsNotTried: string[]
+  timeUp: boolean
+  /** Remarks of the walk, such as the names that were not compared. */
+  notes: string[]
+  tamperCheck?: SteppedResult['tamperCheck']
+}
+
+/** Only the ways of the findings and the steps that changed, with their neighbours. Default time: 20 seconds. */
+export async function quickLook(options: SteppedOptions, steps: string[]): Promise<QuickResult> {
+  const out: QuickResult = { state: 'QUICK_LOOK_ONLY', outcome: 'invalid', paths: [], steps: [], differences: [], tried: 0, notTried: 0, pairs: { walked: 0, notWalked: 0, askedLeft: 0 }, stepsNotTried: [], timeUp: false, notes: [] }
+  const { result, walker } = await walkMap({ ...options, maxMs: options.maxMs ?? 20_000 }, async (walker, result) => {
+    const strange = steps.filter((s) => walker.unknown(s))
+    if (strange.length) throw new CannotCompare(`the map has no step ${strange.map((s) => `"${s}"`).join(', ')}`)
+    for (const [rule, path] of Object.entries(options.bugPaths ?? {})) {
+      if (walker.timeUp) out.paths.push({ rule, steps: path, walked: 0, reached: false, closed: false, reason: 'not reached in the time given' })
+      else out.paths.push(await walker.lookAtPath(rule, path))
+    }
+    for (const step of steps) out.steps.push(await walker.lookAtStep(step))
+    if (steps.length) out.pairs.askedLeft = await walker.pairs(steps)
+    out.timeUp = walker.timeUp
+    if (!result.binding.checked && !result.differences.length) throw new CannotCompare('nothing could be driven')
+  })
+  const total = result.binding.total
+  Object.assign(out, { differences: result.differences, tried: result.binding.checked, notTried: total - result.binding.checked, tamperCheck: result.tamperCheck,
+    pairs: { walked: result.pairs.covered, notWalked: walker?.pairsNotWalked ?? 0, askedLeft: out.pairs.askedLeft }, stepsNotTried: result.steps.missing, notes: result.notes.filter((n) => n.startsWith('not compared: ')) } satisfies Partial<QuickResult>)
+  const whole = !out.timeUp && !out.pairs.askedLeft && out.paths.every((p) => p.reached || p.closed) && out.steps.every((s) => [s.allowed, s.refused].every((x) => x !== 'not tried') && (s.allowed === 'agrees' || s.refused === 'agrees'))
+  out.outcome = result.outcome === 'invalid' ? 'invalid' : result.differences.length ? 'difference' : whole ? 'nothing-seen' : 'incomplete'
+  if (result.outcome === 'invalid' && result.reason) out.reason = result.reason
+  return out
+}
+
+async function walkMap(options: SteppedOptions, tour: (walker: Walker, result: SteppedResult) => Promise<void>): Promise<{ result: SteppedResult; walker: Walker | null }> {
   const result: SteppedResult = {
     outcome: 'invalid', binding: { state: 'UNBOUND', checked: 0, total: 0 },
     checkedBy: { accepted: 0, refused: 0, waited: 0, crashes: 0, whileAnotherWasHeld: 0 },
@@ -557,7 +684,7 @@ export async function steppedReplay(options: SteppedOptions): Promise<SteppedRes
     const map = parseTransitions(options.transitions)
     result.binding.total = map.transitions
     if (map.atBound) result.notes.push(`${map.atBound} step(s) lie past the edge of the map and were not tried`)
-    const wrong = settingsProblems(map.head.steps, options), named = namedSteps(options)
+    const wrong = settingsProblems(map.head.steps, options)
     if (wrong.length) throw new CannotCompare(wrong.join('; '))
     for (const key of options.notObserved ?? []) if (!(key in map.head.start)) throw new CannotCompare(`notObserved names "${key}", which is not in the state`)
     map.head.hidden = [...new Set([...map.head.hidden ?? [], ...options.notObserved ?? []])]
@@ -567,31 +694,25 @@ export async function steppedReplay(options: SteppedOptions): Promise<SteppedRes
     bench = await Bench.open(options.db, options.allowDatabase)
     const stage = new Stage(bench, options), calls = await stage.open()
     walker = new Walker(stage, options, map, result)
-    const inRequests = new Set(named)
-    const needed = [...Object.entries(options.requests).map(([name, r]) => r.call ?? name), ...options.byHand ?? [], ...map.head.steps.filter((s) => !inRequests.has(s))]
-    const missing = needed.filter((c) => !calls.includes(c))
+    const missing = neededCalls(map.head.steps, options).filter((c) => !calls.includes(c))
     if (missing.length) throw new CannotCompare(`the driver has no call for: ${missing.join(', ')}`)
 
-    for (const [rule, path] of Object.entries(options.bugPaths ?? {})) await walker.bugPath(rule, path)
-    await walker.pairs()
-    // It does not match already. A little more of the walk collects other differences; all of it would only make the repair wait.
-    if (result.differences.length) walker.hurry(AFTER_DIFFERENCE_MS)
-    await walker.rest()
+    await tour(walker, result)
     result.tamperCheck = await walker.tamper()
     walker.finish()
-    if (result.differences.length) { result.outcome = 'difference'; return result }
-    if (result.tamperCheck === 'missed') { result.reason = 'a deliberately wrong record was not noticed'; return result }
-    if (result.binding.checked === 0) { result.reason = 'nothing could be driven'; return result }
+    if (result.differences.length) { result.outcome = 'difference'; return { result, walker } }
+    if (result.tamperCheck === 'missed') { result.reason = 'a deliberately wrong record was not noticed'; return { result, walker } }
+    if (result.binding.checked === 0) { result.reason = 'nothing could be driven'; return { result, walker } }
     result.outcome = 'match'
     // Overlap counts as bound only if every step, every pair and every bug path was really walked.
     const race = result.tamperCheck === 'caught' && result.checkedBy.whileAnotherWasHeld > 0 && result.pairs.total > 0 && !result.pairs.missing.length && !result.steps.missing.length && result.bugPaths.every((b) => b.reached)
     result.binding.state = race ? 'BOUND_RACE' : result.steps.missing.length === 0 && result.tamperCheck === 'caught' ? 'BOUND_SEQUENTIAL' : 'UNBOUND'
     if (!race) result.notes.push('not bound for overlap: some step, pair or bug path was not walked')
-    return result
+    return { result, walker }
   } catch (e) {
     result.outcome = 'invalid'
     result.reason = messageOf(e)
     walker?.finish()
-    return result
+    return { result, walker }
   } finally { await bench?.close() }
 }

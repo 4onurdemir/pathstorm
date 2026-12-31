@@ -71,10 +71,10 @@ export const COMMANDS: Record<string, Command> = {
   },
   explore: {
     takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok, or --draft for a small doubt of your own.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir; kendi küçük şüphen için --draft yeter.',
-    flags: { draft: yes('without the user\'s ok; only with "stakes": "low" in map.json; never clean, proved or final', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
+    flags: { draft: yes('without the user\'s ok; only with "stakes": "low" in map.json; never clean, proved or final', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır'), quick: yes('no safeguard tests', 'önlemleri ve varsayımları tek tek kapatma') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
-    takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
+    takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok or a draft.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
     flags: {
       level: text('step|pair|triple', 'cover every step (default), two or three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
       count: text('<n>', 'at most so many in each part (default 10), or scenarios in all', 'her bölümde en çok bu kadar (verilmezse 10); öteki biçimlerde yalnız en değerli n senaryo'),
@@ -110,7 +110,11 @@ export const COMMANDS: Record<string, Command> = {
   },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
-    flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },
+    flags: {
+      config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN,
+      quick: yes('only findings and --steps, no comparison', 'karşılaştırma değil, hızlı bakış: yalnız bulgular ve --steps; çıkış kodu hiçbir zaman 0 olmaz'),
+      steps: text('a,b', 'for --quick', '--quick ile: haritanın değişen adımları'),
+    },
     more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. docs/binding.md explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
   },
   prove: {
@@ -121,7 +125,7 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['run'], en: 'The report of a run.', tr: 'Bir denemenin raporu.',
     flags: {
       html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}'),
-      work: text('<file|->', 'the user reads: {kind:scenarios|debug|design|audit,title,rows:[{id,happens,finding?,path?:[],story:[],known:new|known|has-test|unknown,status:possible|confirmed|found-in-design|idea,test?,advice}],recommendation,notChecked}', 'işin özeti, kullanıcının ilk gördüğü liste; biçimi aşağıda. Her yol haritada oynatılıp denetlenir'),
+      work: text('<file|->', 'your summary, the list the user reads first; section 6 of the skill has its form', 'işin özeti, kullanıcının ilk gördüğü liste; biçimi aşağıda. Her yol haritada oynatılıp denetlenir'),
       final: yes('this ends the work the user agreed to, once every finding has its sentences; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
     }, more: `--work, for example:\n${show(WORK_HELP)}\nkind: scenarios, debug (the title is the symptom), design, audit. known: new, known, has-test, unknown. status: possible, confirmed, found-in-design, idea. A row without path and without finding is shown as not tried on the map. Also possible: "questions" (texts that wait for an answer), "sections" ([{"id","title","run"}]) with "section" on a row, and "run" on a row that comes from another run. The user's decisions are in the report: plan, known, no.`, mcp: {}, run: c.report,
   },

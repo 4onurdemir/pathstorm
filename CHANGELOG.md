@@ -25,6 +25,9 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - `check` warns when a rescue, an undo or a cleanup on the map cannot be interrupted. Steps say it with `repairs`, faults with `cuts`, exceptions with `cannotBeCut`. It is advice and changes no result.
 - The guide to faults has a box of ready interruptions: killed, connection lost, power gone, disk full, started twice, timed out but done. Each says what survives, how to try it in real code and how to prove that the cut happened where it was meant. Maps can use `kit.Kept` for files that a power cut may lose.
 - New example `update-script`: an update that is cut short, its way back, and a watchdog that comes every five minutes.
+- Results are told when they are found: `explore` names each broken rule with a shortest way, `bind` each difference, while the run goes on. Over MCP the first answer comes with the first finding.
+- `bind` with a write log is several times faster on large maps: it no longer reads the whole log again after every call. Waiting for a lock is noticed sooner. A call the driver lacks is named before the first walk, not after it.
+- `explore --quick` leaves out the tables that switch each safeguard and assumption off, and says so in the result. `bind --quick` looks only at the ways of the findings and the steps in `--steps`; it is no comparison, never ends with exit code 0 and leaves the report as it was. Both commands print how long they took.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
 ## 0.2.5

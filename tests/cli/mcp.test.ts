@@ -88,3 +88,17 @@ test('over streams: one line in, one line out, and it ends with the input', asyn
   const lines = text.trim().split('\n').map((l) => JSON.parse(l))
   assert.deepEqual(lines.map((l) => l.id), [1, 'b'])
 })
+
+test('a finding is told while the run goes on, once, and not as a result', async () => {
+  const b = project(), c = connect(b, { waitMs: 60_000 })
+  await agreed(b)
+  let finish = () => {}
+  const real = b.engine.exploreMap
+  b.engine.exploreMap = async (dir, o) => { o.onEvent?.({ t: 'found', ruleId: 'one_discount', length: 1, path: ['a_read'] }); await new Promise<void>((done) => { finish = done }); return real(dir, o) }
+  const r = await c.call('explore', { map: 'coupon' })
+  assert.match(r.text, /^STILL RUNNING\. Found so far:\nFOUND, the run goes on: ".+" can break\. A shortest way: .+Possible, not confirmed/)
+  setTimeout(() => finish(), 50)
+  const end = await c.call('more', { id: /id "(\d+)"/.exec(r.text)![1] })
+  assert.match(end.text, /NO BUG PATH/)
+  assert.doesNotMatch(end.text, /goes on/)
+})

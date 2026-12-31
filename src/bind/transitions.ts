@@ -34,7 +34,17 @@ export type TransitionMap = {
 
 const isState = (v: unknown): v is State => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+const parsed = new WeakMap<object, TransitionMap>()
+
+/** The same export is needed by every part of a comparison and is large, so its lines are read once. Each caller gets a head of its own to change. */
 export function parseTransitions(text: string | readonly string[]): TransitionMap {
+  if (typeof text === 'string') return parseLines(text)
+  const map = parsed.get(text) ?? parseLines(text)
+  parsed.set(text, map)
+  return { ...map, head: { ...map.head } }
+}
+
+function parseLines(text: string | readonly string[]): TransitionMap {
   const rows = (typeof text === 'string' ? text.split('\n') : text).map((line, i) => ({ line: line.trim(), at: i + 1 })).filter((r) => r.line !== '')
   const fail = (at: number, why: string): never => { throw new CannotCompare(`transitions line ${at}: ${why}`) }
   const parse = ({ line, at }: { line: string; at: number }) => {

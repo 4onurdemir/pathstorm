@@ -105,6 +105,18 @@ If two fit, B decides what you deliver, the other one where the map comes from. 
 
 Below, commands are written without the program name: `check` means `pathstorm check`. All take `--json`; read that form. Run a command with `--help` before its first use; where this text differs, `--help` is right. The MCP tools do the same. If one answers "still running", call `more` with its number. An exit code other than 0 can be a result; [results.md](results.md) lists them. Open a side file when you reach its stage, not before.
 
+**How deep: harm and doubt decide, not the clock.** Choose a level, say it with the reason in one line, and raise it when the work grows.
+
+| Level | When | What you do |
+|---|---|---|
+| Light | one doubt, small harm or easy to undo | small map, `explore --quick`, one ordinary test for what it finds. No `bind`. Say "not compared with the real code". |
+| Medium | several actors, a customer sees it | `explore`, then each finding tested in the real code: `prove`, or `bind --quick --steps <changed steps>` for a first look |
+| Heavy | money, lost data, access, safety, no way back | all of section 6: full `bind`, `explore` without `--quick`, the fix explored again, `prove`. As long as it takes. |
+
+- Tell the user the first finding when it appears, as "possible"; do not wait for the report. `explore` prints `FOUND` with a shortest way while it runs, so run a long one in the background and read its output; over MCP the first answer brings it. That way stays a shortest one for its rule; other rules may follow.
+- `bind --quick` is no comparison (`QUICK_LOOK_ONLY`, never exit code 0). Pass on its "NOT TRIED" line; never write "compared" or "bound" after it.
+- Raise the level if a quick look differs or is incomplete, a fix opens a new problem, or money, data or access turns up. Levels change how much is tried, never whether the ok is needed (section 5).
+
 ## 3. Read the code first
 
 - Find **every** place that writes the same data: web, API, queue, scheduled job, admin page, script, database trigger. Note `file:line`. A forgotten writer is the most common hole in a map.

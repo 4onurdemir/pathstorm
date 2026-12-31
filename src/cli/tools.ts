@@ -5,7 +5,7 @@ import type { MapDoc, Result, RunEvent } from '../contract.ts'
 
 /** One reading of a map; `json` and `source` are the texts the hash was made of. */
 export type LoadedMap = { dir: string; json: string; doc: MapDoc; hash: string; source: string; problems: string[] }
-export type ExploreCall = { runDir: string | null; runId: string; after?: string[]; maxStates?: number; tables?: boolean; sample?: number; signal?: AbortSignal; onEvent?: (e: RunEvent) => void }
+export type ExploreCall = { runDir: string | null; runId: string; after?: string[]; maxStates?: number; tables?: boolean; notTried?: string[]; sample?: number; signal?: AbortSignal; onEvent?: (e: RunEvent) => void }
 export type SelfCheck = { name: string; got: string; ok: boolean }
 
 export type EnginePart = {

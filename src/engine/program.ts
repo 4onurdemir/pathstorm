@@ -58,7 +58,7 @@ export type RunOptions = {
   /** Resident memory after which the program is stopped. */
   memoryBytes?: number
   onProgress?: (p: Progress & { layers: { depth: number; states: number; bad: number }[] }) => void
-  onFound?: (rule: string, length: number) => void
+  onFound?: (rule: string, length: number, path: string[]) => void
 }
 
 export const defaultMemoryBytes = () => Math.floor(totalmem() / 2)
@@ -115,7 +115,7 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
         }
         case 'found':
           if (m.rule === null) run.controlCaught = true
-          else { run.found.set(m.rule, m); opts.onFound?.(m.rule, m.length) }
+          else { run.found.set(m.rule, m); opts.onFound?.(m.rule, m.length, m.path.map((p: { step: string }) => p.step)) }
           break
         case 'progress': run.progress = m; opts.onProgress?.({ ...m, layers: finishedLayers(m) }); break
         case 'place': run.places.set(m.kind, m); break
