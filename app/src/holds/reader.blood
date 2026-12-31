@@ -1,0 +1,194 @@
+/// Reads the parts of a settings file and collects every mistake instead of stopping at the first.
+namespace pathstorm.holds
+
+priv struct Reader { all: std.json.Value, bad: Vec<str> }
+
+const TOP: [str; 20] = ["mustNotHappen", "whyNotOneConstraint", "old", "new", "command", "carry", "data", "writes", "writers", "notWriters", "breaking", "neighbours", "notPossible", "notTried", "repeats", "timeoutSeconds", "mysql", "parallel", "sharesNothing", "sample"]
+const ORDER: [str; 7] = ["id", "kind", "steps", "at", "writer", "attempts", "hold"]
+
+priv fn keys_of(v: std.json.Value) -> Vec<str> { match v { .Object { keys, .. } => keys.view_of().to_vec(), _ => [] } }
+/// The value at this key; `null` counts as missing.
+priv fn at_key(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
+/// A text with something in it, without the space around it.
+priv fn said(v: std.json.Value) -> Option<str> {
+    let .Some(s) = v.as_str() else { return .None }
+    let s = s.trim()
+    if s.is_empty() { .None } else { .Some(s) }
+}
+/// A whole number, also when it is written as 3.0.
+priv fn whole_of(v: std.json.Value) -> Option<i64> {
+    if v.as_i64() is .Some(n) { return .Some(n) }
+    let .Some(x) = v.as_f64() else { return .None }
+    let n = x.to_i64()
+    if n.to_f64() == x { .Some(n) } else { .None }
+}
+/// Letters, digits, _ . and -, and none of the last three at the front.
+priv fn is_id(s: str) -> bool {
+    let first = true
+    for b in std.bytes.of_str(s) {
+        let plain = std.text.is_ascii_alnum(b)
+        if !plain && (first || !(b == '_' || b == '.' || b == '-')) { return false }
+        first = false
+    }
+    !first
+}
+/// "file:line"
+priv fn is_place(s: str) -> bool {
+    let colon = s.rfind(":") ?? 0
+    colon > 0 && colon + 1 < s.len() && std.bytes.of_str(s[colon + 1..]).all { b => std.text.is_ascii_digit(b) }
+}
+
+priv fn Reader.text_in(mut r: Reader, v: std.json.Value, key: str, place: str) -> str {
+    said(at_key(v, key)) ?? { r.bad.push("$place$key: a text is needed"); "" }
+}
+priv fn Reader.text(mut r: Reader, key: str) -> str {
+    let all = r.all.clone()
+    r.text_in(all, key, "")
+}
+priv fn Reader.list(mut r: Reader, key: str, need: bool) -> Vec<std.json.Value> {
+    let v = at_key(r.all, key)
+    if v.is_null() && !need { return [] }
+    if v is .List { items } && (!need || items.len() > 0) { return items.view_of().to_vec() }
+    r.bad.push("$key: a list${if need { " with at least one entry" } else { "" }} is needed")
+    []
+}
+priv fn Reader.texts(mut r: Reader, key: str, need: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let all = r.list(key, need)
+    for i in 0..all.len() {
+        // As it is written: a name may begin with a space.
+        if said(all[i]) is .None { r.bad.push("$key[$i]: a text is needed") }
+        out.push(all[i].as_str() ?? "")
+    }
+    out
+}
+priv fn Reader.reasons(mut r: Reader, key: str) -> Vec<Because> {
+    let v = at_key(r.all, key)
+    if v.is_null() { return [] }
+    if !v.is_object() { r.bad.push("$key: an object of names and reasons is needed"); return [] }
+    let out: Vec<Because> = []
+    for name in keys_of(v) {
+        let why = at_key(v, name).as_str() ?? ""
+        if length(why.trim()) < 8 { r.bad.push("$key.$name: a reason is needed") }
+        if reason_in(out, name) is .None { out.push(Because { name: name.clone(), why }) }
+    }
+    out
+}
+priv fn Reader.known_kinds(mut r: Reader, key: str, given: Vec<Because>, all: Vec<str>) {
+    for b in given { if !all.contains(b.name) { r.bad.push("$key.${b.name}: unknown; possible: ${std.text.join(all, ", ")}") } }
+}
+priv fn Reader.whole(mut r: Reader, key: str, default: u64, least: u64) -> u64 {
+    let v = at_key(r.all, key)
+    if v.is_null() { return default }
+    if whole_of(v) is .Some(n) && n >= least.to_i64() { return n.to_u64() }
+    r.bad.push("$key: a whole number of at least $least is needed")
+    default
+}
+
+priv fn Reader.places(mut r: Reader, key: str) -> Vec<Place> {
+    let out: Vec<Place> = []
+    let all = r.list(key, true)
+    for i in 0..all.len() {
+        if !all[i].is_object() { r.bad.push("$key[$i]: an object is needed"); out.push(Place { id: "", at: "", what: "" }); continue }
+        let place = "$key[$i]."
+        let one = Place { id: r.text_in(all[i], "id", place), at: r.text_in(all[i], "at", place), what: r.text_in(all[i], "what", place) }
+        if !one.id.is_empty() && !is_id(one.id) { r.bad.push("${place}id: letters, digits, _ . and - only") }
+        if !one.at.is_empty() && !is_place(one.at) { r.bad.push("${place}at: write file:line") }
+        out.push(one)
+    }
+    r.once(key, [ p.id.clone() for p in out ])
+    out
+}
+priv fn Reader.once(mut r: Reader, key: str, ids: Vec<str>) {
+    for i in 0..ids.len() { if (ids.index_of(ids[i]) ?? i) < i { r.bad.push("$key: \"${ids[i]}\" is there twice") } }
+}
+priv fn Reader.twice(mut r: Reader, breaking: Order, neighbours: Vec<Order>) {
+    let ids: Vec<str> = [breaking.id.clone()]
+    for o in neighbours { if ids.contains(o.id) { r.bad.push("the order \"${o.id}\" is there twice") }; ids.push(o.id.clone()) }
+}
+
+priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: Vec<Place>, writers: Vec<Place>) -> Order {
+    let none = Order { id: "", kind: .Twice, steps: [], at: .None, writer: .None, attempts: 0, hold: .None, written: given.clone() }
+    if !given.is_object() { r.bad.push("$place: an object is needed"); return none }
+    for k in keys_of(given) { if !ORDER.any({ x => x == k }) { r.bad.push("$place.$k: unknown") } }
+    let id = r.text_in(given, "id", "$place.")
+    if !id.is_empty() && !is_id(id) { r.bad.push("$place.id: letters, digits, _ . and - only") }
+    let kind = Kind.from_name(at_key(given, "kind").as_str() ?? "")
+    if kind is .None { r.bad.push("$place.kind: one of ${std.text.join([ k.name() for k in KINDS ], ", ")}") }
+    let steps = steps_of(at_key(given, "steps"))
+    if steps.is_empty() { r.bad.push("$place.steps: the events in words are needed") }
+    let at = at_key(given, "at").as_str()
+    let writer = at_key(given, "writer").as_str()
+    if kind is .Some(.Dies) | .Some(.SecondWriter) | .Some(.Expires) | .Some(.Late) && !names(writes, at) { r.bad.push("$place.at: the id of one of \"writes\" is needed") }
+    if kind is .Some(.SecondWriter) && !names(writers, writer) { r.bad.push("$place.writer: the id of one of \"writers\" is needed") }
+    let attempts = whole_of(at_key(given, "attempts")) ?? 0
+    if kind is .Some(.Exhausted) && attempts <= 0 { r.bad.push("$place.attempts: how many tries does the code allow?") }
+    let hold = r.hold(given, place)
+    Order { id, kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, written: given.clone() }
+}
+priv fn names(all: Vec<Place>, id: Option<str>) -> bool { id is .Some(x) && all.any { p => p.id == x } }
+/// Empty if one of them is not a text.
+priv fn steps_of(v: std.json.Value) -> Vec<str> {
+    let .List { items } = v else { return [] }
+    let out: Vec<str> = []
+    for x in items.view_of() { if said(x) is .None { return [] }; out.push(x.as_str() ?? "") }
+    out
+}
+priv fn Reader.hold(mut r: Reader, given: std.json.Value, place: str) -> Option<Hold> {
+    let .Some(h) = given.get_view("hold") else { return .None }
+    let how = keys_of(h)
+    let hold: Option<Hold> = if how.len() != 1 { .None } else {
+        match (how[0], at_key(h, how[0]).as_str()) { ("before", .Some(x)) => .Some(.Before(x)), ("after", .Some(x)) => .Some(.After(x)), _ => .None }
+    }
+    if hold is .None { r.bad.push("$place.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}") }
+    if r.all.get_view("mysql") is .None { r.bad.push("$place.hold: needs \"mysql\"") }
+    if (at_key(given, "at").as_str() ?? "").is_empty() { r.bad.push("$place.hold: needs \"at\"") }
+    hold
+}
+
+priv fn Reader.mysql(mut r: Reader) -> Option<str> {
+    let .Some(v) = r.all.get_view("mysql") else { return .None }
+    let keys = keys_of(v)
+    let schema = at_key(v, "schema")
+    if !v.is_object() || keys.any({ k => k != "schema" }) || (!keys.is_empty() && !schema.is_str()) { r.bad.push("mysql: {} or {\"schema\": \"<file.sql>\"}") }
+    .Some(schema.as_str() ?? "")
+}
+priv fn Reader.shares_nothing(mut r: Reader, parallel: u64, mysql: bool) -> str {
+    let why = at_key(r.all, "sharesNothing").as_str() ?? ""
+    if parallel > 4 { r.bad.push("parallel: at most 4") }
+    if parallel > 1 && mysql { r.bad.push("parallel: not with \"mysql\"; all runs use the one server") }
+    if parallel > 1 && length(why.trim()) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
+    why
+}
+priv fn Reader.sample(mut r: Reader) -> bool {
+    let .Some(v) = r.all.get_view("sample") else { return false }
+    if !v.is_bool() { r.bad.push("sample: true, or leave it out") }
+    v.as_bool() ?? false
+}
+
+/// The settings in this object and everything that is wrong with them.
+pub fn settings_of(all: std.json.Value) -> (Settings, Vec<str>) {
+    let r = Reader { all: all.clone(), bad: [] }
+    for k in keys_of(all) { if !TOP.any({ x => x == k }) { r.bad.push("$k: unknown") } }
+    let writes = r.places("writes")
+    let writers = r.places("writers")
+    let breaking = r.order(at_key(all, "breaking"), "breaking", writes, writers)
+    let neighbours: Vec<Order> = []
+    let given = r.list("neighbours", false)
+    for i in 0..given.len() { neighbours.push(r.order(given[i], "neighbours[$i]", writes, writers)) }
+    r.twice(breaking, neighbours)
+    let not_possible = r.reasons("notPossible")
+    let not_tried = r.reasons("notTried")
+    r.known_kinds("notPossible", not_possible, wanted(writes, writers))
+    r.known_kinds("notTried", not_tried, wanted(writes, writers))
+    let mysql = r.mysql()
+    let parallel = r.whole("parallel", 1, 1)
+    let shares_nothing = r.shares_nothing(parallel, mysql.is_some())
+    let sample = r.sample()
+    let settings = Settings {
+        must_not_happen: r.text("mustNotHappen"), why_not_one_constraint: r.text("whyNotOneConstraint"), old: r.text("old"), new: r.text("new"), command: r.text("command"),
+        carry: r.texts("carry", false), data: r.texts("data", true), writes, writers, not_writers: r.reasons("notWriters"), breaking, neighbours, not_possible, not_tried,
+        repeats: r.whole("repeats", 3, 2), timeout_seconds: r.whole("timeoutSeconds", 60, 1), mysql, parallel, shares_nothing, sample,
+    }
+    (settings, r.bad)
+}

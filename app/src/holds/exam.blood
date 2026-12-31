@@ -1,0 +1,88 @@
+/// The whole exam: first the order that broke it, then its neighbours, then what all of it is worth.
+namespace pathstorm.holds
+
+/// Set anew for every run, so whatever this program was given under these names stays out.
+const OURS: [str; 6] = ["PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE", "PATHSTORM_TMP", "PATHSTORM_OLD",
+    // A test runner inside a test runner of Node would report to the outer one.
+    "NODE_TEST_CONTEXT"]
+
+/// Plays all orders, or those in `only`, and removes everything it made, however it ends.
+pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { BadSettings, Stopped, std.sys.IoError } {
+    let root = std.sys.Fs.resolve(folder)?
+    let work = new_work_folder()?
+    defer remove_folder(work)
+    let new = place(root, s.new, s.carry, work, "new")?
+    let old = place(root, s.old, s.carry, work, "old")?
+    if old == new { fail BadSettings { message: "\"old\" and \"new\" are the same code" } }
+    let wrong = bad_places(s, new)
+    if !wrong.is_empty() { fail BadSettings { message: std.text.join([ "- $w" for w in wrong ], "\n") } }
+    let ids = [ o.id.clone() for o in s.neighbours ]
+    ids.push(s.breaking.id.clone())
+    if only is .Some(some) { ids = known(s, some)? }
+
+    let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() if !OURS.any({ o => o == v.0 }) ]
+    let x = Exam { settings: s.clone(), lang, old, new, work: work.clone(), env }
+    let first = ids.contains(s.breaking.id)
+    let breaking = Tried { order: s.breaking.clone(), old: .Some(if first { x.side(s.breaking, .Old, watch)? } else { nothing() }), new: if first { x.side(s.breaking, .New, watch)? } else { nothing() } }
+    let tried = x.neighbours([ o.clone() for o in s.neighbours if ids.contains(o.id) ], watch)?
+    let report = weigh(s, breaking, tried, maybe_writers(s, x.new), only.is_some())
+    report.doubts = doubts_of(s, x.new)
+    report
+}
+
+/// The ids, if all of them are orders of these settings.
+priv fn known(s: Settings, ids: Vec<str>) -> Vec<str> fails { BadSettings } {
+    let all: Vec<str> = [s.breaking.id.clone()]
+    for o in s.neighbours { all.push(o.id.clone()) }
+    let strange = [ i.clone() for i in ids if !all.contains(i) ]
+    if !strange.is_empty() { fail BadSettings { message: "there is no order \"${std.text.join(strange, ", ")}\"; there are: ${std.text.join(all, ", ")}" } }
+    ids.clone()
+}
+
+/// What is wrong with the lines the settings name. A line that is not there means the agent did not look at the code it speaks of.
+pub fn bad_places(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs } {
+    let bad: Vec<str> = []
+    for p in s.places() {
+        let path = anchor(code, p.file())
+        if !is_inside(code, path) { bad.push("${p.at} is outside the code"); continue }
+        if !(kind_at(path) is .Some(.File)) { bad.push("${p.at}: there is no such file in the new code"); continue }
+        let lines = (read_lossy(path) ?? "").split("\n")
+        if p.line() == 0 || p.line() > lines.len() || std.text.trim(lines[p.line() - 1]).is_empty() { bad.push("${p.at}: that line is empty or missing in the new code"); continue }
+        // The repaired file inside the old code would test the fix against itself.
+        if s.carry.find_index({ c => is_inside(anchor(code, c), path) }) is .Some(i) { bad.push("\"carry\" would put ${p.file()} into the old code (${s.carry[i]}); carry only the test and installed packages") }
+    }
+    bad
+}
+
+/// One order on one code, repeated, and nothing beside it.
+fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.SignalWatcher) -> Side needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+    let all = x.play_all([Job { order: order.clone(), code, calm, tell: false }], 1, watch)?
+    all[0].clone()
+}
+/// What an order is worth on one code. What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time.
+fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+    let side = x.alone(order, code, false, watch)?
+    if side.state is .Broken | .Stuck {
+        let c = x.alone(order, code, true, watch)?
+        let fine = c.state == .Holds || (side.state == .Broken && c.state == .Stuck)
+        if !fine { side.why = c.why.clone(); side.state = if c.state == side.state { .AlwaysBroken } else { .NoControl } }
+        side.calm = .Some(Calm { state: c.state, why: c.why, seen: c.seen })
+    }
+    x.tell(order, code, side)
+    side
+}
+
+/// The neighbouring orders on the new code; what breaks there is played on the old code as well.
+fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) -> Vec<Tried> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { Stopped, std.sys.IoError } {
+    // Side by side only what goes well counts. Everything else is played again, alone, before anything is said about it.
+    let width = x.settings.parallel
+    let early = if width > 1 { x.play_all([ Job { order: o.clone(), code: .New, calm: false, tell: true } for o in list ], width, watch)? } else { [ nothing() for _ in list ] }
+    let out: Vec<Tried> = []
+    for i in 0..list.len() {
+        let new = if early[i].state == .Holds { early[i].clone() } else { x.side(list[i], .New, watch)? }
+        let old: Option<Side> = if new.state is .Broken | .Stuck { .Some(x.side(list[i], .Old, watch)?) } else { .None }
+        if new.state == .Stuck && old is .Some(o) && o.state == .Stuck { new.state = .StuckBefore }
+        out.push(Tried { order: list[i].clone(), new, old })
+    }
+    out
+}

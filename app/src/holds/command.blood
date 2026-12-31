@@ -1,0 +1,85 @@
+/// Runs a shell command that may start others. Nothing it started is left behind: not when it ends, not when its time is up, not on Ctrl-C.
+namespace pathstorm.holds
+
+/// `code`: missing when a signal ended it or it could not start.
+pub struct Finished { pub code: Option<u8>, pub signal: Option<str>, pub late: bool, pub text: str }
+pub fn Finished.is_green(f: Finished) -> bool { f.code is .Some(0) }
+/// "SIGKILL" or "exit 3".
+pub fn Finished.exit_text(f: Finished) -> str {
+    if f.signal is .Some(s) { return s.clone() }
+    if f.code is .Some(c) { "exit $c" } else { "exit null" }
+}
+
+/// As much of the output as is kept, from the end.
+const KEPT: u64 = 200000
+const MILLI: u64 = 1000000
+/// What the command left running holds its output open; it gets so long after the end of the command.
+const GRACE: u64 = 500 * MILLI
+
+/// The command and everything it started, in a group of its own.
+pub struct Running { child: std.sys.IoChild, out: std.bytes.Bytes, open: bool, until: u64, ended: Option<std.sys.Exit>, ended_at: u64, late: bool }
+
+/// `env`: "NAME=value", all of them.
+pub fn Running.start(command: str, folder: str, env: Vec<str>, limit_ns: u64) -> Running needs { std.sys.Clock, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let shell = std.sys.shell_command(command)
+    shell.cwd = folder.clone()
+    shell.env = .Some(env.clone())
+    // One pipe for both, so that the lines stay in the order in which they were written.
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true, detached: !std.os.windows() }
+    let child = std.sys.spawn_io(shell, options)?
+    Running { child, out: std.bytes.Bytes.new(), open: true, until: std.sys.Clock.now() + limit_ns, ended: .None, ended_at: 0, late: false }
+}
+
+/// Waits a short time for something to happen. True when the run is over; then `finish` it.
+pub fn Running.step(mut r: Running, wait_ns: u64) -> bool needs { std.sys.Clock } {
+    if r.open { r.read(wait_ns) }
+    if r.ended is .None {
+        r.ended = r.child.wait_within(if r.open { 0 } else { wait_ns }) ?? .Some(.Unknown)
+        r.ended_at = std.sys.Clock.now()
+    }
+    let now = std.sys.Clock.now()
+    if r.ended is .Some(_) { return !r.open || now >= r.ended_at + GRACE }
+    r.late = now >= r.until
+    r.late
+}
+fn Running.read(mut r: Running, wait_ns: u64) {
+    let n = r.child.read_stdout_within(mut r.out, wait_ns) catch { std.sys.IoError { kind, .. } => { r.open = kind is .TimedOut | .WouldBlock; return } }
+    r.open = n > 0
+    // Room for characters of several bytes; `finish` cuts exactly.
+    if r.out.len() > KEPT * 8 { r.out = std.bytes.Bytes.from_vec(r.out.view_of()[r.out.len() - KEPT * 4..].to_vec()) }
+}
+
+/// Ends whatever still runs: also after an ordinary end, because a process left behind would meddle with the next run.
+pub fn Running.finish(move r: Running) -> Finished needs { std.sys.Process } {
+    let Running { child, out, ended, late, .. } = move r
+    child.abort()
+    let text = last(std.text.from_utf8_lossy(out.view_of()), KEPT)
+    match ended {
+        .Some(.Code { code }) => Finished { code: .Some(code), signal: .None, late, text },
+        .Some(.Signal { number }) => Finished { code: .None, signal: .Some(signal_name(number)), late, text },
+        _ => Finished { code: .None, signal: .None, late, text },
+    }
+}
+
+/// The last `most` characters.
+priv fn last(s: str, most: u64) -> str {
+    let all = length(s)
+    if all <= most { return s.clone() }
+    let head = cut(s, all - most)
+    s[head.len()..].clone()
+}
+priv fn signal_name(number: u8) -> str {
+    let common: Vec<(u8, str)> = [(1, "SIGHUP"), (2, "SIGINT"), (3, "SIGQUIT"), (4, "SIGILL"), (5, "SIGTRAP"), (6, "SIGABRT"), (8, "SIGFPE"), (9, "SIGKILL"), (11, "SIGSEGV"), (13, "SIGPIPE"), (14, "SIGALRM"), (15, "SIGTERM")]
+    let own: Vec<(u8, str)> = if std.os.linux() { [(7, "SIGBUS"), (10, "SIGUSR1"), (12, "SIGUSR2"), (31, "SIGSYS")] } else { [(10, "SIGBUS"), (12, "SIGSYS"), (30, "SIGUSR1"), (31, "SIGUSR2")] }
+    common.append_move(move own)
+    for k in common { if k.0 == number { return k.1.clone() } }
+    "signal $number"
+}
+
+/// From the first line that speaks of an error, else the end.
+pub fn cause(text: str) -> str {
+    let lines = std.text.trim(text).split("\n")
+    let first = lines.find_index({ l => let low = std.text.ascii_lower_str(l); low.contains("error") || low.contains("exception") || low.contains("fatal") })
+    let from = first ?? (if lines.len() > 12 { lines.len() - 12 } else { 0 })
+    std.text.join([ cut(lines[i], 300) for i in from..std.num.min(from + 12, lines.len()) ], "\n")
+}

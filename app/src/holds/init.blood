@@ -1,0 +1,57 @@
+/// Writes a test and a settings file that run at once, on a small example, for the agent to change.
+namespace pathstorm.holds
+
+pub const LANGUAGES: str = "php, typescript, python"
+
+/// A language the patterns exist for. `signs`: files in the project folder that speak for it.
+priv struct Pattern { name: str, ext: str, command: str, signs: Vec<str>, play: str, old: str, new: str }
+priv fn pattern_of(name: str) -> Option<Pattern> {
+    match name {
+        "php" => .Some(Pattern { name: "php", ext: "php", command: "php tests/holds/play.php", signs: ["composer.json"], play: PHP_PLAY, old: PHP_OLD, new: PHP_NEW }),
+        "python" => .Some(Pattern { name: "python", ext: "py", command: "python3 tests/holds/play.py", signs: ["pyproject.toml", "requirements.txt", "setup.py", "manage.py", "Pipfile"], play: PYTHON_PLAY, old: PYTHON_OLD, new: PYTHON_NEW }),
+        "typescript" => .Some(Pattern { name: "typescript", ext: "ts", command: "node --disable-warning=ExperimentalWarning tests/holds/play.ts", signs: ["tsconfig.json", "package.json"], play: TYPESCRIPT_PLAY, old: TYPESCRIPT_OLD, new: TYPESCRIPT_NEW }),
+        _ => .None,
+    }
+}
+
+/// A PHP project often has a package.json for its pages as well, so PHP is asked first.
+pub fn guess_language(project: str) -> Option<str> needs { std.sys.Fs } {
+    for name in ["php", "python", "typescript"] {
+        let p = pattern_of(name)?
+        for sign in p.signs { if is_there(std.path.join(project, sign)) { return .Some(p.name.clone()) } }
+    }
+    .None
+}
+
+/// The files it wrote, from the project folder, the settings last. Never writes over a file.
+pub fn write_skeleton(project: str, language: str) -> Vec<str> needs { std.sys.Fs } fails { BadSettings, std.sys.IoError } {
+    let .Some(p) = pattern_of(language) else { fail BadSettings { message: "--init: one of $LANGUAGES" } }
+    let marks: Vec<(str, str)> = [("COMMAND", p.command.clone()), ("EXT", p.ext.clone()), ("CHARGE", line_with(p.new, "charge(")), ("MARK", line_with(p.new, "UPDATE")), ("PAY", line_with(p.new, "pay("))]
+    let files: Vec<(str, str)> = [
+        ("tests/holds/play.${p.ext}", p.play.clone()), ("tests/holds/sample/old/pay.${p.ext}", p.old.clone()), ("tests/holds/sample/new/pay.${p.ext}", p.new.clone()),
+        ("tests/holds/holds.json", filled(SETTINGS_PATTERN, marks)),
+    ]
+    let there = [ f.0.clone() for f in files if is_there(std.path.join(project, f.0)) ]
+    if !there.is_empty() { fail BadSettings { message: "--init writes over nothing; already there: ${std.text.join(there, ", ")}" } }
+    for f in files {
+        let path = std.path.join(project, f.0)
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "")?
+        std.sys.write_text(path, f.1)?
+    }
+    [ f.0.clone() for f in files ]
+}
+/// The number of the first line with this text.
+priv fn line_with(code: str, text: str) -> str { "${(code.split("\n").find_index({ l => l.contains(text) }) ?? 0) + 1}" }
+/// Puts the values in for the marks, which stand as whole words.
+priv fn filled(pattern: str, marks: Vec<(str, str)>) -> str {
+    let out = ""
+    let at = 0u64
+    while at < pattern.len() {
+        let end = std.num.max(word_end(pattern, at), at + 1)
+        let word = pattern[at..end].clone()
+        let mark = marks.find_index { m => m.0 == word }
+        out.push(if mark is .Some(i) { marks[i].1.clone() } else { word })
+        at = end
+    }
+    out
+}

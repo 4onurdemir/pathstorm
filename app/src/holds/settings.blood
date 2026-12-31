@@ -1,0 +1,61 @@
+/// The settings file of `holds`: what the agent claims about a fix, and the orders its test can play.
+namespace pathstorm.holds
+
+/// A name and the reason that belongs to it.
+@derive(Eq)
+pub struct Because { pub name: str, pub why: str }
+
+pub struct Settings {
+    pub must_not_happen: str
+    /// Why one constraint or one statement does not settle it.
+    pub why_not_one_constraint: str
+    pub old: str
+    pub new: str
+    pub command: str
+    pub carry: Vec<str>
+    /// Names of the tables, models or files the rule is about; the tool looks for writers with them.
+    pub data: Vec<str>
+    pub writes: Vec<Place>
+    pub writers: Vec<Place>
+    pub not_writers: Vec<Because>
+    pub breaking: Order
+    pub neighbours: Vec<Order>
+    pub not_possible: Vec<Because>
+    pub not_tried: Vec<Because>
+    pub repeats: u64
+    pub timeout_seconds: u64
+    /// The file with the tables; empty: a server without tables.
+    pub mysql: Option<str>
+    /// Orders side by side. Only with a reason why they share nothing: no port, no database, no file outside PATHSTORM_TMP.
+    pub parallel: u64
+    pub shares_nothing: str
+    /// Written by `--init`: the code is an example, so the answer can never be HELD.
+    pub sample: bool
+}
+
+/// Something the caller has to change before anything can run.
+@derive(Eq, Show)
+pub struct BadSettings { pub message: str }
+
+/// The reason for this name, if there is one.
+pub fn reason_in(all: Vec<Because>, name: str) -> Option<str> {
+    for b in all { if b.name == name { return .Some(b.why.clone()) } }
+    .None
+}
+pub fn Settings.wanted(s: Settings) -> Vec<str> { wanted(s.writes, s.writers) }
+pub fn Settings.places(s: Settings) -> Vec<Place> {
+    let all = s.writes.clone()
+    all.append_cloned(s.writers)
+    all
+}
+
+/// Names all mistakes at once.
+pub fn read_settings(file: str) -> Settings needs { std.sys.Fs } fails { BadSettings } {
+    if !is_there(file) { fail BadSettings { message: "$file does not exist" } }
+    let text = read_lossy(file) ?? ""
+    let all = try { std.json.Value.parse(text)? } catch { bad => { fail BadSettings { message: "$file is not valid JSON: ${bad.format_in(std.bytes.of_str(text))}" } } }
+    if !all.is_object() { fail BadSettings { message: "$file: an object is needed" } }
+    let (settings, bad) = settings_of(all)
+    if !bad.is_empty() { fail BadSettings { message: "$file:\n${std.text.join([ "- $b" for b in bad ], "\n")}" } }
+    settings
+}

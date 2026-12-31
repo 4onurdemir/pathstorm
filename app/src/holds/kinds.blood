@@ -1,0 +1,74 @@
+/// What can come at a bad moment, and the orders that play it.
+namespace pathstorm.holds
+
+/// The tool counts which of these were tried; the agent cannot leave one out silently.
+@derive(Copy, Eq)
+pub enum Kind { Dies, Twice, SecondWriter, Expires, Exhausted, Late, Leftover }
+
+pub const KINDS: [Kind; 7] = [.Dies, .Twice, .SecondWriter, .Expires, .Exhausted, .Late, .Leftover]
+
+/// The name in the settings file.
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .Dies => "dies",
+        .Twice => "twice",
+        .SecondWriter => "second-writer",
+        .Expires => "expires",
+        .Exhausted => "exhausted",
+        .Late => "late",
+        .Leftover => "leftover",
+    }
+}
+pub fn Kind.from_name(name: str) -> Option<Kind> {
+    for k in KINDS { if k.name() == name { return .Some(k) } }
+    .None
+}
+
+/// A line of the code that has a name. `at`: "file:line".
+@derive(Eq)
+pub struct Place { pub id: str, pub at: str, pub what: str }
+/// Where the line number begins; the settings are read only if there is one.
+priv fn colon_of(p: Place) -> u64 { p.at.rfind(":") ?? p.at.len() }
+pub fn Place.file(p: Place) -> str { p.at[..colon_of(p)].clone() }
+pub fn Place.line(p: Place) -> u64 { std.num.parse_u64(p.at[std.num.min(colon_of(p) + 1, p.at.len())..]) ?? 0 }
+
+/// With "mysql": the statement of process "a" at which the tool holds it. The text is a regular expression.
+@derive(Eq)
+pub enum Hold { Before(str), After(str) }
+
+pub struct Order {
+    pub id: str
+    pub kind: Kind
+    /// The order in words, one event each.
+    pub steps: Vec<str>
+    /// Id of the write after which the first one stands still, is killed, loses its claim or waits for an answer.
+    pub at: Option<str>
+    /// second-writer: id of the path that comes in between.
+    pub writer: Option<str>
+    /// exhausted: how many tries the code allows.
+    pub attempts: u64
+    pub hold: Option<Hold>
+    /// As it stands in the settings file; results repeat it word for word.
+    pub written: std.json.Value
+}
+
+/// What this order is an answer to: a kind, or a kind at one place.
+pub fn Order.covers(o: Order) -> str {
+    match o.kind {
+        .Dies => "dies:${o.at ?? "undefined"}",
+        .SecondWriter => "second-writer:${o.writer ?? "undefined"}",
+        k => k.name(),
+    }
+}
+/// Everything the agent has to speak about.
+pub fn wanted(writes: Vec<Place>, writers: Vec<Place>) -> Vec<str> {
+    let all: Vec<str> = []
+    for k in KINDS {
+        match k {
+            .Dies => { for w in writes { all.push("dies:${w.id}") } },
+            .SecondWriter => { for w in writers { all.push("second-writer:${w.id}") } },
+            _ => all.push(k.name()),
+        }
+    }
+    all
+}

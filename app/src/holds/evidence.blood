@@ -1,0 +1,204 @@
+/// What one run of the test showed. The test writes one line per event into a file, in the order in which things happen, from every
+/// process that takes part. Whether the wanted disturbance really happened is read from the order of these lines, never from a word
+/// like "overlapped" that a test could write in any case.
+namespace pathstorm.holds
+
+pub const LINES: str = """
+begin <name> <what>        a path of the code starts; every start gets a name of its own (a, b, a2); <what> is a writer id, or the job that comes twice
+at <name> <write id>       it stands still right behind that write
+killed <name> SIGKILL      it is gone, no cleanup ran; also: exit, abandoned. An exception does not count
+expired <name>             its lock, lease or claim ran out while it still works
+waited <name>              it was seen waiting for the other one
+arrived <name>             the answer that was held back is delivered now
+exhausted <name>           the last allowed try has failed
+left old-code|by-hand <what>   a record as the old version leaves it, before anything begins
+end <name> <answer>        the call came back
+rule holds|broken <what you read>        once, at the end, read from the stored data
+work finished|refused|handed-over|stuck <who has it now>   did the work get done, or is somebody told?
+"""
+
+/// What a run is worth, and what all runs of an order together are worth.
+@derive(Copy, Eq)
+pub enum State { Holds, Broken, Stuck, Empty, OtherReason, Hung, NoVerdict, Unstable, AlwaysBroken, NoControl, StuckBefore, NotRun }
+/// Did the test say whether the rule holds? Anything else cannot count.
+pub fn State.is_answer(s: State) -> bool { s is .Holds | .Broken | .Stuck }
+
+pub struct Run {
+    pub state: State
+    pub why: Option<Why>
+    pub seen: Option<str>
+    pub work: Option<str>
+    /// The rule broke, perhaps in a run that does not count. Never hidden.
+    pub broken_seen: bool
+    pub lines: Vec<str>
+    pub output: str
+}
+
+@derive(Copy, Eq)
+priv enum Verb { Begin, At, Killed, Expired, Waited, Arrived, Exhausted, End, Left, Rule, Work }
+/// `rest`: the third word and all behind it.
+priv struct Event { verb: Verb, name: str, rest: str }
+/// The place of an event that never comes.
+const NEVER: u64 = std.u64.MAX
+
+/// Everything up to the next space, and what stands behind the space.
+priv fn split_word(s: str) -> (str, str) {
+    let end = std.text.find_byte_from(s, 0, { b => std.text.is_ascii_space(b) }) ?? s.len()
+    (s[..end].clone(), std.text.trim_start(s[end..]))
+}
+priv fn verb_of(word: str) -> Option<Verb> {
+    match word {
+        "begin" => .Some(.Begin), "at" => .Some(.At), "killed" => .Some(.Killed), "expired" => .Some(.Expired), "waited" => .Some(.Waited), "arrived" => .Some(.Arrived),
+        "exhausted" => .Some(.Exhausted), "end" => .Some(.End), "left" => .Some(.Left), "rule" => .Some(.Rule), "work" => .Some(.Work), _ => .None,
+    }
+}
+priv fn event_of(line: str) -> Option<Event> {
+    let (first, behind) = split_word(line)
+    let (name, rest) = split_word(behind)
+    let verb = verb_of(first)?
+    let fits = match verb {
+        .Rule => name is "holds" | "broken",
+        .Work => name is "finished" | "refused" | "handed-over" | "stuck",
+        .Left => name is "old-code" | "by-hand",
+        _ => !name.is_empty(),
+    }
+    let bare = verb is .Expired | .Waited | .Arrived | .Exhausted
+    if fits && (bare || !rest.is_empty()) { .Some(Event { verb, name, rest }) } else { .None }
+}
+/// The events up to the first line that is not understood, and that line.
+priv fn events_of(raw: Vec<str>) -> (Vec<Event>, Option<str>) {
+    let all: Vec<Event> = []
+    for line in raw {
+        let .Some(e) = event_of(line) else { return (all, .Some(line.clone())) }
+        if e.verb == .Begin && began(all, e.name) { return (all, .Some("$line (this name began before)")) }
+        all.push(e)
+    }
+    (all, .None)
+}
+
+/// The places of all events of this kind.
+priv fn places_of(all: Vec<Event>, verb: Verb) -> Vec<u64> { [ i for i in 0..all.len() if all[i].verb == verb ] }
+priv fn began(all: Vec<Event>, name: str) -> bool { all.any { e => e.verb == .Begin && e.name == name } }
+priv fn end_of(all: Vec<Event>, name: str) -> u64 { all.find_index({ e => e.verb == .End && e.name == name }) ?? NEVER }
+/// Something of `name` was seen between two moments: it came back, reached a write, or stood waiting.
+priv fn moved(all: Vec<Event>, name: str, from: u64, to: u64) -> bool {
+    for i in from + 1..std.num.min(to, all.len()) { if all[i].name == name && all[i].verb is .End | .At | .Waited { return true } }
+    false
+}
+/// These names, or nothing if there is none.
+priv fn list_of(names: Vec<str>) -> Option<str> { if names.is_empty() { .None } else { .Some(std.text.join(names, ", ")) } }
+
+/// `.None` when the disturbance of this order really took place, else what is missing.
+priv fn missing(o: Order, all: Vec<Event>) -> Option<Why> {
+    let begins = places_of(all, .Begin)
+    if begins.is_empty() { return .Some(.NothingBegan) }
+    let killed = places_of(all, .Killed)
+    let open = [ all[b].name.clone() for b in begins if end_of(all, all[b].name) == NEVER && !killed.any({ k => all[k].name == all[b].name }) ]
+    if o.kind != .Dies && list_of(open) is .Some(names) { return .Some(.NeverEnded(names)) }
+    let at = o.at.clone() ?? ""
+    let stands = [ i for i in places_of(all, .At) if all[i].rest == at ]
+    if o.kind is .SecondWriter | .Dies | .Expires | .Late && stands.is_empty() { return .Some(.NeverAt(at)) }
+    match o.kind {
+        .SecondWriter => second_writer(all, begins, stands, o.writer ?? ""),
+        .Dies => dies(all, begins, stands, at),
+        .Expires => expires(all, begins, stands),
+        .Late => late(all, stands),
+        .Twice => twice(all, begins),
+        .Exhausted => exhausted(all, begins, o.attempts),
+        .Leftover => { let left = places_of(all, .Left); if !left.is_empty() && left[0] < begins[0] { .None } else { .Some(.NothingLeft) } },
+    }
+}
+/// The other path begins, and gets somewhere, before the one that stands still comes to its end.
+priv fn second_writer(all: Vec<Event>, begins: Vec<u64>, stands: Vec<u64>, writer: str) -> Option<Why> {
+    let others = [ b for b in begins if split_word(all[b].rest).0 == writer ]
+    if others.is_empty() { return .Some(.WriterNeverBegan(writer.clone())) }
+    for a in stands {
+        let end = end_of(all, all[a].name)
+        if end != NEVER && others.any({ b => all[b].name != all[a].name && b < end && moved(all, all[b].name, a, end) }) { return .None }
+    }
+    .Some(.NoOverlap)
+}
+priv fn dies(all: Vec<Event>, begins: Vec<u64>, stands: Vec<u64>, at: str) -> Option<Why> {
+    let kills = places_of(all, .Killed)
+    if kills.is_empty() { return .Some(.NotKilled) }
+    if kills.any({ k => end_of(all, all[k].name) != NEVER }) { return .Some(.EndedAnyway) }
+    let there = [ k for k in kills if stands.any({ a => all[a].name == all[k].name && a < k }) ]
+    if there.is_empty() { return .Some(.NeverAt(at.clone())) }
+    let real = [ k for k in there if is_death(all[k].rest) ]
+    if real.is_empty() { return .Some(.NotADeath(all[there[0]].rest.clone())) }
+    if real.any({ k => begins.any({ b => b > k && end_of(all, all[b].name) != NEVER }) }) { .None } else { .Some(.NoRestart) }
+}
+/// "SIGKILL", "exit" or "abandoned", as a whole word.
+priv fn is_death(how: str) -> bool {
+    for word in ["SIGKILL", "exit", "abandoned"] { if how.starts_with(word) && (how.len() == word.len() || !is_word_byte(how.byte(word.len()))) { return true } }
+    false
+}
+priv fn expires(all: Vec<Event>, begins: Vec<u64>, stands: Vec<u64>) -> Option<Why> {
+    let gone = places_of(all, .Expired)
+    if gone.is_empty() { return .Some(.NotExpired) }
+    for x in gone {
+        let name = all[x].name
+        let stood = stands.any({ a => all[a].name == name && a < x })
+        if stood && begins.any({ b => all[b].name != name && b > x && moved(all, all[b].name, x, end_of(all, name)) }) { return .None }
+    }
+    .Some(.NobodyAfterExpiry)
+}
+priv fn late(all: Vec<Event>, stands: Vec<u64>) -> Option<Why> {
+    let answers = places_of(all, .Arrived)
+    if answers.is_empty() { return .Some(.NeverArrived) }
+    let ends = places_of(all, .End)
+    for x in answers {
+        let name = all[x].name
+        let after_another = stands.any({ a => all[a].name == name && ends.any({ e => all[e].name != name && e > a && e < x }) })
+        if after_another && end_of(all, name) > x { return .None }
+    }
+    .Some(.NotLate)
+}
+priv fn twice(all: Vec<Event>, begins: Vec<u64>) -> Option<Why> {
+    for a in begins { for b in begins { if b > a && all[b].rest == all[a].rest { return .None } } }
+    .Some(.OnceOnly)
+}
+priv fn exhausted(all: Vec<Event>, begins: Vec<u64>, attempts: u64) -> Option<Why> {
+    let last = places_of(all, .Exhausted)
+    if last.is_empty() { return .Some(.NotExhausted) }
+    let tries = begins.count({ b => b < last[0] })
+    if tries >= attempts { .None } else { .Some(.TooFewTries { tries, of: attempts }) }
+}
+
+/// `calm`: the control run, the same work without the disturbance.
+pub fn judge(o: Order, ran: Finished, raw: Vec<str>, calm: bool) -> Run {
+    let (all, bad) = events_of(raw)
+    let rules = places_of(all, .Rule)
+    let work = all.find_index({ e => e.verb == .Work })
+    let (state, why) = verdict_of(o, ran, raw, calm, all, bad)
+    Run {
+        state, why,
+        seen: if rules.is_empty() { .None } else { .Some(all[rules[0]].rest.clone()) },
+        work: if work is .Some(w) { .Some("${all[w].name}: ${all[w].rest}") } else { .None },
+        broken_seen: rules.any({ r => all[r].name == "broken" }), lines: raw.clone(), output: ran.text.clone(),
+    }
+}
+priv fn verdict_of(o: Order, ran: Finished, raw: Vec<str>, calm: bool, all: Vec<Event>, bad: Option<str>) -> (State, Option<Why>) {
+    let rules = places_of(all, .Rule)
+    if ran.late { return (.Hung, .Some(if raw.is_empty() { .Hung } else { .HungAfter(raw[raw.len() - 1].clone()) })) }
+    if bad is .Some(line) { return (.NoVerdict, .Some(.BadLine(line.clone()))) }
+    if rules.is_empty() && !ran.is_green() { return (.OtherReason, .Some(.FailedBeforeRule(ran.exit_text()))) }
+    let lacks = if calm { not_calm(o, all) } else { missing(o, all) }
+    if lacks is .Some(_) { return (.Empty, lacks) }
+    if rules.len() != 1 { return (.NoVerdict, .Some(if rules.is_empty() { .NoRule } else { .ManyRules })) }
+    let rule = rules[0]
+    for i in rule + 1..all.len() { if all[i].verb != .Work { return (.NoVerdict, .Some(.RuleTooEarly)) } }
+    if all[rule].name == "broken" { return if ran.is_green() { (.NoVerdict, .Some(.BrokenButGreen)) } else { (.Broken, .None) } }
+    let work = places_of(all, .Work)
+    if work.is_empty() { return (.NoVerdict, .Some(.NoWork)) }
+    if all[work[0]].name == "stuck" { return (.Stuck, .None) }
+    if ran.is_green() { (.Holds, .None) } else { (.OtherReason, .Some(.HoldsButRed(ran.exit_text()))) }
+}
+/// `.None` when the control run was undisturbed and came to its end.
+priv fn not_calm(o: Order, all: Vec<Event>) -> Option<Why> {
+    let begins = places_of(all, .Begin)
+    if begins.is_empty() { return .Some(.NothingBegan) }
+    if missing(o, all) is .None || all.any({ e => e.verb is .Killed | .Expired | .Exhausted | .Left }) { return .Some(.NotCalm) }
+    let names = list_of([ all[b].name.clone() for b in begins if end_of(all, all[b].name) == NEVER ])?
+    .Some(.NeverEnded(names))
+}

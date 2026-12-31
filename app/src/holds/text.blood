@@ -1,0 +1,108 @@
+/// The result as a person reads it.
+namespace pathstorm.holds
+
+/// `again`: the command that plays all orders again.
+pub fn Report.text(r: Report, s: Settings, l: Lang, again: str) -> str {
+    let out: Vec<str> = [r.verdict.text(l), "${say(l, "Must not happen", "Ne olmamalı")}: ${s.must_not_happen}"]
+    out.append_move(r.notes(l))
+    out.push("")
+    if r.shortest is .Some(t) { out.append_move(shortest_text(t, l, again, t.order.id == s.breaking.id)) }
+    if !r.reasons.is_empty() {
+        out.push(if r.verdict == .Unknown { say(l, "Why:", "Neden:") } else { say(l, "Also open:", "Ayrıca eksik kalan:") })
+        for x in r.reasons { out.push("- ${x.text(l)}") }
+        out.push("")
+    }
+    out.push("${say(l, "The order that broke it", "Hatayı çıkaran sıra")}: ${s.breaking.id}")
+    out.push("- ${Code.Old.text(l)} (${s.old}): ${(r.breaking.old.clone() ?? nothing()).text(l)}")
+    out.push("- ${Code.New.text(l)} (${s.new}): ${r.breaking.new.text(l)}")
+    out.push("")
+    out.push(say(l, "Neighbouring orders on the new code:", "Yeni kodda komşu sıralar:"))
+    if r.neighbours.is_empty() { out.push(say(l, "- none given", "- verilmemiş")) }
+    for t in r.neighbours {
+        let before = if t.new.state == .StuckBefore { say(l, ". Was already so in the old code, so it is not counted against the fix", ". Eski kodda da böyleydi, düzeltmenin aleyhine sayılmadı") } else { "" }
+        out.push("- ${t.order.id}, ${s.what_text(t.order.covers(), l)}: ${t.new.text(l)}$before")
+    }
+    out.push("")
+    if !r.gaps.is_empty() {
+        out.push(say(l, "Not tried:", "Denenmedi:"))
+        for g in r.gaps { out.push("- ${g.text(s, l)}") }
+        out.push("")
+    }
+    out.append_move(r.ruled_out(s, l))
+    if r.trouble() is .Some(output) { out.append_move([say(l, "Last output:", "Son çıktı:"), output, ""]) }
+    if s.parallel > 1 { out.push(say(l, "Up to ${s.parallel} orders ran side by side, because, as the settings say: ${s.shares_nothing}", "En çok ${s.parallel} sıra yan yana koşuldu; ayara göre nedeni: ${s.shares_nothing}")) }
+    out.push(claim(l))
+    match r.verdict {
+        .Held => {},
+        .Unknown => out.push(say(l, "Next: remove the reasons above and run it again. Until then do not say that the fix holds.", "Sırada: yukarıdaki nedenleri gider ve yeniden koş. O zamana kadar düzeltme tuttu deme.")),
+        .NotHeld => out.push(say(l, "Next: repair the code for this order, keep the order in the test, and run all orders again.", "Sırada: kodu bu sıra için onar, sırayı testte bırak ve bütün sıraları yeniden koş.")),
+    }
+    std.text.join(out, "\n")
+}
+/// What the verdict does not say.
+pub fn claim(l: Lang) -> str {
+    say(l, "This speaks only of the orders above, on this computer. The lines of evidence are written by the test, so read the test too. It does not say that the code is correct.",
+        "Bu sonuç yalnız yukarıdaki sıralar için ve bu bilgisayarda geçerlidir. Kanıt satırlarını testin kendisi yazar, bu yüzden testi de okuyun. Kodun doğru olduğunu söylemez.")
+}
+
+priv fn ids_of(all: Vec<Tried>) -> str { std.text.join([ t.order.id.clone() for t in all ], ", ") }
+/// Did the fix leave it as it was, or did the fix make it?
+fn Report.notes(r: Report, l: Lang) -> Vec<str> {
+    let out: Vec<str> = []
+    let before = r.neighbours.filter { t => t.new.state == .StuckBefore }
+    let bad = r.neighbours.filter { t => is_bad(t.new.state) }
+    let was = bad.filter { t => t.old is .Some(o) && (o.state == .Broken || o.state == t.new.state) }
+    let fresh = bad.filter { t => t.old is .Some(o) && o.state == .Holds }
+    if !before.is_empty() { out.push(say(l, "NOTE: the rule holds, but work is still left with nobody in: ${ids_of(before)}. The old code did the same, so this is not counted against the fix.", "DİKKAT: kural tutuyor ama şu sırada iş hâlâ ortada kalıyor: ${ids_of(before)}. Eski kod da aynısını yapıyordu, bu yüzden düzeltmenin aleyhine sayılmadı.")) }
+    if !was.is_empty() { out.push(say(l, "Went wrong on the old code too, and the fix does not close it: ${ids_of(was)}", "Eski kodda da bozuktu, düzeltme bunu kapatmıyor: ${ids_of(was)}")) }
+    if !fresh.is_empty() { out.push(say(l, "Held on the old code, and goes wrong since the fix: ${ids_of(fresh)}", "Eski kodda sorunsuzdu, düzeltmeyle bozuldu: ${ids_of(fresh)}")) }
+    out
+}
+priv fn shortest_text(t: Tried, l: Lang, again: str, reported: bool) -> Vec<str> {
+    let out: Vec<str> = ["${say(l, "Shortest order that breaks the new code", "Yeni kodu bozan en kısa sıra")}: ${t.order.id}"]
+    for i in 0..t.order.steps.len() { out.push("  ${i + 1}. ${t.order.steps[i]}") }
+    out.push("  ${t.new.text(l)}")
+    if !reported && t.old is .Some(o) { out.push(say(l, "  the old code in this order: ${o.text(l)}", "  aynı sırada eski kod: ${o.text(l)}")) }
+    out.push(say(l, "  What the run wrote:", "  Koşunun yazdıkları:"))
+    for line in t.new.lines { out.push("    $line") }
+    out.push("  ${say(l, "Run it again", "Yeniden koşmak için")}: $again --only ${t.order.id}")
+    out.push("")
+    out
+}
+/// "dies:charged (dies and starts again @ src/pay.mjs:4)"
+fn Settings.what_text(s: Settings, what: str, l: Lang) -> str {
+    let parts = what.split(":")
+    let kind = Kind.from_name(parts[0]) ?? .Twice
+    if parts.len() < 2 { return "$what (${kind.text(l)})" }
+    let place = s.places().find { p => p.id == parts[1] }
+    "$what (${kind.text(l)} @ ${if place is .Some(p) { p.at.clone() } else { parts[1].clone() }})"
+}
+fn Gap.text(g: Gap, s: Settings, l: Lang) -> str {
+    if !g.points.is_empty() {
+        let points = std.text.join(g.points, ", ")
+        return say(l, "${g.what} came in between only at some points, not at: $points", "${g.what} araya yalnız bazı noktalarda girdi, şuralarda girmedi: $points")
+    }
+    let parts: Vec<str> = []
+    if g.failed is .Some(t) { parts.push(say(l, "\"${t.order.id}\" was run but does not count: ${t.new.text(l)}", "\"${t.order.id}\" koşuldu ama sayılmaz: ${t.new.text(l)}")) }
+    if g.reason is .Some(why) { parts.push(why.clone()) }
+    if parts.is_empty() { parts.push(say(l, "no order and no reason given", "ne sırası ne nedeni verilmiş")) }
+    "${s.what_text(g.what, l)}: ${std.text.join(parts, "; ")}"
+}
+fn Report.ruled_out(r: Report, s: Settings, l: Lang) -> Vec<str> {
+    if s.not_possible.is_empty() { return [] }
+    let out: Vec<str> = [say(l, "Ruled out by the author of the test; this tool did not check it:", "Testi yazan \"olamaz\" dedi; araç bunu denetlemedi:")]
+    for b in s.not_possible {
+        let again = if reason_in(r.doubts, b.name) is .Some(at) { say(l, " (LOOK AGAIN: $at seems to speak of it)", " (YENİDEN BAK: $at bundan söz ediyor gibi)") } else { "" }
+        out.push("- ${s.what_text(b.name, l)}: ${b.why}$again")
+    }
+    for b in s.not_writers { out.push("- ${b.name}: ${b.why}") }
+    out.push("")
+    out
+}
+/// The output of the first run that failed on its own account.
+fn Report.trouble(r: Report) -> Option<str> {
+    let sides: Vec<Side> = [r.breaking.old.clone() ?? nothing(), r.breaking.new.clone()]
+    for t in r.neighbours { sides.push(t.new.clone()) }
+    for x in sides { if !x.output.is_empty() { return .Some(x.output.clone()) } }
+    .None
+}
