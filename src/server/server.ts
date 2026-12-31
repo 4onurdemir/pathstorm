@@ -16,6 +16,7 @@ import { tally, type Tally } from '../report/judge.ts'
 import { loadRun, type FullRun } from '../report/run.ts'
 import { DECISIONS } from '../report/work.ts'
 import { decide, withWork, workBrief } from '../report/workStore.ts'
+import { holdsIds, loadHolds, type HoldsRecord } from '../holds/store.ts'
 import { Busy } from '../cli/lock.ts'
 import type { Decision } from '../contract.ts'
 
@@ -68,7 +69,7 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     if (path === '/api/pages') return send(s, 200, { pages: pages.size })
     const show = /^\/api\/show\/([^/]*)$/.exec(path)
     if (show) {
-      if (show[1] && !runsOf(o.project).includes(show[1])) return send(s, 404, { error: 'not found' })
+      if (show[1] && !runsOf(o.project).includes(show[1]) && !holdsIds(o.project.dir).includes(show[1])) return send(s, 404, { error: 'not found' })
       language = new URL(q.url!, 'http://x').searchParams.get('language') || language
       const message = `event: show\ndata: ${JSON.stringify({ runId: show[1] || null, language })}\n\n`
       for (const one of pages) one.write(message)
@@ -76,7 +77,8 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
       return send(s, 200, { windows: pages.size || (streams > 0 || onItsWay() ? 1 : 0) })
     }
     if (path === '/api/runs') return send(s, 200, { runs: await summaries(o) })
-    const m = /^\/api\/runs\/([^/]+)(\/events)?$/.exec(path)
+    const m = /^\/api\/runs\/([^/]+)(\/events)?$/.exec(path), held = m && !m[2] ? loadHolds(o.project.dir, m[1]!) : null
+    if (held) return send(s, 200, { state: 'finished', held })
     // Compared with the folder names, never joined as it comes.
     if (!m || !runsOf(o.project).includes(m[1]!)) return send(s, 404, { error: 'not found' })
     if (m[2]) return follow(m[1]!, q, s)
@@ -180,6 +182,7 @@ async function summaries(o: ServerOptions) {
     // One damaged run must not hide the others.
     try { const work = workBrief(o.project, id); out.push({ ...summary(await loadRun(o.project, o.engine, id, o.lang)), ...(work ? { work } : {}) }) } catch { out.push(damaged(id)) }
   }
+  for (const id of holdsIds(o.project.dir)) { const h = loadHolds(o.project.dir, id); if (h) out.push(heldSummary(h)) }
   return out.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
 }
 /** A run that is not finished has no verdict, only the bugs it has seen in the code as it is. */
@@ -191,4 +194,5 @@ function summary(run: FullRun) {
     ...(done ? tally(r) : unfinished(run.found.length)), binding: done ? r.binding : null, states: done ? r.explorations.reduce((n, e) => n + e.states, 0) : null,
   }
 }
+const heldSummary = (h: HoldsRecord) => ({ runId: h.runId, title: h.settings.mustNotHappen, startedAt: h.startedAt, finishedAt: h.finishedAt, state: 'finished' as const, ...unfinished(0), binding: null, states: null, held: h.result.verdict })
 const damaged = (runId: string) => ({ runId, title: runId, startedAt: '', finishedAt: null, state: 'interrupted' as const, ...unfinished(0), binding: null, states: null })

@@ -1,0 +1,31 @@
+{
+  "sample": true,
+  "mustNotHappen": "One order is charged twice.",
+  "whyNotOneConstraint": "The money is taken at the payment service; a unique key in our database cannot stop that call.",
+  "old": "tests/holds/sample/old",
+  "new": "tests/holds/sample/new",
+  "command": "COMMAND",
+  "carry": ["tests/holds"],
+  "data": ["charge"],
+  "writes": [
+    { "id": "charged", "at": "pay.EXT:CHARGE", "what": "the payment service takes the money" },
+    { "id": "marked", "at": "pay.EXT:MARK", "what": "the order is marked as paid" }
+  ],
+  "writers": [
+    { "id": "checkout", "at": "pay.EXT:PAY", "what": "the pay button" },
+    { "id": "retry-job", "at": "pay.EXT:PAY", "what": "the job that tries unpaid orders again" }
+  ],
+  "breaking": { "id": "two-clicks", "kind": "second-writer", "at": "charged", "writer": "checkout", "steps": ["The first click takes the money", "A second click pays the same order", "The first click goes on"] },
+  "neighbours": [
+    { "id": "job-meets-click", "kind": "second-writer", "at": "charged", "writer": "retry-job", "steps": ["A click takes the money", "The retry job picks up the same order", "The click goes on"] },
+    { "id": "dies-charged", "kind": "dies", "at": "charged", "steps": ["The money is taken, then the program dies", "The retry job starts again"] },
+    { "id": "dies-marked", "kind": "dies", "at": "marked", "steps": ["The order is marked, then the program dies", "The retry job starts again"] },
+    { "id": "comes-twice", "kind": "twice", "steps": ["The order is paid", "The same request comes once more"] }
+  ],
+  "notPossible": {
+    "expires": "the code has no lock or lease that could run out",
+    "exhausted": "nothing counts the tries",
+    "late": "the answer is waited for in the same call",
+    "leftover": "the fix brings no new column or status"
+  }
+}

@@ -19,6 +19,7 @@ import { product } from '../product.ts'
 import type { Args, Ctx, Outcome } from './commands.ts'
 import { moveOver } from '../engine/move.ts'
 import { EXIT, Project, Stop } from './project.ts'
+import { holdsIds } from '../holds/store.ts'
 import { chosenLanguage, forgetLanguage, frameLang, languageCode, languageName, projectSettings, userLanguage, userSettings, writeLanguage } from './language.ts'
 import { pickLang, texts } from './text.ts'
 import { packageRoot } from './tools.ts'
@@ -200,7 +201,8 @@ async function whyEarly(ctx: Ctx, project: Project, runId: string, lang: 'en' | 
 /** The page is served by a process of its own, so the command returns at once. `--foreground` stays. */
 export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
   const lang = frameLang(args.lang, ctx), t = texts[lang], project = Project.find(ctx.cwd, ctx.home)
-  const runId = args.run === undefined ? undefined : project.existingRun(String(args.run), 'read', t.whichRun)
+  const isHeld = typeof args.run === 'string' && holdsIds(project.dir).includes(args.run)
+  const runId = args.run === undefined ? undefined : isHeld ? String(args.run) : project.existingRun(String(args.run), 'read', t.whichRun)
   // What the page speaks: the word given here, else the chosen language.
   const language = (args.lang as string | undefined) ?? safely(() => chosenLanguage(ctx.home, project))?.code ?? lang
   if (args.foreground) {
@@ -211,7 +213,7 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
     forget()
     return { code: EXIT.ok, text: '', data: { url } }
   }
-  const early = runId ? await whyEarly(ctx, project, runId, lang) : null
+  const early = runId && !isHeld ? await whyEarly(ctx, project, runId, lang) : null
   if (early) ctx.log(t.openEarly(early))
   const quiet = args['no-window'] || ctx.env.PATHSTORM_NO_WINDOW || !hasDisplay(ctx.env)
   /** "Opened" is said only after the page itself has called: a browser can start and die at once. */

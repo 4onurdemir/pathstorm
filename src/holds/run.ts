@@ -23,6 +23,7 @@ export type Gap = { what: string; reason?: string; failed?: { id: string; side: 
 export type HoldsResult = { verdict: Verdict; breaking: { old: Side; new: Side; order: Order }; neighbours: Tried[]; reasons: Reason[]; gaps: Gap[]; maybeWriters: string[]; /** Kinds that were ruled out although the code has a word for them. */ doubts: Record<string, string>; shortest?: Tried }
 export type HoldsOptions = { settings: HoldsSettings; root: string; only?: string[]; env?: NodeJS.ProcessEnv; signal?: AbortSignal; onSide?: (id: string, code: 'old' | 'new', side: Side) => void }
 
+const ANSWER: RunKind[] = ['holds', 'broken', 'stuck']
 const IMPORTANT = /^(dies:|second-writer:|twice$)/
 
 /** Installed packages hold links that must stay links, or their programs no longer find their files. */
@@ -88,7 +89,15 @@ export async function holds(o: HoldsOptions): Promise<HoldsResult> {
         return judge(order, ran, readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean), calm)
       } finally { await held?.end(); rmSync(dir, { recursive: true, force: true }) }
     }
-    const repeat = async (order: Order, which: 'old' | 'new', calm = false) => { const runs: Run[] = []; for (let i = 0; i < s.repeats; i++) runs.push(await once(order, which, calm)); return same(runs) }
+    const repeat = async (order: Order, which: 'old' | 'new', calm = false) => {
+      const runs: Run[] = []
+      for (let i = 0; i < s.repeats; i++) {
+        runs.push(await once(order, which, calm))
+        // A run that cannot count stays without worth however often it is repeated. Only an answer has to be the same each time.
+        if (i === 0 && !ANSWER.includes(runs[0]!.kind)) break
+      }
+      return same(runs)
+    }
     /** What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time. */
     const side = async (order: Order, which: 'old' | 'new'): Promise<Side> => {
       let r = await repeat(order, which)
@@ -102,8 +111,14 @@ export async function holds(o: HoldsOptions): Promise<HoldsResult> {
     const play = (id: string) => !o.only || o.only.includes(id), tried: Tried[] = []
     const none: Side = { kind: 'not-run', runs: 0, brokenSeen: false, lines: [], output: '' }
     const breaking = { order: s.breaking, old: play(s.breaking.id) ? await side(s.breaking, 'old') : none, new: play(s.breaking.id) ? await side(s.breaking, 'new') : none }
-    for (const order of s.neighbours.filter((x) => play(x.id))) {
-      const now = await side(order, 'new'), t: Tried = { order, new: now }
+    const list = s.neighbours.filter((x) => play(x.id)), early = new Map<string, Side>()
+    if (s.parallel > 1) {
+      // Side by side only what goes well counts. Everything else is played again, alone, before anything is said about it.
+      const queue = [...list]
+      await Promise.all(Array.from({ length: Math.min(s.parallel, queue.length) }, async () => { for (let x = queue.shift(); x; x = queue.shift()) { const r = await repeat(x, 'new'); if (r.kind === 'holds') { early.set(x.id, r); o.onSide?.(x.id, 'new', r) } } }))
+    }
+    for (const order of list) {
+      const now = early.get(order.id) ?? await side(order, 'new'), t: Tried = { order, new: now }
       if (now.kind === 'broken' || now.kind === 'stuck') { t.old = await side(order, 'old'); if (now.kind === 'stuck' && t.old.kind === 'stuck') t.new = { ...now, kind: 'stuck-before' } }
       tried.push(t)
     }
@@ -119,6 +134,7 @@ export function weigh(s: HoldsSettings, breaking: HoldsResult['breaking'], tried
 
   if (breaking.old.kind !== 'broken') reasons.push({ key: 'oldNotRed', parts: [], why: breaking.old })
   if (!counted(breaking.new)) reasons.push({ key: 'newNotGreen', parts: [], why: breaking.new })
+  if (s.sample) reasons.push({ key: 'sample', parts: [] })
   if (partial) reasons.push({ key: 'only', parts: [] })
   const open = wanted(s).filter((k) => !done.has(k) && !(k in s.notPossible))
   for (const what of open) {
@@ -141,7 +157,7 @@ export function weigh(s: HoldsSettings, breaking: HoldsResult['breaking'], tried
 
 export function sideText(w: HoldsWords, s: Side): string {
   if (s.kind === 'not-run') return w.state['not-run']
-  const many = s.counts ? w.mixed(Object.entries(s.counts).map(([k, n]) => `${w.state[k as RunKind]}: ${n}`).join(', ')) : w.runs(s.runs)
+  const many = s.counts ? w.mixed(Object.entries(s.counts).map(([k, n]) => `${w.state[k as RunKind]}: ${n}`).join(', ')) : (ANSWER.includes(s.kind as RunKind) || s.runs > 1 ? w.runs(s.runs) : w.onceOnly)
   return [w.state[s.kind], ...(s.why ? [whyText(w, s.why)] : []), ...(s.seen ? [s.seen] : []), ...(s.work ? [`work ${s.work}`] : []), many, ...(s.calm ? [`${w.calmToo}: ${w.state[s.calm.kind]}${s.calm.seen ? ` (${s.calm.seen})` : ''}`] : []), ...(s.brokenSeen && !['broken', 'always-broken', 'no-control'].includes(s.kind) ? [w.brokenSeen] : [])].join('; ')
 }
 
@@ -160,6 +176,6 @@ export function holdsText(r: HoldsResult, s: HoldsSettings, lang: 'en' | 'tr', a
     ...(r.gaps.length ? [`${w.gaps}:`, ...r.gaps.map((g) => `- ${g.points ? w.gap.otherPoints(g.what, g.points.join(', ')) : `${kind(g.what)}: ${[...(g.failed ? [w.gap.failed(g.failed.id, sideText(w, g.failed.side))] : []), g.reason ?? (g.failed ? '' : w.gap.noReason)].filter(Boolean).join('; ')}`}`), ''] : []),
     ...(Object.keys(s.notPossible).length ? [`${w.ruledOut}:`, ...Object.entries(s.notPossible).map(([k, why]) => `- ${kind(k)}: ${why}${r.doubts[k] ? ` (${w.doubt(r.doubts[k])})` : ''}`), ...Object.entries(s.notWriters).map(([k, why]) => `- ${k}: ${why}`), ''] : []),
     ...(troubled ? [`${w.output}:`, troubled.output, ''] : []),
-    w.claim, ...(r.verdict === 'held' ? [] : [r.verdict === 'unknown' ? w.hint : w.hintBroken]),
+    ...(s.parallel > 1 ? [w.sideBySide(s.parallel, s.sharesNothing!)] : []), w.claim, ...(r.verdict === 'held' ? [] : [r.verdict === 'unknown' ? w.hint : w.hintBroken]),
   ].join('\n')
 }

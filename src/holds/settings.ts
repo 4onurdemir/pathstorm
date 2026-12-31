@@ -2,24 +2,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 
-/** What can come at a bad moment. The tool counts which of these were tried; the agent cannot leave one out silently. */
-export const KINDS = ['dies', 'twice', 'second-writer', 'expires', 'exhausted', 'late', 'leftover'] as const
-export type OrderKind = (typeof KINDS)[number]
+import { covers, KINDS, wanted, type Order, type OrderKind, type Place } from './kinds.ts'
+export { covers, KINDS, wanted, type Order, type OrderKind, type Place }
 
-export type Place = { id: string; at: string; what: string }
-export type Order = {
-  id: string; kind: OrderKind
-  /** The order in words, one event each. */
-  steps: string[]
-  /** Id of the write after which the first one stands still, is killed, loses its claim or waits for an answer. */
-  at?: string
-  /** second-writer: id of the path that comes in between. */
-  writer?: string
-  /** exhausted: how many tries the code allows. */
-  attempts?: number
-  /** With "mysql": the statement of process "a" at which the tool holds it. */
-  hold?: { before: string } | { after: string }
-}
 export type HoldsSettings = {
   mustNotHappen: string
   /** Why one constraint or one statement does not settle it. */
@@ -35,6 +20,10 @@ export type HoldsSettings = {
   notPossible: Record<string, string>; notTried: Record<string, string>
   repeats: number; timeoutSeconds: number
   mysql?: { schema?: string }
+  /** Orders side by side. Only with a reason why they share nothing: no port, no database, no file outside PATHSTORM_TMP. */
+  parallel: number; sharesNothing?: string
+  /** Written by `--init`: the code is an example, so the answer can never be HELD. */
+  sample?: boolean
 }
 
 export const HOLDS_HELP = {
@@ -55,16 +44,10 @@ export const HOLDS_HELP = {
 }
 
 export class BadSettings extends Error {}
-const TOP = new Set(['mustNotHappen', 'whyNotOneConstraint', 'old', 'new', 'command', 'carry', 'data', 'writes', 'writers', 'notWriters', 'breaking', 'neighbours', 'notPossible', 'notTried', 'repeats', 'timeoutSeconds', 'mysql'])
+const TOP = new Set(['mustNotHappen', 'whyNotOneConstraint', 'old', 'new', 'command', 'carry', 'data', 'writes', 'writers', 'notWriters', 'breaking', 'neighbours', 'notPossible', 'notTried', 'repeats', 'timeoutSeconds', 'mysql', 'parallel', 'sharesNothing', 'sample'])
 const ORDER = new Set(['id', 'kind', 'steps', 'at', 'writer', 'attempts', 'hold'])
 const ID = /^[A-Za-z0-9][\w.-]*$/
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-
-/** Everything the agent has to speak about: a kind, or a kind at one place. */
-export function wanted(s: Pick<HoldsSettings, 'writes' | 'writers'>): string[] {
-  return KINDS.flatMap((k) => (k === 'dies' ? s.writes.map((w) => `dies:${w.id}`) : k === 'second-writer' ? s.writers.map((w) => `second-writer:${w.id}`) : [k]))
-}
-export const covers = (o: Order) => (o.kind === 'dies' ? `dies:${o.at}` : o.kind === 'second-writer' ? `second-writer:${o.writer}` : o.kind)
 
 /** Names all mistakes at once. */
 export function readSettings(file: string): HoldsSettings {
@@ -120,10 +103,15 @@ export function readSettings(file: string): HoldsSettings {
   for (const [name, r] of [['notPossible', notPossible], ['notTried', notTried]] as const) for (const k of Object.keys(r)) if (!all.includes(k)) bad.push(`${name}.${k}: unknown; possible: ${all.join(', ')}`)
   const number = (key: string, or: number, least: number) => { const x = s[key] ?? or; if (!(Number.isInteger(x) && Number(x) >= least)) bad.push(`${key}: a whole number of at least ${least} is needed`); return Number(x) }
   if (s.mysql !== undefined && (!isRecord(s.mysql) || Object.keys(s.mysql).some((k) => k !== 'schema') || (s.mysql.schema !== undefined && typeof s.mysql.schema !== 'string'))) bad.push('mysql: {} or {"schema": "<file.sql>"}')
+  const parallel = number('parallel', 1, 1)
+  if (parallel > 4) bad.push('parallel: at most 4')
+  if (parallel > 1 && s.mysql !== undefined) bad.push('parallel: not with "mysql"; all runs use the one server')
+  if (parallel > 1 && !(typeof s.sharesNothing === 'string' && s.sharesNothing.trim().length >= 15)) bad.push('parallel: say in "sharesNothing" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP')
+  if (s.sample !== undefined && typeof s.sample !== 'boolean') bad.push('sample: true, or leave it out')
   const settings: HoldsSettings = {
     mustNotHappen: text(s, 'mustNotHappen'), whyNotOneConstraint: text(s, 'whyNotOneConstraint'), old: text(s, 'old'), new: text(s, 'new'), command: text(s, 'command'),
     carry: strings('carry', false), data: strings('data', true), writes, writers, notWriters: reasons('notWriters'), breaking, neighbours, notPossible, notTried,
-    repeats: number('repeats', 3, 2), timeoutSeconds: number('timeoutSeconds', 60, 1), ...(s.mysql ? { mysql: s.mysql as { schema?: string } } : {}),
+    repeats: number('repeats', 3, 2), timeoutSeconds: number('timeoutSeconds', 60, 1), parallel, ...(parallel > 1 ? { sharesNothing: String(s.sharesNothing) } : {}), ...(s.sample ? { sample: true } : {}), ...(s.mysql ? { mysql: s.mysql as { schema?: string } } : {}),
   }
   if (bad.length) throw new BadSettings(`${file}:\n${bad.map((b) => `- ${b}`).join('\n')}`)
   return settings

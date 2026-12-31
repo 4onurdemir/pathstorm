@@ -34,7 +34,10 @@ const RUN = text('<run>', 'which run; may be left out only while one fits', 'han
 export const COMMANDS: Record<string, Command> = {
   holds: {
     takes: ['settings'], en: 'Did the fix hold? Runs your test on the old and the new code: the order that broke it, then its neighbours. Needs no map.', tr: 'Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra komşu sıralar. TUTTU, TUTMADI ya da BİLMİYORUM der, denenmeyenleri yazar. Harita istemez.',
-    flags: { only: text('a,b', 'only these orders; never HELD', 'yalnız bu sıralar, üstlerinde çalışırken; sonuç o zaman hiçbir zaman TUTTU olmaz') },
+    flags: {
+      init: text('<language>', 'write a test and its settings to start from: php, typescript or python', 'başlangıç için bir test ve ayar dosyası yazar: php, typescript ya da python'),
+      only: text('a,b', 'only these orders; never HELD', 'yalnız bu sıralar, üstlerinde çalışırken; sonuç o zaman hiçbir zaman TUTTU olmaz'),
+    },
     more: `The settings file, paths from the project folder:\n${show(HOLDS_HELP)}\n\nThe command runs once per order and repeat, in the folder of the code under test, with:\nPATHSTORM_CASE      id of the order to play\nPATHSTORM_CALM      "1": the same work without the disturbance; the control run\nPATHSTORM_EVIDENCE  file to append one line per event to\nPATHSTORM_TMP       an empty folder of this run\nPATHSTORM_OLD       only for "leftover": folder of the old code, to leave a record with\nIt ends red when the rule is broken, green when it holds.\n\nLines of evidence:\n${LINES}\n\nHow to write the test: ${holdsGuide}`, mcp: { slow: true }, run: c.holds,
   },
   setup: {
@@ -158,7 +161,7 @@ export function overview(lang: Lang): string {
 export function helpFor(name: string, lang: Lang): string {
   const k = COMMANDS[name]!, flags = Object.entries(k.flags)
   return [
-    `${product.bin} ${name}${k.takes.map((t) => ` ${t === 'finding' || name === 'new' || name === 'holds' ? `<${t}>` : `[${t}]`}`).join('')}${k.rest ? ' ...' : `${flags.map(([f, v]) => ` [--${f}${v.value ? ` ${v.value}` : ''}]`).join('')} [--json] [--lang en|tr]`}`,
+    `${product.bin} ${name}${k.takes.map((t) => ` ${t === 'finding' || name === 'new' ? `<${t}>` : `[${t}]`}`).join('')}${k.rest ? ' ...' : `${flags.map(([f, v]) => ` [--${f}${v.value ? ` ${v.value}` : ''}]`).join('')} [--json] [--lang en|tr]`}`,
     '', k[lang], ...(flags.length ? ['', ...flags.map(([f, v]) => `  --${f}: ${v[lang]}`)] : []), ...(k.more ? ['', k.more] : []), '', EXITS[lang],
   ].join('\n')
 }
