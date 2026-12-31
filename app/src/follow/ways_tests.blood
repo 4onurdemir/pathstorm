@@ -6,7 +6,7 @@ priv fn text(s: str) -> pathstorm.plan.Value { .Text(s.clone()) }
 priv fn at(record: str, taken: i64) -> pathstorm.plan.Situation { pathstorm.plan.Situation { facts: [pathstorm.plan.Has { name: "record", value: text(record) }], notes: [pathstorm.plan.Has { name: "taken", value: .Number(taken) }] } }
 priv fn here(number: str, line: u64) -> pathstorm.plan.Source { pathstorm.plan.Source { number: number.clone(), line } }
 
-/// What `follow` looks at in a plan. Its rules are not needed here.
+/// What `follow` looks at in a plan. Its flows are not needed here.
 fn pay_plan() -> pathstorm.plan.PlanFile {
     pathstorm.plan.PlanFile {
         name: "pay-once", doc: "plan.md"
@@ -15,7 +15,8 @@ fn pay_plan() -> pathstorm.plan.PlanFile {
         answers: [pathstorm.plan.AnswerType { name: n.clone(), parts: [] } for n in ["Nothing", "Accepted", "Known", "Charged"]]
         dies: .Forgets([])
         steps: [pathstorm.plan.Step { name: "Asks", by: .Others, answers: [], source: here("AC1", 3) }, pathstorm.plan.Step { name: "Charges", by: .Product, answers: [], source: here("AC3", 5) }]
-        flows: [], others: [], lines: [], promises: [], cases: []
+        flows: [], others: [], lines: [], cases: []
+        promises: [pathstorm.plan.PromiseLine { promise: "P1", when: .Always, never: [pathstorm.plan.Condition { name: "taken", negate: false, any: [.Is(.Number(2))] }], source: here("P1", 7) }]
     }
 }
 fn plan_result(word: pathstorm.plan.Word) -> pathstorm.plan.PlanResult { pathstorm.plan.PlanResult { word, findings: [], doubts: [], assumed: [], situations: 4, unforbidden: [], stamp: "x" } }

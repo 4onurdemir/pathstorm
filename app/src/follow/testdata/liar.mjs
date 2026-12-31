@@ -50,6 +50,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const { id, do: what, step, stop } = JSON.parse(line)
   if (mode === 'silent' || mode === 'shuts-up' || mode === 'interrupts') continue
   if (mode === 'at-home' && process.cwd() !== process.argv[3]) { say({ id, error: 'only at home' }); continue }
+  if (mode === 'needs-packages' && !existsSync('node_modules/one')) { say({ id, error: 'package not found' }); continue }
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
   if (what === 'resume' && mode === 'repairs') save({ ...load(), repaired: true })

@@ -43,6 +43,10 @@ priv fn look(stage: Stage, routes: Vec<pathstorm.plan.Route>) -> Saw needs { std
     .Same
 }
 
+/// `.None`: the exam goes in the copy as it does in the project.
+priv fn first_look(stage: Stage, probes: Vec<pathstorm.plan.Route>) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    match look(stage, probes)? { .Same => .None, .Red => .Some(.NotTheSameInCopy), .Stuck(d) => .Some(d) }
+}
 /// `lines`: also look for a line that the exam misses. Needless if a wrong code has been told apart already.
 priv fn without_code(home: str, plan: pathstorm.plan.PlanFile, settings: FollowSettings, routes: Vec<pathstorm.plan.Route>, work: str, lines: bool) -> WithoutCode
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Progress, Groups, Clones } fails { Interrupted, std.sys.IoError } {
@@ -54,7 +58,14 @@ priv fn without_code(home: str, plan: pathstorm.plan.PlanFile, settings: FollowS
     let why = copy_project(home, copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
     if why.is_none() && probes.is_empty() { why = .Some(.NoMoves) }
     // In the copy as it is, the exam has to go as well as in the project, or a red there says nothing about the code.
-    if why.is_none() { why = match look(Stage { settings: settings.clone(), ..quick.clone() }, probes)? { .Same => .None, .Red => .Some(.NotTheSameInCopy), .Stuck(d) => .Some(d) } }
+    if why.is_none() {
+        why = first_look(Stage { settings: settings.clone(), ..quick.clone() }, probes)?
+        for p in packages_in(home) {
+            if why.is_none() || why == .Some(.NotTheSameInCopy) { break }
+            why = copy_entries(home, [p.clone()], copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
+            if why.is_none() { why = first_look(Stage { settings: settings.clone(), ..quick.clone() }, probes)? }
+        }
+    }
     // The same code differs there: either it is not the code that was played before, or the driver knows where it is.
     if why == .Some(.NotTheSameInCopy) { out.doubts.push(.NotTheSameInCopy) }
     if why is .Some(d) {

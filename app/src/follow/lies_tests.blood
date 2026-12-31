@@ -83,12 +83,27 @@ test "a driver that changes the store when it wakes up is told on" {
         assert follow_text(r, [], .En).lines()[1].starts_with("But nobody has shown yet that this exam finds a real mistake")
     }
 }
-test "a promise about something that is not compared can break unseen" {
+test "installed packages come into the copy when the driver misses them" {
     provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
-        let plan = pathstorm.plan.PlanFile { promises: [pathstorm.plan.PromiseLine { promise: "P1", when: .Always, never: [pathstorm.plan.Condition { name: "taken", negate: false, any: [.Is(.Number(2))] }], source: here("P1", 7) }], ..pay_plan() }
-        assert unseen_promises(plan, [Reason { name: "taken", why: "is not looked at here" }]) == [.PromiseUnseen { promise: "P1", names: "taken" }]
-        assert unseen_promises(plan, [Reason { name: "record", why: "is not looked at here" }]).is_empty()
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        lay_out(dir, liar("needs-packages"))?
+        for p in ["vendor", "node_modules"] { std.sys.Fs.make_dir_all("$dir/$p")?; std.sys.write_text("$dir/$p/one", "1")? }
+        let r = run_exam(dir, pay_ways(), .Holds)?
+        assert doubts_text(r) == "" && r.word == .Same && r.without_code[0].shown == .Noticed
     }
+}
+test "a promise about something that is not compared can break unseen" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { more: "\"notCompared\": {\"taken\": \"is not looked at here\"}, ", ..liar("mirror") }, .Some(.Unknown), "P1 speaks of taken, which is not compared. So the code can break this promise unseen.")? }
+}
+test "an earlier proof counts only for the same files, and only a good one" {
+    let stamps = as_map([Reason { name: "pay.mjs", why: "1" }])
+    let good = FollowResult { word: .Same, played: 1, moves: 1, kills: 0, stamps: stamps.clone(), without_code: [Emptied { file: "pay.mjs", shown: .Noticed }], line_out: LineOut { shown: .Noticed, file: "pay.mjs", line: 1, tried: 1 } }
+    assert proof_in(.Some(good.clone()), stamps).is_some() && proof_in(.None, stamps).is_none()
+    assert proof_in(.Some(good.clone()), as_map([Reason { name: "pay.mjs", why: "2" }])).is_none()
+    assert proof_in(.Some(good.clone()), as_map([Reason { name: "pay.mjs", why: "1" }, Reason { name: "tax.mjs", why: "1" }])).is_none()
+    assert proof_in(.Some(FollowResult { line_out: LineOut {}, ..good.clone() }), stamps).is_none() && proof_in(.Some(FollowResult { without_code: [Emptied { file: "pay.mjs", shown: .NotShown }], ..good.clone() }), stamps).is_none()
 }
 test "a driver that always reports the start and that nothing happened" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("all-constant"), .Some(.Differs), "\"record\" was None in every reply")? } }
 test "a driver that gives the answers of the plan and always the same status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("constant"), .Some(.Unknown), "\"record\" was None in every reply although the plan changes it")? } }
