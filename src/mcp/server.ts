@@ -72,7 +72,7 @@ export class McpServer {
       const wanted = String(params.protocolVersion)
       return {
         protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: product.bin, title: product.name, version: packageVersion(packageRoot) },
-        instructions: `Tries every order of events on a small map of code or a design: overlap, interruption, repeats, late or old information. Before you write, fix, plan or review such behavior, open the ${product.bin} skill, also when you already see the problem or know the usual fix. Order: needed, new, check, propose, then WAIT for the user, approve with the user's own words, explore, bind, prove, report. A doubt of your own with little at stake: explore with draft, no ok needed.`,
+        instructions: `Checks whether a fix really holds, for bugs that depend on order: something happened twice, got lost or stuck, raced, or fails only sometimes. After such a fix, or when you review one, open the ${product.bin} skill before you say that it holds; it needs no map and no approval. The tool "holds" runs your test on the old and the new code. All other tools are for maps, mostly of a design without code: new, check, propose, then WAIT for the user, approve with the user's own words, explore.`,
       }
     }
     if (method === 'ping') return {}

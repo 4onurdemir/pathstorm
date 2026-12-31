@@ -17,6 +17,10 @@ Bu yöntemin adı model denetimi (model checking). Onlarca yıldır kullanılıy
 
 ![Bir hatanın adım adım hali: kim ne yaptı, kural nerede bozuldu](assets/bug-tr.jpg)
 
+## Düzeltme tuttu mu?
+
+Bu türden bir hata düzeltilince ajan `pathstorm holds` çalıştırır. Hatayı çıkaran sıra önce eski kodda oynatılır, orada bozulması gerekir; sonra yeni kodda, orada bozulmaması gerekir. Ardından komşu sıralar denenir: program bir satır sonra ölür, başka bir iş aynı kayda yazar, kilidin süresi dolar, cevap geç gelir. Üç cevaptan birini okursun: denenen sıralarda **tuttu**, bozan en kısa sırayla birlikte **tutmadı**, ya da **bilmiyorum**. Denenmeyenler her zaman yazılır. Projenin kendi test komutuyla, her dilde çalışır ve harita istemez.
+
 ## Sıradan kodda ne ters gider?
 
 Testler adımları çoğunlukla tek bir sırayla çalıştırır: yükle, sonra bitir. Gerçekte işler birbirine karışır. Yükleme tam biterken kullanıcı İptal'e basar. Ödemenin cevabı yolda kaybolur, istek yeniden gönderilir. Sunucu iki kayıt arasında yeniden başlar. Gece çalışan görev, yavaş bir isteğin hâlâ kullandığı dosyayı siler.

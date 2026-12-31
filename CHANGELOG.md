@@ -4,6 +4,9 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+- New: `pathstorm holds <settings.json>` answers "did the fix hold?" without a map and without an approval. It runs the project's own test, in any language and with any database, on the old and the new code: the order that broke it, then the neighbouring orders on the new code (dies behind each write, same job twice, another writer, lock runs out, tries used up, late answer, record of the old version). The answer is HELD (in the orders that were tried), DID NOT HOLD (shortest order and command) or UNKNOWN. Runs in which the disturbance did not happen, unstable runs, hanging runs and tests that are red for another reason never count, and what was not tried is always listed. With MySQL the tool can hold a request at a statement and sees by itself that the other one waits.
+- The skill is about that question now. The former way over maps is in `maps.md`, for designs without code. No command was removed.
+- `explore --pick` tries a small throwaway map of any stakes without the user's ok, only to pick orders for `holds`.
 - `scenarios`, `tests` and `questions` no longer run out of memory on large maps. They used to write down every refused step of every state; now they keep only what is possible. A map of 39,000 states and 53 steps needs under 1 GB instead of more than 4.
 - A map that still does not fit gives the shortest order for each broken rule, marked `PARTIAL RESULT` (exit code 4 for `scenarios`), and says how to make it smaller. The limit for these commands is 100,000 states instead of 50,000.
 - `open` no longer calls a run unfinished after `report --final` closed the work with bugs nobody has proved. Both now ask the same record, and the final report names those bugs.

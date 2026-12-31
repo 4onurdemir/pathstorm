@@ -17,6 +17,10 @@ This method is called model checking. It has been around for decades, but writin
 
 ![One bug, step by step: who did what, and where the rule breaks](docs/assets/bug.jpg)
 
+## Did the fix hold?
+
+After a fix for a bug of this kind the agent runs `pathstorm holds`. It plays the order that caused the bug on the old code, where it must fail, and on the new code, where it must not. Then it plays the orders beside it: the program dies one line later, another job writes the same record, the lock runs out, the answer comes late. You read one of three answers: **held** in the orders that were tried, **did not hold** with the shortest order that breaks it, or **unknown**. What was not tried is always listed. This works with the project's own test command, in any language, and needs no map.
+
 ## What goes wrong in ordinary code
 
 A test usually runs steps in one order: upload, then finish. Real life mixes them. A user presses Cancel while the upload is ending. A payment answer gets lost and the request is sent again. The server restarts between two writes. A nightly job deletes something a slow request is still using.

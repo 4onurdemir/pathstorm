@@ -16,9 +16,9 @@ import { clashes, findTable, removeTable, setTable } from './tomlEdit.ts'
 
 const NAME: string = product.bin
 export const REMINDER = [
-  'For every task, choose the way of checking that fits the risk. If the result depends on how things',
-  'interact over time (overlap, interruption, repetition, order, old information) and a mistake would',
-  `matter, consider the ${NAME} skill on your own. If a few ordinary tests would settle it, use those.`,
+  'After a fix for something that happens only sometimes, twice, or gets lost or stuck (overlap,',
+  `interruption, repetition, late answers), use the ${NAME} skill before you say that the fix holds.`,
+  'If one constraint or a few ordinary tests settle it, use those.',
 ]
 const MARK = [`<!-- ${NAME}:start -->`, `<!-- ${NAME}:end -->`] as const
 

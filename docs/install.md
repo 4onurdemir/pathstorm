@@ -57,9 +57,9 @@ For another agent, copy [`skills/pathstorm`](../skills/pathstorm) as a whole fol
 Agents forget tools they rarely use. `setup` can add this reminder to your agent's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `QWEN.md`). It writes it only if you run `pathstorm setup --write-reminder` **in the folder of your project**. The text is:
 
 ```
-For every task, choose the way of checking that fits the risk. If the result depends on how things
-interact over time (overlap, interruption, repetition, order, old information) and a mistake would
-matter, consider the pathstorm skill on your own. If a few ordinary tests would settle it, use those.
+After a fix for something that happens only sometimes, twice, or gets lost or stuck (overlap,
+interruption, repetition, late answers), use the pathstorm skill before you say that the fix holds.
+If one constraint or a few ordinary tests settle it, use those.
 ```
 
 ## In your projects

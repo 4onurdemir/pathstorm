@@ -29,7 +29,7 @@ If the same point fails again and again, make the **data types** simpler: small 
 
 ## What a mistake costs
 
-`"stakes": "low"` or `"high"` in `map.json`, by [section 5 of the skill](SKILL.md#5-one-message-then-wait). A draft needs it. If `check` asks whether "low" is right, answer from the harm in your rules.
+`"stakes": "low"` or `"high"` in `map.json`, by [section 5 of the skill](maps.md#5-one-message-then-wait). A draft needs it. If `check` asks whether "low" is right, answer from the harm in your rules.
 
 ## Order of work
 
