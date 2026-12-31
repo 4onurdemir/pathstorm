@@ -43,7 +43,7 @@ Keep it small. A plan is one piece of work, five to ten steps, not the whole pro
 | DISAGREE | Two sentences say different things. Same rule |
 | NEVER ENDS | The product's own work goes round in a circle |
 | UNSURE | It says why. Usually a promise that nothing can break, or a sentence without data |
-| HOLDS | Read what was taken for granted. Is each of it true? Then write the code |
+| HOLDS | Run it once with `--long`: below every sentence it reads back what was really tried. Does each one say the same as its sentence? Is everything taken for granted true? Then write the code |
 
 The process may die at any moment; the tool tries that by itself, also between "it did it" and "it wrote it down". You only say what is forgotten.
 
@@ -59,7 +59,7 @@ Leave `plan.md`, `plan.json`, the driver and its settings in the project. When t
 
 ## 4. Tell the user
 
-Short, in this order: the verdict in words; what the plan was silent about and what you decided or asked; what broke on the way and how it was closed; what is taken for granted; **what was not tried**. Then run `pathstorm open` once and give the address.
+Short, in this order: the verdict in words; what the plan was silent about and what you decided or asked; what broke on the way and how it was closed; what is taken for granted; **what was not tried**. Then run `pathstorm open` once and give the address: below each sentence of the plan the page shows what was tried for it, and only a person can confirm that both say the same.
 
 If the tool found nothing that you had not already thought of, say that too.
 
