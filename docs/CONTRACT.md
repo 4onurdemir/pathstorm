@@ -124,6 +124,10 @@ A target is up to one, two or three steps in a row (`a>b`, by `--level`), a last
 `guards` names the safeguards and assumptions a scenario tests. Switched off alone, each of them lets exactly these steps break the rules under `expected`; with all of them on, the steps marked `refused` do not happen, and `expected` says in words which steps must not happen or must have no effect. Such a scenario is always `high`; its targets are `~guard#rule`. `rule: "stuck"` is the rule no map writes down: work that was started can always be finished.
 With `--json`, `coverage.guards` holds `{targets,covered,missing,harmless,unexamined:[{id,reason}]}`; `harmless`: without it no further rule breaks, so no scenario can show that it is missing.
 
+## Open questions (`questions --json`)
+`{map,mapHash,questions:[{id,kind:'assumption'|'no-rule',about,question,rules:[id],harm:[text],order:[{step,actor,text}],options:[text]}],total,left,technical:[{step,order:[step]}],unexamined:[{id,reason}],notCovered:[text],note:[text]}`
+Made from the scenarios: assumptions without which a rule breaks, ordered by how many rules break and then by the shorter order, then moments where `expected` is `decision-needed`. `options` holds only what the map itself was tried with. Without `--count` there are at most 7 questions; `left` says how many more. `technical`: open moments of the program itself or repeats inside an outside service. A `notCovered` line is free text, so no question is made from it.
+
 ## Local server, besides `/api/runs`
 `GET /api/settings` -> `{language}`: the chosen language, also one the tool has no sentences in.
 `GET /api/page`: `text/event-stream` that every open page holds from its start to its end. `event: show`, `data: {runId: string|null, language}` asks the page to go to that run (null: the list). Without this line `open` cannot know that a window is there and opens another.
@@ -131,4 +135,4 @@ With `--json`, `coverage.guards` holds `{targets,covered,missing,harmless,unexam
 `GET /api/pages` -> `{pages}`: how many pages have really called. `open` says "opened" only after this is above 0; a browser that starts and dies never calls. `GET /api/expect` and `/api/expect/none`: a window is on its way, or is not any more.
 
 ## CLI
-`setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `scenarios` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.
+`setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `scenarios` `questions` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.

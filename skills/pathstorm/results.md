@@ -48,7 +48,7 @@ Use `report` for the facts and the coverage; do not describe the coverage from m
 
 Then, and only then, show the page with `open <run>`, once. If the work ends early, show it at that point instead. If the user is watching already, the open window turns into the report by itself.
 
-In the chat, write short and in this order:
+What you write in the chat has the form of [section 9 of the skill](SKILL.md#9-what-the-user-reads). If the user asks for the details, give them in this order:
 
 1. The result, how it was compared with the code, and **what was not checked**.
 2. Any rule or size that was loosened after the ok.

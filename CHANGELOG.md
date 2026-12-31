@@ -8,6 +8,8 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - `pathstorm example [name]` puts an example into the current folder, code included, and explores it; `--proof` also shows its bugs in the real code. The examples exist in English and Turkish.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - `pathstorm scenarios <map>` lists test scenarios from the map: orders that break a rule first, then for every safeguard and assumption the shortest ways that go wrong without it, then deaths, delays and repeats, then the rest. `--level` covers every step, pair or triple of steps, `--count` keeps the most valuable ones, `--format` writes a table, CSV, Gherkin or JSON lines. What should happen comes from the rules; where none speaks it says that a decision is needed.
+- `pathstorm questions <map>` turns decisions nobody has made yet into a short list for the user, most harm first: assumptions without which a rule breaks, and moments no rule speaks about.
+- The skill has three ways in (a design without code, a request for scenarios, a running system) and fixes the form of what the user is told: is it new, how many, what does the user experience.
 - The double-charge example can be compared with real code: its map said that a launch had died, but not whose.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 

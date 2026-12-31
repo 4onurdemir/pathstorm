@@ -9,6 +9,7 @@ import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
 import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Variant } from '../scenarios/index.ts'
 import { parseTransitions } from '../bind/transitions.ts'
+import { makeQuestions, questionsNote, questionsText as openQuestionsText, questionWords } from '../questions/index.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
 import { withLock } from './lock.ts'
@@ -210,6 +211,26 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   // A file for another program holds the scenarios only; what is not covered is said beside it.
   if (format !== 'table') for (const line of about) ctx.log(line)
   return { code: EXIT.ok, text: format === 'table' ? [list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, ...set } }
+}
+
+/** Decisions nobody has made yet. They show what can break, so they wait for the ok like the scenarios. */
+export async function openQuestions(ctx: Ctx, args: Args): Promise<Outcome> {
+  const s = await open(ctx, args), count = args.count === undefined ? undefined : Number(args.count)
+  if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
+  const { id, map } = await load(s, args)
+  // The same exception as for scenarios: an untouched example needs no ok.
+  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
+  const w = questionWords[s.lang], set = await withFrozen(map, async (dir) => {
+    const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
+    for (const a of map.doc.assumptions) {
+      try { without.push({ id: a.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [a.id] })) }) } catch (e) { without.push({ id: a.id, reason: (e as Error).message }) }
+    }
+    return makeQuestions(full, map.doc, w, without, count)
+  })
+  // The list goes to the user; what it does not hold is said beside it, to the agent.
+  const note = questionsNote(set, map.doc, w)
+  for (const line of note) ctx.log(line)
+  return { code: EXIT.ok, text: openQuestionsText(set, w), data: { map: id, mapHash: map.hash, ...set, note } }
 }
 
 async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Promise<FullRun> {

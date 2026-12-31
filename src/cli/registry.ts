@@ -80,6 +80,10 @@ export const COMMANDS: Record<string, Command> = {
       format: text('table|csv|gherkin|json', 'default: table; json is one scenario per line', 'verilmezse table; json her satırda bir senaryo yazar'),
     }, mcp: { slow: true, readOnly: true }, run: c.scenarios,
   },
+  questions: {
+    takes: ['map'], en: 'Decisions nobody has made yet, as questions for the user, most harm first. Needs the user\'s ok.', tr: 'Henüz verilmemiş kararlar, kullanıcıya soru olarak, önce en çok zarar getiren. Kullanıcının "tamam"ı gerekir.',
+    flags: { count: text('<n>', 'at most so many questions; default 7', 'en çok bu kadar soru; verilmezse 7') }, mcp: { slow: true, readOnly: true }, run: c.openQuestions,
+  },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
     flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },
