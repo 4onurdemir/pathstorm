@@ -3,11 +3,13 @@ import { execFile, spawn } from 'node:child_process'
 import { totalmem } from 'node:os'
 import type { MapDoc, SampleNode, StateView } from '../contract.ts'
 
-export type RawPath = { start: StateView; path: { step: string; state: StateView }[] }
+export type RawPath = { /** Which start state, counted without doubles. */ root: number; start: StateView; path: { step: string; state: StateView }[] }
 export type Declared = {
   steps: string[]; rules: string[]; when: string[]; safeguards: string[]; planned: string[]; assumptions: string[]; bounds: string[]; missingBounds: string[]; hidden: string[]
 }
-export type ExampleRun = RawPath & { rule: string; kind: 'allowed' | 'forbidden'; played: number; of: number; alarm: boolean }
+export type ExampleRun = Omit<RawPath, 'root'> & { rule: string; kind: 'allowed' | 'forbidden'; played: number; of: number; alarm: boolean }
+/** A way of another variant, walked again. `full`: the map ran out of room there, which is no refusal. */
+export type ReplayRun = RawPath & { key: string; played: number; full: string | null; bad: string[]; possible: string[] }
 export type Progress = { states: number; edges: number; depth: number }
 export type Summary = Progress & {
   complete: boolean; bounded: boolean; mismatch: boolean; /** Fingerprint of all transitions; equal for equal maps, whatever the order. */ print: string; expanded: number; changed: number[]; when: number[]; control: boolean; open: number
@@ -23,6 +25,7 @@ export type Request = {
   fixes?: string[]
   bounds?: Record<string, number>
   examples?: { rule: string; kind: 'allowed' | 'forbidden'; steps: string[] }[]
+  replays?: { key: string; root: number; steps: string[] }[]
   maxStates?: number
   sample?: number
   /** Export every transition if the map has at most this many states. */
@@ -37,6 +40,7 @@ export type ProgramRun = {
   message: string
   declared: Declared | null
   examples: ExampleRun[]
+  replays: Map<string, ReplayRun>
   found: Map<string, RawPath>
   controlCaught: boolean
   progress: (Progress & { layers: [number, number][] }) | null
@@ -70,6 +74,7 @@ export function requestText(doc: MapDoc, q: Request): string {
   if (q.sample) lines.push(`sample ${q.sample}`)
   if (q.exportUpTo) lines.push(`export ${q.exportUpTo}`)
   for (const e of q.examples ?? []) lines.push(`${e.kind} ${e.rule} ${e.steps.join(' ')}`)
+  for (const r of q.replays ?? []) if (r.steps.length > 0) lines.push(`replay ${r.key} ${r.root} ${r.steps.join(' ')}`)
   return `${lines.join('\n')}\n`
 }
 
@@ -87,7 +92,7 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
   return new Promise((done) => {
     const startedAt = performance.now()
     const run: ProgramRun = {
-      ending: 'killed', message: '', declared: null, examples: [], found: new Map(), controlCaught: false, progress: null, summary: null,
+      ending: 'killed', message: '', declared: null, examples: [], replays: new Map(), found: new Map(), controlCaught: false, progress: null, summary: null,
       places: new Map(), nodes: [], states: [], trail: null, elapsedMs: 0,
     }
     const child = spawn(program, [], { stdio: ['pipe', 'pipe', 'pipe'], env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {} })
@@ -101,6 +106,7 @@ export function runProgram(program: string, doc: MapDoc, q: Request, opts: RunOp
       switch (m.t) {
         case 'map': run.declared = m; break
         case 'example': run.examples.push(m); break
+        case 'replay': run.replays.set(m.key, m); break
         case 'found':
           if (m.rule === null) run.controlCaught = true
           else { run.found.set(m.rule, m); opts.onFound?.(m.rule, m.length) }

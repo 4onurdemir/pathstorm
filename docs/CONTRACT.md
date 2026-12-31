@@ -98,6 +98,12 @@ type Result = {
   fixDiff?: { newlyAllowed: string[]; newlyRefused: string[] } | null
   findings: { id: string; ruleId: string; status: Status; harm: string; expected: string; actual: string
               summary?: string                       // one plain sentence: what goes wrong for whom; `report --final` asks for it
+              afterFix?: { path: PathStep[]                          // the same order on the map with the fix, as far as it goes, really walked
+                           refused: Move|null; instead: Move[]       // Move = {step, actor, label}; null: the whole order still runs
+                           replaced?: true                           // the refused step is `only: before`: this order does not exist any more
+                           differs?: {index: number; fields: string[] }   // first step (from 0) after which the state is another
+                           because?: string[]                        // labels of the planned safeguards that make the difference
+                           breaks: string[] }                        // rules this same order breaks with the fix
               automatic?: ('actual'|'expected')[]    // filled in by the tool, not for people; gone once the agent wrote them
               origin: 'map'|'reading'|'test'|'reviewer'; path: PathStep[]; refs: Ref[]
               proof?: { overlappedOld: Colour; serialOld: Colour; overlappedFixed: Colour; verdict?: string; holds?: { before: string; colour: Colour }[]; output: string }

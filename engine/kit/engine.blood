@@ -27,11 +27,15 @@ pub struct Map<S, W> {
 
 priv struct Example { priv rule: str, priv allowed: bool, priv steps: Vec<str> }
 
+/// A way that broke something in another variant, to be walked again here from the same start state.
+priv struct Replay { priv key: str, priv root: u64, priv steps: Vec<str> }
+
 /// One request from the tool, and the switches it sets.
 pub struct Request {
     pub knobs: Knobs,
     priv mode: str,
     priv examples: Vec<Example>,
+    priv replays: Vec<Replay>,
     priv max_states: u64,
     priv sample: u64,
     priv export: u64,
@@ -148,6 +152,9 @@ priv fn root_of(k: Book, state: u64) -> u64 {
     while k.parent[cur] != NONE { cur = k.parent[cur].to_u64() }
     cur
 }
+
+/// The start state's place, so that the same way can be walked from it in another variant.
+priv fn put_root(mut b: std.bytes.Bytes, root: u64) { b.push_str("\"root\":"); b.push_u64(root); b.push_str(",") }
 
 /// `"start":{..},"path":[{"step":..,"state":{..}},..]`
 priv fn put_path<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(mut b: std.bytes.Bytes, map: Map<S, W>, m: Machine<S, W>, root: S, acts: Vec<u64>) {
@@ -295,6 +302,7 @@ priv fn tell_found<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy 
     if r < map.rules.len() { std.json.push_str(mut b, map.rules[r].id) } else { b.push_str("null") }
     b.push_str(",\"length\":"); b.push_u64(acts.len())
     b.push_str(",")
+    put_root(mut b, root_of(k, state))
     if found.space.get_cloned(root_of(k, state)) is .Some(root) { put_path<S, W>(mut b, map, m, root, acts) }
     b.push_str("}")
     emit(mut b)?
@@ -529,6 +537,56 @@ priv fn play_example<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Cop
     emit(mut b)?
 }
 
+/// Follows the steps as far as they go and tells where they end, what else could happen there, and which
+/// rules the states on the way break. Returns the states on the way.
+priv fn replay<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, r: Replay) -> Vec<S> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    // The same numbering as in the space: start states without doubles.
+    let roots: Vec<S> = []
+    for i in 0..m.start.len() {
+        let known = false
+        for j in 0..roots.len() { if roots[j] == m.start[i] { known = true } }
+        if !known { if m.start.get_cloned(i) is .Some(s) { roots.push(s) } }
+    }
+    let way: Vec<S> = []
+    let .Some(root) = roots.get_cloned(r.root) else { return way }
+    way.push(root.clone())
+    let cur = root.clone()
+    let acts: Vec<u64> = []
+    let full: Option<str> = .None
+    for i in 0..r.steps.len() {
+        let .Some(a) = step_index<S, W>(m, r.steps[i]) else { break }
+        let t = cur.clone()
+        let run = m.steps[a].run
+        let happened = false
+        match run(mut t, m.world) { .Yes => { happened = true }, .No => {}, .Full(id) => { full = .Some(id.clone()) } }
+        if !happened { break }
+        cur = t.clone()
+        way.push(cur.clone())
+        acts.push(a)
+    }
+    let bad: Vec<str> = []
+    for q in 0..map.rules.len() {
+        let broken = map.rules[q].broken
+        for i in 0..way.len() { if broken(way[i]) { bad.push(map.rules[q].id.clone()); break } }
+    }
+    let possible: Vec<str> = []
+    for a in 0..m.steps.len() {
+        if verify.Model.step(m, cur, a.to_u16()) is .Some(n) { if !(n == cur) { possible.push(m.steps[a].id.clone()) } }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"t\":\"replay\",\"key\":"); std.json.push_str(mut b, r.key)
+    b.push_str(",\"played\":"); b.push_u64(acts.len())
+    b.push_str(",\"full\":"); match full { .Some(id) => std.json.push_str(mut b, id), .None => b.push_str("null") }
+    b.push_str(",\"bad\":"); put_ids(mut b, bad)
+    b.push_str(",\"possible\":"); put_ids(mut b, possible)
+    b.push_str(",")
+    put_root(mut b, r.root)
+    put_path<S, W>(mut b, map, m, root, acts)
+    b.push_str("}")
+    emit(mut b)?
+    way
+}
+
 // ---------------------------------------------------------------- where does it crash?
 
 /// A plain walk that writes down every step before it plays it. When a step stops the program, the
@@ -572,7 +630,7 @@ priv fn locate<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + st
 
 /// Reads the request. Main calls this first, because the switches decide the start states.
 pub fn begin() -> Request needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let q = Request { mode: "explore", knobs: Knobs { off: [], fixes: [], values: [], safeguards: [], planned: [], assumptions: [], bounds: [], missing: [] }, examples: [], max_states: 0, sample: 0, export: 0 }
+    let q = Request { mode: "explore", knobs: Knobs { off: [], fixes: [], values: [], safeguards: [], planned: [], assumptions: [], bounds: [], missing: [] }, examples: [], replays: [], max_states: 0, sample: 0, export: 0 }
     let text = std.sys.Stdio.read_all_bytes(16777216)?.to_str() ?? ""
     for line in text.lines() {
         let w = line.trim().split(" ")
@@ -586,6 +644,11 @@ pub fn begin() -> Request needs { std.sys.Stdio } fails { std.sys.IoError } {
             "sample" => q.sample = n,
             "export" => q.export = n,
             "bound" => if w.len() > 2 { q.knobs.values.push((w[1].clone(), (std.num.parse_u64(w[2]) ?? 0).to_u8())) },
+            "replay" => if w.len() > 3 {
+                let steps: Vec<str> = []
+                for i in 3..w.len() { steps.push(w[i].clone()) }
+                q.replays.push(Replay { key: w[1].clone(), root: std.num.parse_u64(w[2]) ?? 0, steps })
+            },
             "allowed" | "forbidden" => {
                 let steps: Vec<str> = []
                 for i in 2..w.len() { steps.push(w[i].clone()) }
@@ -627,13 +690,15 @@ pub fn run<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.St
 
     let m = Machine<S, W> { world: map.world, start: map.start.clone(), steps: map.steps.clone() }
     for i in 0..q.examples.len() { play_example<S, W>(map, m, q.examples[i])? }
+    let ways: Vec<S> = []
+    for i in 0..q.replays.len() { let way = replay<S, W>(map, m, q.replays[i])?; for j in 0..way.len() { if way.get_cloned(j) is .Some(s) { ways.push(s) } } }
     if q.mode == "locate" { locate<S, W>(map, m, if q.max_states == 0 { 200000 } else { q.max_states })? }
-    if q.mode == "explore" { explore<S, W>(map, m, q)? }
+    if q.mode == "explore" { explore<S, W>(map, m, q, ways)? }
     b.push_str("{\"t\":\"end\"}")
     emit(mut b)?
 }
 
-priv fn explore<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request) needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn explore<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request, ways: Vec<S>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let k = Book {
         parent: [], via: [], layer_start: [], good: [], full: [], expanded: 0, known: 0, edges: 0, changed: Vec.filled(m.steps.len(), 0),
         ruled: 0, ruled_layer: 0, bad: [], hit: Vec.filled(map.rules.len() + 1, 0), when: Vec.filled(map.rules.len(), 0), open: 0,
@@ -642,13 +707,13 @@ priv fn explore<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + s
     let cap = FIRST_STAGE
     while true {
         if q.max_states > 0 && cap > q.max_states { cap = q.max_states }
-        if stage<S, W>(map, m, q, mut k, cap)? { return }
+        if stage<S, W>(map, m, q, ways, mut k, cap)? { return }
         cap = cap * 3
     }
 }
 
 /// One stage. True when it was the last one.
-priv fn stage<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request, mut k: Book, cap: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn stage<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request, ways: Vec<S>, mut k: Book, cap: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
     let b = std.bytes.Bytes.new()
     b.push_str("{\"t\":\"stage\",\"upTo\":"); b.push_u64(cap); b.push_str("}")
     emit(mut b)?
@@ -667,7 +732,12 @@ priv fn stage<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std
     if !last { return false }
 
     let back = if complete { recovery<S, W>(m, found, mut k) } else { (0u64, 0u64, 0u64, 0u64) }
-    let keep = pick_sample(k, q.sample, [k.stuck_first, k.stuck_full_first, back.1])
+    let also: Vec<u64> = [k.stuck_first, k.stuck_full_first, back.1]
+    // Ways of the other variant belong into the picture too. A small map is shown whole anyway.
+    if q.sample > 0 && ways.len() > 0 && k.known > q.sample {
+        for i in 0..k.known { if found.space.get_cloned(i) is .Some(s) { for j in 0..ways.len() { if ways[j] == s { also.push(i + 1); break } } } }
+    }
+    let keep = pick_sample(k, q.sample, also)
     if q.sample > 0 { put_nodes<S, W>(map, m, found, k, keep, false)? }
     if q.export > 0 {
         if complete && k.known <= q.export { put_export<S, W>(map, m, found, k)? } else { b.push_str("{\"t\":\"export-skipped\"}"); emit(mut b)? }
@@ -705,6 +775,7 @@ priv fn tell_place<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy 
     let b = std.bytes.Bytes.new()
     b.push_str("{\"t\":\"place\",\"kind\":"); std.json.push_str(mut b, kind)
     b.push_str(",")
+    put_root(mut b, root_of(k, state))
     if found.space.get_cloned(root_of(k, state)) is .Some(root) { put_path<S, W>(mut b, map, m, root, trail(k, state)) }
     b.push_str("}")
     emit(mut b)?

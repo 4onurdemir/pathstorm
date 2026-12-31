@@ -73,12 +73,32 @@ export type Exploration = {
   crash?: { path: string[]; step: string | null; message: string }
 }
 
+type Move = { step: string; actor: string; label: string }
+export type AfterFix = {
+  /** The steps of the finding's path that are still possible, in order, with their new states. */
+  path: PathStep[]
+  /** The first step that is not possible any more; null when the whole order still runs. */
+  refused: Move | null
+  /** What the same actor can do at that point. */
+  instead: Move[]
+  /** The refused step exists only without the fix (`only: "before"`), so this order does not exist any more. */
+  replaced?: true
+  /** The first step, counted from 0, after which the state is another than it was without the fix, and the names that differ. */
+  differs?: { index: number; fields: string[] }
+  /** Labels of the planned safeguards without which the order would go on as before. */
+  because?: string[]
+  /** Rules that break on this same order with the fix. Not empty: the fix moved the bug or did not help. */
+  breaks: string[]
+}
+
 export type Finding = {
   id: string; ruleId: string; status: Status; harm: string; expected: string; actual: string
   /** One plain sentence: what goes wrong for whom. Written by the agent. */
   summary?: string
   /** Fields the tool filled in itself because nobody has written them yet. Not meant for people; show them only as a stopgap. */
   automatic?: ('actual' | 'expected')[]
+  /** The same order of steps on the map with the fix. Missing: there was no such run, or the map ran out of room on the way. */
+  afterFix?: AfterFix
   origin: 'map' | 'reading' | 'test' | 'reviewer'; path: PathStep[]; refs: Ref[]
   proof?: { overlappedOld: Colour; serialOld: Colour; overlappedFixed: Colour; verdict?: string; holds?: { before: string; colour: Colour }[]; output: string }
   fix?: { summary: string; diff: string; newlyAllowed: string[]; testedOnMapFirst: boolean }

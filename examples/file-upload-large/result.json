@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261231-005003-c40bb0",
+ "runId": "20261231-011252-2624c3",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -550,8 +550,8 @@
   }
  },
  "mapHash": "7e0c784e8ed01c55e3228efd0e7e757a97cf02c6bf2fd9983e8b42a9782b8e4a",
- "startedAt": "2026-12-31T00:50:03.146Z",
- "finishedAt": "2026-12-31T00:50:54.065Z",
+ "startedAt": "2026-12-31T01:12:52.409Z",
+ "finishedAt": "2026-12-31T01:13:51.441Z",
  "explorations": [
   {
    "variant": "before",
@@ -560,7 +560,7 @@
    "states": 4973074,
    "edges": 26766150,
    "depth": 49,
-   "elapsedMs": 13411,
+   "elapsedMs": 13864,
    "layers": [
     {
      "depth": 0,
@@ -13976,7 +13976,7 @@
    "states": 913204,
    "edges": 4858710,
    "depth": 33,
-   "elapsedMs": 1833,
+   "elapsedMs": 1837,
    "layers": [
     {
      "depth": 0,
@@ -14320,6 +14320,13 @@
       "bad": []
      },
      {
+      "id": 32,
+      "depth": 3,
+      "parent": 6,
+      "step": "job_reads",
+      "bad": []
+     },
+     {
       "id": 33,
       "depth": 3,
       "parent": 7,
@@ -14432,6 +14439,13 @@
       "bad": []
      },
      {
+      "id": 79,
+      "depth": 4,
+      "parent": 21,
+      "step": "job_reads",
+      "bad": []
+     },
+     {
       "id": 80,
       "depth": 4,
       "parent": 22,
@@ -14520,6 +14534,13 @@
       "depth": 4,
       "parent": 30,
       "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 118,
+      "depth": 4,
+      "parent": 32,
+      "step": "a_cancel",
       "bad": []
      },
      {
@@ -14649,6 +14670,13 @@
       "bad": []
      },
      {
+      "id": 239,
+      "depth": 5,
+      "parent": 79,
+      "step": "a_finish",
+      "bad": []
+     },
+     {
       "id": 245,
       "depth": 5,
       "parent": 80,
@@ -14730,6 +14758,13 @@
       "depth": 5,
       "parent": 105,
       "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 322,
+      "depth": 5,
+      "parent": 105,
+      "step": "job_reads",
       "bad": []
      },
      {
@@ -15013,6 +15048,13 @@
       "bad": []
      },
      {
+      "id": 836,
+      "depth": 6,
+      "parent": 316,
+      "step": "c_begin",
+      "bad": []
+     },
+     {
       "id": 843,
       "depth": 6,
       "parent": 318,
@@ -15031,6 +15073,13 @@
       "depth": 6,
       "parent": 321,
       "step": "b_cancel",
+      "bad": []
+     },
+     {
+      "id": 854,
+      "depth": 6,
+      "parent": 322,
+      "step": "a_cancel",
       "bad": []
      },
      {
@@ -15353,6 +15402,13 @@
       "depth": 7,
       "parent": 852,
       "step": "b_begin",
+      "bad": []
+     },
+     {
+      "id": 2010,
+      "depth": 7,
+      "parent": 854,
+      "step": "c_begin",
       "bad": []
      },
      {
@@ -16707,6 +16763,13 @@
       "bad": []
      },
      {
+      "id": 17389,
+      "depth": 10,
+      "parent": 9336,
+      "step": "b_write",
+      "bad": []
+     },
+     {
       "id": 17390,
       "depth": 10,
       "parent": 9336,
@@ -17229,6 +17292,13 @@
       "depth": 11,
       "parent": 17353,
       "step": "job_reads",
+      "bad": []
+     },
+     {
+      "id": 29949,
+      "depth": 11,
+      "parent": 17389,
+      "step": "b_ages",
       "bad": []
      },
      {
@@ -17806,6 +17876,13 @@
       "bad": []
      },
      {
+      "id": 47725,
+      "depth": 12,
+      "parent": 29949,
+      "step": "job_reads",
+      "bad": []
+     },
+     {
       "id": 47730,
       "depth": 12,
       "parent": 29952,
@@ -18093,13 +18170,6 @@
       "bad": []
      },
      {
-      "id": 53107,
-      "depth": 12,
-      "parent": 33023,
-      "step": "b_begin",
-      "bad": []
-     },
-     {
       "id": 53108,
       "depth": 12,
       "parent": 33023,
@@ -18370,6 +18440,13 @@
       "depth": 13,
       "parent": 47537,
       "step": "a_write",
+      "bad": []
+     },
+     {
+      "id": 71670,
+      "depth": 13,
+      "parent": 47725,
+      "step": "a_cancel",
       "bad": []
      },
      {
@@ -18688,13 +18765,6 @@
       "bad": []
      },
      {
-      "id": 80479,
-      "depth": 13,
-      "parent": 53107,
-      "step": "b_cancel",
-      "bad": []
-     },
-     {
       "id": 80485,
       "depth": 13,
       "parent": 53108,
@@ -18937,6 +19007,13 @@
       "depth": 14,
       "parent": 70998,
       "step": "c_begin",
+      "bad": []
+     },
+     {
+      "id": 103563,
+      "depth": 14,
+      "parent": 71670,
+      "step": "b_finish",
       "bad": []
      },
      {
@@ -19283,13 +19360,6 @@
       "bad": []
      },
      {
-      "id": 116887,
-      "depth": 14,
-      "parent": 80479,
-      "step": "b_write",
-      "bad": []
-     },
-     {
       "id": 116902,
       "depth": 14,
       "parent": 80485,
@@ -19497,6 +19567,13 @@
       "depth": 15,
       "parent": 102571,
       "step": "c_dies",
+      "bad": []
+     },
+     {
+      "id": 144128,
+      "depth": 15,
+      "parent": 103563,
+      "step": "c_begin",
       "bad": []
      },
      {
@@ -19843,13 +19920,6 @@
       "bad": []
      },
      {
-      "id": 162406,
-      "depth": 15,
-      "parent": 116887,
-      "step": "c_begin",
-      "bad": []
-     },
-     {
       "id": 162436,
       "depth": 15,
       "parent": 116902,
@@ -20043,6 +20113,13 @@
       "depth": 16,
       "parent": 142970,
       "step": "c_cancel",
+      "bad": []
+     },
+     {
+      "id": 192810,
+      "depth": 16,
+      "parent": 144128,
+      "step": "c_dies",
       "bad": []
      },
      {
@@ -20396,13 +20473,6 @@
       "bad": []
      },
      {
-      "id": 216794,
-      "depth": 16,
-      "parent": 162406,
-      "step": "c_dies",
-      "bad": []
-     },
-     {
       "id": 216860,
       "depth": 16,
       "parent": 162436,
@@ -20575,6 +20645,13 @@
       "depth": 17,
       "parent": 191598,
       "step": "c_begin",
+      "bad": []
+     },
+     {
+      "id": 250096,
+      "depth": 17,
+      "parent": 192810,
+      "step": "c_cancel",
       "bad": []
      },
      {
@@ -20921,13 +20998,6 @@
       "bad": []
      },
      {
-      "id": 280608,
-      "depth": 17,
-      "parent": 216794,
-      "step": "c_cancel",
-      "bad": []
-     },
-     {
       "id": 280731,
       "depth": 17,
       "parent": 216860,
@@ -21079,6 +21149,13 @@
       "depth": 18,
       "parent": 248797,
       "step": "c_ages",
+      "bad": []
+     },
+     {
+      "id": 315269,
+      "depth": 18,
+      "parent": 250096,
+      "step": "c_begin",
       "bad": []
      },
      {
@@ -21411,13 +21488,6 @@
       "bad": []
      },
      {
-      "id": 350952,
-      "depth": 18,
-      "parent": 280608,
-      "step": "c_begin",
-      "bad": []
-     },
-     {
       "id": 351158,
       "depth": 18,
       "parent": 280731,
@@ -21541,6 +21611,13 @@
       "depth": 19,
       "parent": 311126,
       "step": "job_reads",
+      "bad": []
+     },
+     {
+      "id": 383973,
+      "depth": 19,
+      "parent": 315269,
+      "step": "c_dies",
       "bad": []
      },
      {
@@ -21866,13 +21943,6 @@
       "bad": []
      },
      {
-      "id": 423769,
-      "depth": 19,
-      "parent": 350952,
-      "step": "c_write",
-      "bad": []
-     },
-     {
       "id": 424078,
       "depth": 19,
       "parent": 351158,
@@ -21974,6 +22044,13 @@
       "id": 451422,
       "depth": 20,
       "parent": 380297,
+      "step": "c_cancel",
+      "bad": []
+     },
+     {
+      "id": 454664,
+      "depth": 20,
+      "parent": 383973,
       "step": "c_cancel",
       "bad": []
      },
@@ -22272,13 +22349,6 @@
       "bad": []
      },
      {
-      "id": 498647,
-      "depth": 20,
-      "parent": 423769,
-      "step": "c_ages",
-      "bad": []
-     },
-     {
       "id": 499028,
       "depth": 20,
       "parent": 424078,
@@ -22367,6 +22437,13 @@
       "depth": 21,
       "parent": 451422,
       "step": "b_begin",
+      "bad": []
+     },
+     {
+      "id": 527639,
+      "depth": 21,
+      "parent": 454664,
+      "step": "c_begin",
       "bad": []
      },
      {
@@ -22636,13 +22713,6 @@
       "bad": []
      },
      {
-      "id": 572981,
-      "depth": 21,
-      "parent": 498647,
-      "step": "job_reads",
-      "bad": []
-     },
-     {
       "id": 573411,
       "depth": 21,
       "parent": 499028,
@@ -22710,6 +22780,13 @@
       "depth": 22,
       "parent": 524732,
       "step": "job_removes",
+      "bad": []
+     },
+     {
+      "id": 598138,
+      "depth": 22,
+      "parent": 527639,
+      "step": "c_write",
       "bad": []
      },
      {
@@ -22944,13 +23021,6 @@
       "bad": []
      },
      {
-      "id": 642082,
-      "depth": 22,
-      "parent": 572981,
-      "step": "job_removes",
-      "bad": []
-     },
-     {
       "id": 642553,
       "depth": 22,
       "parent": 573411,
@@ -23004,6 +23074,13 @@
       "depth": 23,
       "parent": 595874,
       "step": "a_begin",
+      "bad": []
+     },
+     {
+      "id": 663167,
+      "depth": 23,
+      "parent": 598138,
+      "step": "c_ages",
       "bad": []
      },
      {
@@ -23256,6 +23333,13 @@
       "depth": 24,
       "parent": 661477,
       "step": "a_dies",
+      "bad": []
+     },
+     {
+      "id": 723194,
+      "depth": 24,
+      "parent": 663167,
+      "step": "c_finish",
       "bad": []
      },
      {
@@ -24883,7 +24967,217 @@
      "file": "examples/file-upload/code/upload.ts",
      "line": 35
     }
-   ]
+   ],
+   "afterFix": {
+    "path": [
+     {
+      "step": "a_begin",
+      "actor": "app",
+      "label": "Upload A: starts",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": false,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "request A",
+       "A started",
+       "quota used"
+      ]
+     },
+     {
+      "step": "a_write",
+      "actor": "app",
+      "label": "Upload A: file arrives on the disk",
+      "state": {
+       "A": "Uploading",
+       "file A": true,
+       "request A": "Written",
+       "A is old": false,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "file A",
+       "request A"
+      ]
+     },
+     {
+      "step": "a_ages",
+      "actor": "user",
+      "label": "Upload A: is slow and older than an hour",
+      "state": {
+       "A": "Uploading",
+       "file A": true,
+       "request A": "Written",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A is old"
+      ]
+     },
+     {
+      "step": "job_reads",
+      "actor": "job",
+      "label": "The cleanup job reads the list of all abandoned uploads",
+      "state": {
+       "A": "Uploading",
+       "file A": true,
+       "request A": "Written",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     },
+     {
+      "step": "a_finish",
+      "actor": "app",
+      "label": "Upload A: request marks it ready, or cleans up",
+      "state": {
+       "A": "Ready",
+       "file A": true,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": true,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "request A",
+       "A was finished"
+      ]
+     },
+     {
+      "step": "job_removes",
+      "actor": "job",
+      "label": "The cleanup job removes the first upload on its list",
+      "state": {
+       "A": "Ready",
+       "file A": true,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": true,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     }
+    ],
+    "refused": null,
+    "instead": [],
+    "differs": {
+     "index": 5,
+     "fields": [
+      "A",
+      "file A",
+      "quota used"
+     ]
+    },
+    "because": [
+     "The cleanup job checks again that the upload is still 'uploading', in the same UPDATE"
+    ],
+    "breaks": []
+   }
   },
   {
    "id": "F2",
@@ -25077,7 +25371,183 @@
      "file": "examples/file-upload/code/upload.ts",
      "line": 35
     }
-   ]
+   ],
+   "afterFix": {
+    "path": [
+     {
+      "step": "a_begin",
+      "actor": "app",
+      "label": "Upload A: starts",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": false,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "request A",
+       "A started",
+       "quota used"
+      ]
+     },
+     {
+      "step": "a_ages",
+      "actor": "user",
+      "label": "Upload A: is slow and older than an hour",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A is old"
+      ]
+     },
+     {
+      "step": "job_reads",
+      "actor": "job",
+      "label": "The cleanup job reads the list of all abandoned uploads",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     },
+     {
+      "step": "a_cancel",
+      "actor": "user",
+      "label": "Upload A: is cancelled by the user",
+      "state": {
+       "A": "Cancelled",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 0,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "quota used"
+      ]
+     },
+     {
+      "step": "job_removes",
+      "actor": "job",
+      "label": "The cleanup job removes the first upload on its list",
+      "state": {
+       "A": "Cancelled",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 0,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     }
+    ],
+    "refused": null,
+    "instead": [],
+    "differs": {
+     "index": 4,
+     "fields": [
+      "A",
+      "quota used"
+     ]
+    },
+    "because": [
+     "The cleanup job checks again that the upload is still 'uploading', in the same UPDATE"
+    ],
+    "breaks": []
+   }
   },
   {
    "id": "F3",
@@ -25405,7 +25875,307 @@
      "file": "examples/file-upload/code/upload.ts",
      "line": 35
     }
-   ]
+   ],
+   "afterFix": {
+    "path": [
+     {
+      "step": "a_begin",
+      "actor": "app",
+      "label": "Upload A: starts",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": false,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "request A",
+       "A started",
+       "quota used"
+      ]
+     },
+     {
+      "step": "a_ages",
+      "actor": "user",
+      "label": "Upload A: is slow and older than an hour",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Writing",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "A is old"
+      ]
+     },
+     {
+      "step": "a_dies",
+      "actor": "app",
+      "label": "Upload A: request dies",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "None",
+       "file B": false,
+       "request B": "Idle",
+       "B is old": false,
+       "B started": 0,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "request A"
+      ]
+     },
+     {
+      "step": "b_begin",
+      "actor": "app",
+      "label": "Upload B: starts",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "Uploading",
+       "file B": false,
+       "request B": "Writing",
+       "B is old": false,
+       "B started": 1,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 2,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "B",
+       "request B",
+       "B started",
+       "quota used"
+      ]
+     },
+     {
+      "step": "job_reads",
+      "actor": "job",
+      "label": "The cleanup job reads the list of all abandoned uploads",
+      "state": {
+       "A": "Uploading",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "Uploading",
+       "file B": false,
+       "request B": "Writing",
+       "B is old": false,
+       "B started": 1,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 2,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     },
+     {
+      "step": "a_cancel",
+      "actor": "user",
+      "label": "Upload A: is cancelled by the user",
+      "state": {
+       "A": "Cancelled",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "Uploading",
+       "file B": false,
+       "request B": "Writing",
+       "B is old": false,
+       "B started": 1,
+       "B was finished": false,
+       "C": "None",
+       "file C": false,
+       "request C": "Idle",
+       "C is old": false,
+       "C started": 0,
+       "C was finished": false,
+       "quota used": 1,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "A",
+       "quota used"
+      ]
+     },
+     {
+      "step": "c_begin",
+      "actor": "app",
+      "label": "Upload C: starts",
+      "state": {
+       "A": "Cancelled",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "Uploading",
+       "file B": false,
+       "request B": "Writing",
+       "B is old": false,
+       "B started": 1,
+       "B was finished": false,
+       "C": "Uploading",
+       "file C": false,
+       "request C": "Writing",
+       "C is old": false,
+       "C started": 1,
+       "C was finished": false,
+       "quota used": 2,
+       "job is removing": "A",
+       "job has removed one": false
+      },
+      "changed": [
+       "C",
+       "request C",
+       "C started",
+       "quota used"
+      ]
+     },
+     {
+      "step": "job_removes",
+      "actor": "job",
+      "label": "The cleanup job removes the first upload on its list",
+      "state": {
+       "A": "Cancelled",
+       "file A": false,
+       "request A": "Idle",
+       "A is old": true,
+       "A started": 1,
+       "A was finished": false,
+       "B": "Uploading",
+       "file B": false,
+       "request B": "Writing",
+       "B is old": false,
+       "B started": 1,
+       "B was finished": false,
+       "C": "Uploading",
+       "file C": false,
+       "request C": "Writing",
+       "C is old": false,
+       "C started": 1,
+       "C was finished": false,
+       "quota used": 2,
+       "job is removing": "nothing",
+       "job has removed one": false
+      },
+      "changed": [
+       "job is removing"
+      ]
+     }
+    ],
+    "refused": {
+     "step": "a_begin",
+     "actor": "app",
+     "label": "Upload A: starts"
+    },
+    "instead": [
+     {
+      "step": "b_write",
+      "actor": "app",
+      "label": "Upload B: file arrives on the disk"
+     },
+     {
+      "step": "b_dies",
+      "actor": "app",
+      "label": "Upload B: request dies"
+     },
+     {
+      "step": "c_write",
+      "actor": "app",
+      "label": "Upload C: file arrives on the disk"
+     },
+     {
+      "step": "c_dies",
+      "actor": "app",
+      "label": "Upload C: request dies"
+     }
+    ],
+    "differs": {
+     "index": 7,
+     "fields": [
+      "A",
+      "quota used"
+     ]
+    },
+    "because": [
+     "The cleanup job checks again that the upload is still 'uploading', in the same UPDATE"
+    ],
+    "breaks": []
+   }
   }
  ],
  "loosened": [],

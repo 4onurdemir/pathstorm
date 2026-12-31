@@ -107,6 +107,13 @@ function findingLines(f: Finding, w: Words, map: MapDoc, ruleText: (id: string) 
   const raw = (k: 'actual' | 'expected') => (f.automatic?.includes(k) ? ` (${w.byTool})` : '')
   const out = [`### ${f.id}: ${ruleText(f.ruleId)}`, ...(f.summary ? [`${w.summary}: ${f.summary}`] : []), `${w.harm}: ${f.harm}`, `${w.actual}: ${f.actual}${raw('actual')}`, `${w.expected}: ${f.expected}${raw('expected')}`, `${w.origin}: ${w.origins[f.origin]} · ${w.status[f.status]}`]
   if (f.path.length) out.push(w.steps, ...f.path.map((p, i) => `${i + 1} | ${actor(p.actor)} | ${p.label} | ${p.changed.map((k) => `${fieldLabel(map, k)}: ${valueText(map, k, p.state[k], w.yesNo)}`).join(', ') || w.nothingVisible}`))
+  if (f.afterFix) {
+    const a = f.afterFix, say = [a.replaced ? w.goneOrder(a.refused!.label) : a.refused ? w.stopsAt(a.path.length + 1, a.refused.label) : w.runsOn]
+    if (a.differs) say.push(w.from(a.differs.index + 1, a.differs.fields.map((k) => `${fieldLabel(map, k)}: ${valueText(map, k, a.path[a.differs!.index]!.state[k], w.yesNo)}`).join(', ')))
+    if (a.because) say.push(`${w.because}: ${a.because.join('; ')}`)
+    if (a.breaks.length) say.push(w.alsoBreaks(a.breaks.map(ruleText).join('; ')))
+    out.push(`${w.sameOrder}: ${say.join('. ')}`)
+  }
   if (f.refs.length) out.push(`${w.code}: ${f.refs.map((r) => `${r.file}:${r.line}`).join(', ')}`)
   if (f.proof) {
     const p = f.proof as typeof f.proof & { holds?: { before: string; colour: keyof Words['colours'] }[] }

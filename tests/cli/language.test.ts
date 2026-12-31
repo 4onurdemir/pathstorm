@@ -184,3 +184,15 @@ test('the proof of an example never downloads without a yes', async () => {
   const r = await b.cli('example', 'file-upload', '--proof')
   assert.ok(r.code === 6 || (r.code === 2 && /Ask the user, then add --yes/.test(r.err)), r.err)
 })
+
+test('the report tells what the same order does with the fix', async () => {
+  const b = project(bug)
+  await agreed(b); await b.cli('explore', 'coupon')
+  const file = join(b.dir, '.pathstorm/runs/run-001/result.json'), r = JSON.parse(readFileSync(file, 'utf8')), [f] = r.findings
+  f.afterFix = { path: f.path, refused: null, instead: [], differs: { index: 0, fields: ['x'] }, because: ['Row lock'], breaks: ['refused_only_if_used'] }
+  writeFileSync(file, JSON.stringify(r))
+  assert.match((await b.cli('report', 'run-001')).out, /The same order with the fix: still runs\. From step 1 on it ends differently \(x: 1\)\. Because of: Row lock\. STILL BREAKS: If a request is refused/)
+  f.afterFix = { path: [], refused: { step: 'a_read', actor: 'request_a', label: 'Reads' }, instead: [], replaced: true, breaks: [] }
+  writeFileSync(file, JSON.stringify(r))
+  assert.match((await b.cli('report', 'run-001')).out, /does not exist any more, the fix replaced the step "Reads"/)
+})

@@ -3,14 +3,14 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Exploration, Finding, Gate, MapDoc, Result, RunEvent, Verdict } from '../contract.ts'
+import type { AfterFix, Exploration, Finding, Gate, MapDoc, PathStep, Result, RunEvent, Verdict } from '../contract.ts'
 import { names } from '../names.ts'
 import { wordless } from '../words.ts'
 import { compileMap } from './compile.ts'
-import { badAllowed, decide, idProblems, neverRan, type Evidence } from './gates.ts'
+import { badAllowed, decide, idProblems, neverRan, toPath, type Evidence } from './gates.ts'
 import { currentEngine, isKnownEngine } from './version.ts'
 import { loadMap, type LoadedMap } from './mapFile.ts'
-import { BYTES_PER_STATE, defaultMemoryBytes, runProgram, type ProgramRun, type Request } from './program.ts'
+import { BYTES_PER_STATE, defaultMemoryBytes, runProgram, type ProgramRun, type ReplayRun, type Request } from './program.ts'
 import { compareVariants, transitionLines } from './transitions.ts'
 
 export type ExploreOptions = {
@@ -135,12 +135,14 @@ export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Pro
 
   type Seen = { run: ProgramRun; exploration: Exploration; fixes: string[] }
   const seen: Seen[] = []
+  /** The ways that broke something as it is; the run with the fix walks them again. */
+  let ways: NonNullable<Request['replays']> = []
   let allowedBefore: Set<string> | undefined
   for (const variant of after.length > 0 ? ['before', 'after'] as const : ['before'] as const) {
     const fixes = variant === 'after' ? after : []
     if (variant === 'after') tell({ t: 'phase', name: 'recheck' })
     clockOfRun = performance.now()
-    const run = await play({ fixes, examples: examplesOf(doc, variant), sample: opts.sample ?? 1500 }, true)
+    const run = await play({ fixes, examples: examplesOf(doc, variant), replays: ways, sample: opts.sample ?? 1500 }, true)
     learnForbidden(run)
     const evidence: Evidence = { doc, variant, fixes, run, canFail, claims, allowedBefore, silentBounds: [], uncheckedBounds: [] }
     if (run.ending === 'crash') evidence.crash = await findCrash(play, fixes, run.message)
@@ -153,7 +155,10 @@ export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Pro
     const exploration = decide(evidence)
     seen.push({ run, exploration, fixes })
     result.explorations.push(exploration)
-    if (variant === 'before') { const bad = new Set(badAllowed(run.examples).map((b) => b.rule)); allowedBefore = new Set(doc.rules.map((r) => r.id).filter((id) => !bad.has(id))) }
+    if (variant === 'before') {
+      const lost = run.places.get('stuck') ?? run.places.get('hopeless')
+      ways = [...run.found, ...(lost ? [['stuck', lost] as const] : [])].map(([key, raw]) => ({ key, root: raw.root, steps: raw.path.map((s) => s.step) }))
+      const bad = new Set(badAllowed(run.examples).map((b) => b.rule)); allowedBefore = new Set(doc.rules.map((r) => r.id).filter((id) => !bad.has(id))) }
     if (exploration.verdict === 'BROKEN_MAP' || run.ending === 'stopped') break
   }
 
@@ -183,6 +188,14 @@ export async function exploreMap(mapDir: string, opts: ExploreOptions = {}): Pro
   }
   tell({ t: 'phase', name: 'report' })
   result.findings = findingsOf(doc, result.explorations)
+  if (seen.length === 2 && !opts.signal?.aborted) {
+    const without = new Map<string, ProgramRun>()
+    for (const id of after) without.set(id, await play({ mode: 'examples', fixes: after.filter((x) => x !== id), replays: ways }))
+    for (const f of result.findings) {
+      const now = seen[1].run.replays.get(f.ruleId), walked = ways.find((w) => w.key === f.ruleId)
+      if (now && walked && f.path.length === walked.steps.length) { const told = afterFixOf(doc, f, now, without); if (told) f.afterFix = told }
+    }
+  }
   return finish()
 }
 
@@ -290,6 +303,30 @@ function findingsOf(doc: MapDoc, explorations: Exploration[]): Finding[] {
     else if ((e.recovery?.hopeless ?? 0) > 0) add('stuck', ...stuck, e.recovery?.path ?? [])
   }
   return out
+}
+
+/** What becomes of a finding's path on the map with the fix. Every state in it was really walked. */
+function afterFixOf(doc: MapDoc, f: Finding, now: ReplayRun, without: Map<string, ProgramRun>): AfterFix | null {
+  // Out of room is not refused: the map cannot say what the fix does there.
+  if (now.full !== null) return null
+  const move = (id: string) => { const s = doc.steps.find((x) => x.id === id); return { step: id, actor: s?.actor ?? '', label: s?.label ?? id } }
+  const path = toPath(doc, now), stop = path.length < f.path.length ? f.path[path.length] : null
+  const differing = (a: PathStep, b: PathStep) => Object.keys(b.state).filter((k) => a.state[k] !== b.state[k])
+  const index = path.findIndex((p, i) => differing(f.path[i], p).length > 0)
+  // Where the fix first makes itself felt, and which part of it does.
+  const at = index >= 0 ? index : path.length
+  const because = index < 0 && !stop ? [] : [...without].filter(([, run]) => {
+    const r = run.replays.get(now.key)
+    if (!r || r.full !== null || r.path.length <= at) return false
+    return differing(f.path[at], toPath(doc, r)[at]).length === 0
+  }).map(([id]) => doc.safeguards.find((s) => s.id === id)?.label ?? id)
+  return {
+    path, refused: stop ? move(stop.step) : null,
+    instead: stop ? now.possible.map(move).filter((m) => m.actor === stop.actor) : [],
+    ...(stop && doc.steps.find((s) => s.id === stop.step)?.only === 'before' ? { replaced: true as const } : {}),
+    ...(index >= 0 ? { differs: { index, fields: differing(f.path[index], path[index]) } } : {}),
+    ...(because.length > 0 ? { because } : {}), breaks: now.bad,
+  }
 }
 
 export type CheckReport = { /** Names and values of the examples that map.json has no words for. */ wordless: string[]; ok: boolean; engine: string; mapHash: string; problems: string[]; notes: string[] }

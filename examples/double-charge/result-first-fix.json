@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261231-005002-defcc2",
+ "runId": "20261231-011252-194a97",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -437,8 +437,8 @@
   }
  },
  "mapHash": "bc3cdc51f29888cbffa520c6523ed93e52f0fa70ef3efdc0f6aa7c55eb6bb7f1",
- "startedAt": "2026-12-31T00:50:02.929Z",
- "finishedAt": "2026-12-31T00:50:03.000Z",
+ "startedAt": "2026-12-31T01:12:52.129Z",
+ "finishedAt": "2026-12-31T01:12:52.214Z",
  "explorations": [
   {
    "variant": "before",
@@ -3247,7 +3247,7 @@
    "states": 492,
    "edges": 894,
    "depth": 12,
-   "elapsedMs": 3,
+   "elapsedMs": 4,
    "layers": [
     {
      "depth": 0,
@@ -7559,7 +7559,85 @@
      "file": "examples/double-charge/code/convert.ts",
      "line": 25
     }
-   ]
+   ],
+   "afterFix": {
+    "path": [
+     {
+      "step": "a_asks",
+      "actor": "editor",
+      "label": "The editor asks for the page",
+      "state": {
+       "editor": "Waiting",
+       "editor waits for": "editor's job",
+       "batch": "Idle",
+       "batch waits for": "nothing",
+       "editor's job": "Opened",
+       "batch's job": "None",
+       "launch died": false,
+       "credits charged": 0
+      },
+      "changed": [
+       "editor",
+       "editor waits for",
+       "editor's job"
+      ]
+     },
+     {
+      "step": "a_launches",
+      "actor": "editor",
+      "label": "The editor's request puts its job into the queue",
+      "state": {
+       "editor": "Waiting",
+       "editor waits for": "editor's job",
+       "batch": "Idle",
+       "batch waits for": "nothing",
+       "editor's job": "Running",
+       "batch's job": "None",
+       "launch died": false,
+       "credits charged": 0
+      },
+      "changed": [
+       "editor's job"
+      ]
+     },
+     {
+      "step": "b_asks",
+      "actor": "batch",
+      "label": "The batch screen asks for the page",
+      "state": {
+       "editor": "Waiting",
+       "editor waits for": "editor's job",
+       "batch": "Waiting",
+       "batch waits for": "editor's job",
+       "editor's job": "Running",
+       "batch's job": "None",
+       "launch died": false,
+       "credits charged": 0
+      },
+      "changed": [
+       "batch",
+       "batch waits for"
+      ]
+     }
+    ],
+    "refused": {
+     "step": "b_launches",
+     "actor": "batch",
+     "label": "The batch screen's request puts its job into the queue"
+    },
+    "instead": [],
+    "differs": {
+     "index": 2,
+     "fields": [
+      "batch waits for",
+      "batch's job"
+     ]
+    },
+    "because": [
+     "First idea: join a job for the same page that is already open or running"
+    ],
+    "breaks": []
+   }
   },
   {
    "id": "F2",
