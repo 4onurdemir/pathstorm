@@ -54,7 +54,7 @@ export const COMMANDS: Record<string, Command> = {
   update: { takes: [], en: 'Look for a newer engine that passed the project\'s checks, install it beside the old one, test it, and switch only if the test passes.', tr: 'Projenin denetimlerinden geçmiş daha yeni bir motor arar, eskisinin yanına kurar, dener ve yalnız deneme geçerse ona geçer.', flags: { check: yes('only say whether there is one', 'yalnız var mı söyle') }, run: i.update },
   selftest: { takes: [], en: 'Explore maps with known answers: planted faults must be caught, sound twins must pass.', tr: 'Cevabı bilinen haritaları dener: ekili hatalar yakalanmalı, sağlam ikizler geçmeli.', flags: {}, mcp: { slow: true, readOnly: true }, run: i.selftest },
   needed: {
-    takes: [], en: 'Is a map needed? Without answers it prints the fixed questions, with answers it decides by fixed rules.', tr: 'Harita lazım mı? Cevapsız çağrılınca soruları yazar, cevaplarla sabit kurallara göre karar verir.',
+    takes: [], en: 'Call this first, before writing or reviewing code whose result depends on the order of events. Is a map needed? Without answers it prints the fixed questions, with answers it decides by fixed rules.', tr: 'Sonucu olayların sırasına bağlı kodu yazmadan ya da incelemeden önce ilk bunu çağır. Harita lazım mı? Cevapsız çağrılınca soruları yazar, cevaplarla sabit kurallara göre karar verir.',
     flags: { answers: text('<file|->', 'JSON file with the answers, or - for standard input', 'cevapların JSON dosyası, ya da standart girdi için -') }, more: show(answersExample), mcp: { readOnly: true }, run: c.needed,
   },
   new: { takes: ['map'], en: 'Make a map folder from the template.', tr: 'Hazır kalıptan bir harita klasörü açar.', flags: {}, mcp: {}, run: c.newMap },

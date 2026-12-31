@@ -4,6 +4,7 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+- The skill description and the MCP texts say when to open the skill: before writing, fixing, planning or reviewing, also when the agent already sees the problem or knows the usual fix. Agents used to go straight to a lock.
 - One language, chosen once: `setup` asks for it and never guesses, `pathstorm language` shows or changes it. The agent writes everything a person reads in it, and `check` refuses a map in another. An existing installation needs `pathstorm setup --language <code> --yes` once.
 - `pathstorm example [name]` puts an example into the current folder, code included, and explores it; `--proof` also shows its bugs in the real code. The examples exist in English and Turkish.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
