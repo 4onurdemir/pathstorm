@@ -4,6 +4,10 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+## 0.3.0
+
+A version to try, not a stable one. Known problem: on a large map `scenarios` and `tests` can run out of memory (seen at about 4 GB); `explore` is not affected. Keep the map small.
+
 - The skill description and the MCP texts say when to open the skill: before writing, fixing, planning or reviewing, also when the agent already sees the problem or knows the usual fix. Agents used to go straight to a lock.
 - `report <run> --work <file>` takes the agent's summary of the whole work: scenarios, a symptom and the orders that lead to it, a design, or an audit over several runs. Every path is walked on the map before it is stored, all mistakes are named at once, and a row that is not on the map says so.
 - The page opens with that list. Each row unfolds into its order, step by step and on the storm; a symptom is told from the result back. Three decisions per row (plan it, knew it, not needed; keys 1, 2, 3) are kept in `decisions.json` beside the run and end in a list to copy. Runs without a summary look as before.

@@ -1,6 +1,6 @@
 {
   "name": "pathstorm",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "Makes coding agents use model checking correctly: the agent writes a small map of the code, the tool explores every order of steps and judges.",
   "type": "module",
   "bin": {
