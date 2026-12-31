@@ -8,6 +8,7 @@ Go through every line. Put it in the map as a step, or write "not possible, beca
 | The answer is lost | The work was done, the caller does not know and tries again |
 | The request never arrives | Who notices? What waits forever? |
 | It arrives late or out of order | The record was cancelled, deleted or finished in the meantime |
+| Something was sent but not seen yet | The other side acts on what it saw last, not on what was sent last |
 | Time runs out but the work goes on | The caller gave up, the other side did not |
 | The program dies and starts again | Between any two lasting writes, and inside a write that has parts |
 | The database connection breaks, the program lives | Is the lock gone while the code believes it holds it? |

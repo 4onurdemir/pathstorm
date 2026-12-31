@@ -93,6 +93,7 @@ Open a side file when you reach its stage, not before.
 The map comes from the code in front of you, not from the textbook version of the problem.
 
 - Find **every** place that writes the same data: web, API, queue, scheduled job, admin page, script, database trigger. Note `file:line`. A forgotten writer is the most common hole in a map.
+- If your change joins something that others use already (a queue, a counter, a channel, a lock), map those others too, not only the new part. The same flaw is often there before your change.
 - Read the documents, tests, comments and old fixes too. They tell what was intended.
 - At each safeguard (lock, transaction, condition, unique key) ask: which read does the decision rest on? Does everybody use this safeguard? Can it expire or be skipped? Is the value read again after the lock?
 - Note the database, its version and its isolation level from the configuration. Do not assume.
