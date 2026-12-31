@@ -123,7 +123,8 @@ priv fn word_for(kind: Kind, line: str) -> Option<str> {
     let at = 0u64
     while at < line.len() {
         let end = word_end(line, at)
-        let word = line[at..end].clone()
+        // Only where a word begins: between words there may be letters of several bytes.
+        let word = if end > at { line[at..end].clone() } else { "" }
         if speaks_of(kind, std.text.ascii_lower_str(word)) { return .Some(word) }
         at = end + 1
     }

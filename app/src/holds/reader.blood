@@ -12,7 +12,7 @@ priv fn at_key(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? st
 /// A text with something in it, without the space around it.
 priv fn said(v: std.json.Value) -> Option<str> {
     let .Some(s) = v.as_str() else { return .None }
-    let s = s.trim()
+    let s = bare(s)
     if s.is_empty() { .None } else { .Some(s) }
 }
 /// A whole number, also when it is written as 3.0.
@@ -69,7 +69,7 @@ priv fn Reader.reasons(mut r: Reader, key: str) -> Vec<Because> {
     let out: Vec<Because> = []
     for name in keys_of(v) {
         let why = at_key(v, name).as_str() ?? ""
-        if length(why.trim()) < 8 { r.bad.push("$key.$name: a reason is needed") }
+        if length(bare(why)) < 8 { r.bad.push("$key.$name: a reason is needed") }
         if reason_in(out, name) is .None { out.push(Because { name: name.clone(), why }) }
     }
     out
@@ -157,7 +157,7 @@ priv fn Reader.shares_nothing(mut r: Reader, parallel: u64, mysql: bool) -> str 
     let why = at_key(r.all, "sharesNothing").as_str() ?? ""
     if parallel > 4 { r.bad.push("parallel: at most 4") }
     if parallel > 1 && mysql { r.bad.push("parallel: not with \"mysql\"; all runs use the one server") }
-    if parallel > 1 && length(why.trim()) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
+    if parallel > 1 && length(bare(why)) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
     why
 }
 priv fn Reader.sample(mut r: Reader) -> bool {

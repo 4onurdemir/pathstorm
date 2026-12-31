@@ -54,7 +54,7 @@ fn Exam.start(mut x: Exam, job: Job) -> (str, Running) needs { std.sys.Clock, st
 /// Waits for the end of this run and reads its evidence.
 fn Exam.judged(x: Exam, job: Job, ran: Finished, folder: str) -> Run needs { std.sys.Fs } {
     let text = read_lossy(std.path.join(folder, "evidence")) ?? ""
-    let lines = [ std.text.trim(l) for l in text.split("\n") if !std.text.trim(l).is_empty() ]
+    let lines = [ bare(l) for l in text.split("\n") if !bare(l).is_empty() ]
     judge(job.order, ran, lines, job.calm)
 }
 

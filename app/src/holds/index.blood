@@ -46,7 +46,7 @@ priv fn asked_for(args: Vec<str>) -> Asked fails { Misused } {
         let flag = word[..equals].clone()
         if !(flag is "--init" | "--only" | "--lang") { fail Misused { message: "Unknown option '$flag'" } }
         let value = if equals < word.len() { word[equals + 1..].clone() } else if i < args.len() && !args[i].starts_with("-") { i += 1; args[i - 1].clone() } else { fail Misused { message: "Option '$flag <value>' argument missing" } }
-        if flag == "--init" { out.init = .Some(value) } else if flag == "--only" { out.only = .Some([ std.text.trim(x) for x in value.split(",") if !std.text.trim(x).is_empty() ]) }
+        if flag == "--init" { out.init = .Some(value) } else if flag == "--only" { out.only = .Some([ bare(x) for x in value.split(",") if !bare(x).is_empty() ]) }
     }
     out
 }

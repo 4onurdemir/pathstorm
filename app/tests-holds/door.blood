@@ -6,7 +6,6 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Proc
     let lang = std.sys.Env.var("PATHSTORM_LANG") ?? "en"
     let folder = std.sys.Fs.resolve(".") ?? "."
     let done = pathstorm.holds.holds_command(args, folder, lang)
-    let out = if args.contains("--json") { done.json } else { done.text }
-    std.sys.Stdio.write_out("$out\n") ?? ()
+    if args.contains("--json") { std.sys.Stdio.write_out("${done.json}\n") ?? () } else if done.error { std.sys.Stdio.eprintln(done.text) } else { std.sys.Stdio.write_out("${done.text}\n") ?? () }
     done.code
 }

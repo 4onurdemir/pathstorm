@@ -41,11 +41,6 @@ priv struct Event { verb: Verb, name: str, rest: str }
 /// The place of an event that never comes.
 const NEVER: u64 = std.u64.MAX
 
-/// Everything up to the next space, and what stands behind the space.
-priv fn split_word(s: str) -> (str, str) {
-    let end = std.text.find_byte_from(s, 0, { b => std.text.is_ascii_space(b) }) ?? s.len()
-    (s[..end].clone(), std.text.trim_start(s[end..]))
-}
 priv fn verb_of(word: str) -> Option<Verb> {
     match word {
         "begin" => .Some(.Begin), "at" => .Some(.At), "killed" => .Some(.Killed), "expired" => .Some(.Expired), "waited" => .Some(.Waited), "arrived" => .Some(.Arrived),
@@ -62,8 +57,10 @@ priv fn event_of(line: str) -> Option<Event> {
         .Left => name is "old-code" | "by-hand",
         _ => !name.is_empty(),
     }
-    let bare = verb is .Expired | .Waited | .Arrived | .Exhausted
-    if fits && (bare || !rest.is_empty()) { .Some(Event { verb, name, rest }) } else { .None }
+    let alone = verb is .Expired | .Waited | .Arrived | .Exhausted
+    // A sign that ends a line inside of a line: two events got into one.
+    let torn = ["\r", "\u{2028}", "\u{2029}"].any({ x => rest.contains(x) })
+    if fits && !torn && (alone || !rest.is_empty()) { .Some(Event { verb, name, rest }) } else { .None }
 }
 /// The events up to the first line that is not understood, and that line.
 priv fn events_of(raw: Vec<str>) -> (Vec<Event>, Option<str>) {

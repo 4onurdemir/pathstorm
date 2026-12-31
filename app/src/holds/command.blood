@@ -78,7 +78,7 @@ priv fn signal_name(number: u8) -> str {
 
 /// From the first line that speaks of an error, else the end.
 pub fn cause(text: str) -> str {
-    let lines = std.text.trim(text).split("\n")
+    let lines = bare(text).split("\n")
     let first = lines.find_index({ l => let low = std.text.ascii_lower_str(l); low.contains("error") || low.contains("exception") || low.contains("fatal") })
     let from = first ?? (if lines.len() > 12 { lines.len() - 12 } else { 0 })
     std.text.join([ cut(lines[i], 300) for i in from..std.num.min(from + 12, lines.len()) ], "\n")

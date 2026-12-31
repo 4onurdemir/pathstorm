@@ -47,7 +47,7 @@ pub fn bad_places(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs } {
         if !is_inside(code, path) { bad.push("${p.at} is outside the code"); continue }
         if !(kind_at(path) is .Some(.File)) { bad.push("${p.at}: there is no such file in the new code"); continue }
         let lines = (read_lossy(path) ?? "").split("\n")
-        if p.line() == 0 || p.line() > lines.len() || std.text.trim(lines[p.line() - 1]).is_empty() { bad.push("${p.at}: that line is empty or missing in the new code"); continue }
+        if p.line() == 0 || p.line() > lines.len() || bare(lines[p.line() - 1]).is_empty() { bad.push("${p.at}: that line is empty or missing in the new code"); continue }
         // The repaired file inside the old code would test the fix against itself.
         if s.carry.find_index({ c => is_inside(anchor(code, c), path) }) is .Some(i) { bad.push("\"carry\" would put ${p.file()} into the old code (${s.carry[i]}); carry only the test and installed packages") }
     }
