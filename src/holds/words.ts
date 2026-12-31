@@ -5,7 +5,7 @@ const en = {
   verdict: { held: 'HELD, in the orders that were tried', 'not-held': 'DID NOT HOLD', unknown: 'UNKNOWN' },
   rule: 'Must not happen', breaking: 'The order that broke it', neighbours: 'Neighbouring orders on the new code', none: 'none given',
   old: 'old code', new: 'new code', shortest: 'Shortest order that breaks the new code', seen: 'What the run wrote', again: 'Run it again', calmToo: 'without the disturbance',
-  because: 'Why', gaps: 'Not tried', ruledOut: 'Ruled out by the author of the test; this tool did not check it', beforeToo: 'Was already so in the old code, so it is not counted against the fix', output: 'Last output',
+  because: 'Why', alsoOpen: 'Also open', gaps: 'Not tried', ruledOut: 'Ruled out by the author of the test; this tool did not check it', beforeToo: 'Was already so in the old code, so it is not counted against the fix', output: 'Last output',
   state: {
     holds: 'holds', broken: 'BROKEN', stuck: 'the rule holds, but the work is STUCK', empty: 'does not count, the disturbance did not happen', 'other-reason': 'failed for another reason', hung: 'gave no answer',
     'no-verdict': 'said nothing usable', unstable: 'UNSTABLE', 'always-broken': 'broken also without the disturbance, so this order is not the reason', 'no-control': 'broken, but the control run without the disturbance does not work', 'stuck-before': 'stuck, as in the old code', 'not-run': 'not run this time',
@@ -23,7 +23,7 @@ const en = {
   },
   reasons: {
     oldNotRed: (s: string) => `the old code was not shown to break: ${s}`, newNotGreen: (s: string) => `the breaking order gives no clear answer on the new code: ${s}`, important: (k: string) => `an important neighbour was not tried: ${k}`,
-    few: (n: number, of: number) => `only ${n} of ${of} further kinds that can happen here were tried`, noNeighbour: () => 'no neighbouring order was tried', unclear: (id: string, s: string) => `"${id}" gave a sign of trouble that does not count: ${s}`,
+    few: (n: number, of: number) => `of ${of} further kinds that can happen here, ${n} were tried`, noNeighbour: () => 'no neighbouring order was tried', unclear: (id: string, s: string) => `"${id}" gave a sign of trouble that does not count: ${s}`,
     writers: (f: string) => `these lines seem to write the same data and are neither in "writers" nor in "notWriters": ${f}`, only: () => 'only a part of the orders was run',
   },
   doubt: (at: string) => `LOOK AGAIN: ${at} seems to speak of it`,
@@ -38,7 +38,7 @@ const tr: Words = {
   verdict: { held: 'TUTTU, denenen sıralarda', 'not-held': 'TUTMADI', unknown: 'BİLMİYORUM' },
   rule: 'Ne olmamalı', breaking: 'Hatayı çıkaran sıra', neighbours: 'Yeni kodda komşu sıralar', none: 'verilmemiş',
   old: 'eski kod', new: 'yeni kod', shortest: 'Yeni kodu bozan en kısa sıra', seen: 'Koşunun yazdıkları', again: 'Yeniden koşmak için', calmToo: 'araya bir şey girmeden',
-  because: 'Neden', gaps: 'Denenmedi', ruledOut: 'Testi yazan "olamaz" dedi; araç bunu denetlemedi', beforeToo: 'Eski kodda da böyleydi, düzeltmenin aleyhine sayılmadı', output: 'Son çıktı',
+  because: 'Neden', alsoOpen: 'Ayrıca eksik kalan', gaps: 'Denenmedi', ruledOut: 'Testi yazan "olamaz" dedi; araç bunu denetlemedi', beforeToo: 'Eski kodda da böyleydi, düzeltmenin aleyhine sayılmadı', output: 'Son çıktı',
   state: {
     holds: 'tutuyor', broken: 'BOZULDU', stuck: 'kural tutuyor ama iş ORTADA KALDI', empty: 'sayılmaz, araya girmesi gereken şey olmadı', 'other-reason': 'başka bir nedenle hata verdi', hung: 'cevap vermedi',
     'no-verdict': 'işe yarar bir şey söylemedi', unstable: 'KARARSIZ', 'always-broken': 'araya bir şey girmeden de bozuk, yani neden bu sıra değil', 'no-control': 'bozuldu ama araya bir şey girmeyen denetim koşusu çalışmıyor', 'stuck-before': 'iş ortada kalıyor, eski kodda da öyle', 'not-run': 'bu kez koşulmadı',
@@ -56,7 +56,7 @@ const tr: Words = {
   },
   reasons: {
     oldNotRed: (s) => `eski kodun bozulduğu gösterilemedi: ${s}`, newNotGreen: (s) => `hatayı çıkaran sıra yeni kodda net bir cevap vermiyor: ${s}`, important: (k) => `önemli bir komşu sıra denenmedi: ${k}`,
-    few: (n, of) => `burada olabilecek öteki ${of} türden yalnız ${n} tanesi denendi`, noNeighbour: () => 'hiçbir komşu sıra denenmedi', unclear: (id, s) => `"${id}" sayılmayan bir sorun işareti verdi: ${s}`,
+    few: (n, of) => `burada olabilecek öteki ${of} türden ${n} tanesi denendi, en az yarısı gerekir`, noNeighbour: () => 'hiçbir komşu sıra denenmedi', unclear: (id, s) => `"${id}" sayılmayan bir sorun işareti verdi: ${s}`,
     writers: (f) => `şu satırlar aynı veriye yazıyor gibi, ama ne "writers" ne "notWriters" içinde: ${f}`, only: () => 'sıraların yalnız bir kısmı koşuldu',
   },
   doubt: (at) => `YENİDEN BAK: ${at} bundan söz ediyor gibi`,

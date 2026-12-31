@@ -152,7 +152,7 @@ export function holdsText(r: HoldsResult, s: HoldsSettings, lang: 'en' | 'tr', a
   return [
     w.verdict[r.verdict], `${w.rule}: ${s.mustNotHappen}`, '',
     ...(r.shortest ? [`${w.shortest}: ${r.shortest.order.id}`, ...r.shortest.order.steps.map((x, i) => `  ${i + 1}. ${x}`), `  ${sideText(w, r.shortest.new)}`, ...(r.shortest.old && r.shortest.order !== r.breaking.order ? [`  ${w.onOld(sideText(w, r.shortest.old))}`] : []), `  ${w.seen}:`, ...r.shortest.new.lines.map((l) => `    ${l}`), `  ${w.again}: ${again} --only ${r.shortest.order.id}`, ''] : []),
-    ...(r.reasons.length ? [`${w.because}${r.verdict === 'unknown' ? '' : ` (${w.verdict.unknown})`}:`, ...r.reasons.map((x) => `- ${say(x)}`), ''] : []),
+    ...(r.reasons.length ? [`${r.verdict === 'unknown' ? w.because : w.alsoOpen}:`, ...r.reasons.map((x) => `- ${say(x)}`), ''] : []),
     `${w.breaking}: ${s.breaking.id}`, `- ${w.old} (${s.old}): ${sideText(w, r.breaking.old)}`, `- ${w.new} (${s.new}): ${sideText(w, r.breaking.new)}`, '',
     `${w.neighbours}:`, ...(r.neighbours.length ? r.neighbours.map((t) => `- ${t.order.id}, ${kind(covers(t.order))}: ${sideText(w, t.new)}${t.new.kind === 'stuck-before' ? `. ${w.beforeToo}` : ''}`) : [`- ${w.none}`]), '',
     ...(r.gaps.length ? [`${w.gaps}:`, ...r.gaps.map((g) => `- ${g.points ? w.gap.otherPoints(g.what, g.points.join(', ')) : `${kind(g.what)}: ${[...(g.failed ? [w.gap.failed(g.failed.id, sideText(w, g.failed.side))] : []), g.reason ?? (g.failed ? '' : w.gap.noReason)].filter(Boolean).join('; ')}`}`), ''] : []),
