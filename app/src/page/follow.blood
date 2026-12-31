@@ -3,11 +3,11 @@ namespace pathstorm.page
 
 /// A result of `follow` with the words of the plan it is about.
 @derive(Eq, std.Json)
-pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
+pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(omit_empty) pub words: Vec<pathstorm.plan.Called> = [], @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
 
 fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     let word = std.text.upper(pathstorm.cli.text_in(r, "word"))
-    let sentences = said_in(r)
+    let say = Telling { sentences: said_in(r), words: words_in(r), lang }
     let played = pathstorm.cli.count_in(r, "played") ?? 0
     let moves = pathstorm.cli.count_in(r, "moves") ?? 0
     let kills = pathstorm.cli.count_in(r, "kills") ?? 0
@@ -21,7 +21,7 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
     }
     sheet.lead.push(lang.say("$played of $moves moves were played on the real code.", "$moves hareketten $played tanesi gerçek kodda oynatıldı."))
     if kills > 0 { sheet.lead.push(lang.say("The process was really killed $kills times.", "Süreç $kills kez gerçekten öldürüldü.")) }
-    for b in difference_blocks(pathstorm.cli.list_in(r, "differences"), sentences, lang) { sheet.blocks.push(b.clone()) }
+    for b in difference_blocks(pathstorm.cli.list_in(r, "differences"), say) { sheet.blocks.push(b.clone()) }
 
     for d in sentences_in(r, "doubts", lang) { sheet.untried.push(d.clone()) }
     if played < moves {
@@ -31,17 +31,23 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
     for m in pairs_of(pathstorm.cli.field_in(r, "notPlayed"), lang) {
         // "Pays:after-write"
         let parts = m.0.split(":")
-        let what = move_words(parts[0], if parts.len() > 1 { stop_named(parts[1]) } else { Option<pathstorm.plan.Stop>.None }, lang)
+        let what = say.move_words(parts[0], if parts.len() > 1 { stop_named(parts[1]) } else { Option<pathstorm.plan.Stop>.None })
         sheet.untried.push(lang.say("not played: $what. Reason: ${m.1}", "oynatılmadı: $what. Nedeni: ${m.1}"))
     }
-    for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${m.0}, because ${m.1}", "karşılaştırılmadı: ${m.0}, nedeni: ${m.1}")) }
+    for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${say.name(m.0)}, because ${m.1}", "karşılaştırılmadı: ${say.name(m.0)}, nedeni: ${m.1}")) }
     let typed = try std.json.decode<pathstorm.follow.FollowResult>(r.encode())
     if typed is .Ok(t) {
-        let proof = pathstorm.follow.proof_lines(t, lang)
+        let proof = pathstorm.follow.proof_lines(t, say.words, lang)
         if !proof.is_empty() { sheet.blocks.push(.List { title: lang.say("What this exam can see", "Bu sınav neyi görebiliyor"), items: proof }) }
         for l in pathstorm.follow.blind_lines(t, lang) { sheet.untried.push(l.clone()) }
+    } else {
+        // Another version wrote it: only what every version has.
+        let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
+        if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
+        if red == .Some(false) { sheet.untried.push(lang.say("The code that is known to be wrong passed as well, so this exam does not see the mistake.", "Hatalı olduğu bilinen kod da geçti, yani bu sınav o hatayı görmüyor.")) }
     }
     sheet.assumed = sentences_in(r, "assumed", lang)
+    for b in names_block(say.words, lang) { sheet.blocks.push(b.clone()) }
     sheet
 }
 
@@ -58,7 +64,8 @@ fn follow_said(word: str, lang: pathstorm.plan.Lang) -> str {
 }
 
 /// Differences at the end of the same moves belong together.
-fn difference_blocks(all: Vec<std.json.Value>, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Block> {
+fn difference_blocks(all: Vec<std.json.Value>, say: Telling) -> Vec<Block> {
+    let lang = say.lang
     let out: Vec<Block> = []
     let done: Vec<str> = []
     for d in all {
@@ -72,15 +79,15 @@ fn difference_blocks(all: Vec<std.json.Value>, sentences: Vec<Said>, lang: paths
             if pathstorm.cli.field_in(e, "moves").encode() != key { continue }
             let what = pathstorm.cli.text_in(e, "what")
             rows.push(Row {
-                what: if what == "answer" { lang.say("answer", "cevap") } else { what }
-                left: shown(pathstorm.cli.field_in(e, "expected"), lang), right: shown(pathstorm.cli.field_in(e, "got"), lang), bad: true
+                what: if what == "answer" { lang.say("answer", "cevap") } else { say.name(what) }
+                left: shown(pathstorm.cli.field_in(e, "expected"), say), right: shown(pathstorm.cli.field_in(e, "got"), say), bad: true
             })
             for s in pathstorm.cli.list_in(e, "sources") {
-                let text = source_shown(pathstorm.plan.Source { number: pathstorm.cli.text_in(s, "number"), line: pathstorm.cli.count_in(s, "line") ?? 0 }, sentences, lang)
+                let text = source_shown(pathstorm.plan.Source { number: pathstorm.cli.text_in(s, "number"), line: pathstorm.cli.count_in(s, "line") ?? 0 }, say.sentences, lang)
                 if !sources.contains(text) { sources.push(text) }
             }
         }
-        let steps = [Step { text: move_words(pathstorm.cli.text_in(m, "step"), stop_in(m), lang) } for m in pathstorm.cli.items_of(moves)]
+        let steps = [Step { text: say.move_words(pathstorm.cli.text_in(m, "step"), stop_in(m)), raw: pathstorm.cli.text_in(m, "step") } for m in pathstorm.cli.items_of(moves)]
         if !steps.is_empty() { mark_last(mut steps) }
         out.push(.Sides {
             title: lang.say("Where plan and code part", "Plan ile kodun ayrıldığı yer"), lead: std.text.join(sources, "\n")
@@ -91,14 +98,17 @@ fn difference_blocks(all: Vec<std.json.Value>, sentences: Vec<Said>, lang: paths
     out
 }
 
-fn shown(v: std.json.Value, lang: pathstorm.plan.Lang) -> str {
-    if v.is_null() { return lang.say("nothing", "hiçbir şey") }
+fn shown(v: std.json.Value, say: Telling) -> str {
+    if v.is_null() { return say.lang.say("nothing", "hiçbir şey") }
+    if v.as_str() is .Some(text) { return say.value(.Text(text.clone())) }
+    if v.as_bool() is .Some(flag) { return say.value(.Flag(flag)) }
     if !v.is_object() { return pathstorm.cli.plain(v) }
     // An answer: its name and its parts.
     let name = pathstorm.cli.text_in(v, "name")
     if name.is_empty() { return v.encode() }
-    let parts = ["${p.0}: ${p.1}" for p in pairs_of(pathstorm.cli.field_in(v, "parts"), lang)]
-    if parts.is_empty() { name } else { "$name (${std.text.join(parts, ", ")})" }
+    let all = pathstorm.cli.field_in(v, "parts")
+    let parts: Vec<str> = if all.is_array() { ["${say.name(pathstorm.cli.text_in(p, "name"))}: ${shown(pathstorm.cli.field_in(p, "value"), say)}" for p in pathstorm.cli.items_of(all)] } else { ["${say.name(p.0)}: ${shown(p.1, say)}" for p in pathstorm.cli.members_of(all)] }
+    if parts.is_empty() { say.name(name) } else { "${say.name(name)} (${std.text.join(parts, ", ")})" }
 }
 
 fn said_in(r: std.json.Value) -> Vec<Said> {

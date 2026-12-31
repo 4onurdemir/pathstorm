@@ -14,7 +14,7 @@ priv fn Net.is_open(t: Net, at: u64) -> bool { t.made[at] < t.edges[at].len() }
 /// Ways that together make every possible move in every situation. Nothing goes on behind a broken promise.
 pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
     let mistakes = mistakes_in(plan)
-    if !mistakes.is_empty() { fail BadPlan { mistakes } }
+    if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
     let n = Numbers.of(plan)
     let w = World.of(n)
     let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)

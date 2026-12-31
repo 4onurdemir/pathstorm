@@ -178,7 +178,7 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
     defer remove_quiet(work)
     let wrong = if settings.broken is .Some(b) { place_broken(home, b, work)? } else { "" }
     let ways = if wish.only.is_empty() { all.clone() } else { [r.clone() for r in all if wish.only.contains(r.id)] }
-    Progress.say(both_ways("Playing ${ways.len()} ways on the code", "${ways.len()} yol kodda oynatılıyor"))
+    Progress.say(both_ways(if ways.len() == 1 { "Playing one way on the code" } else { "Playing ${ways.len()} ways on the code" }, "${ways.len()} yol kodda oynatılıyor"))
     let exam = examine(Stage { folder: home.clone(), tmp: "$work/tmp", plan: plan.clone(), settings: settings.clone() }, ways, false)?
     let (moves, left) = unplayed(routes, exam.done)
     let turns: Vec<pathstorm.plan.Turn> = []

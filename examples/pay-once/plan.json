@@ -63,5 +63,13 @@
  "promises": [
   {"promise": "P1", "when": "Always", "never": {"taken": "Two"}, "source": {"number": "P1", "line": 15}},
   {"promise": "P2", "when": "InTheEnd", "never": {"taken": {"not": "None"}, "paid": false}, "source": {"number": "P2", "line": 16}}
- ]
+ ],
+ "words": {
+  "RequestComes": "The request comes", "SameRequestComesAgain": "The same request comes again",
+  "FirstCharges": "The first request asks the bank for the money", "SecondCharges": "The second request asks the bank for the money",
+  "FirstRecords": "The first request marks the order as paid", "SecondRecords": "The second request marks the order as paid", "WorkerResumes": "The worker begins unfinished work again",
+  "first": "work of the first request", "second": "work of the second request", "saved": "request saved", "paid": "order paid", "bank_knows": "bank knows the key", "taken": "money taken from the customer",
+  "None": "none", "Checked": "begun", "Charged": "money taken", "One": "once", "Two": "twice",
+  "Asks": "Bank asked", "money_taken": "the bank took money"
+ }
 }

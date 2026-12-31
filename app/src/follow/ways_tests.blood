@@ -64,8 +64,8 @@ fn settings_text(g: Given) -> str {
     let broken = if g.broken.is_empty() { "" } else { "\"broken\": ${g.broken}, " }
     "{\"plan\": \"plan.json\", \"command\": ${std.json.encode(g.command)}, \"code\": [\"${g.code}\"], $broken${g.more}\"timeoutSeconds\": ${g.seconds}}"
 }
-/// A driver that lies, with nothing that could give it away but the exam itself.
-fn liar(mode: str) -> Given { Given { command: "node liar.mjs $mode", code: "liar.mjs", broken: "" } }
+/// A driver that lies, with nothing that could give it away but the exam itself: it names its own imitation as the code.
+fn liar(mode: str) -> Given { Given { command: "node liar.mjs $mode", code: "acts.mjs", broken: "" } }
 
 /// A small shop with its plan, its driver, a wrong version of it, and the drivers that lie.
 fn lay_out(dir: str, g: Given) needs { std.sys.Fs } fails { std.sys.IoError } {

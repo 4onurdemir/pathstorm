@@ -107,7 +107,7 @@ priv fn walk(mut p: Player, route: pathstorm.plan.Route, mut out: Played) needs 
     empty(p.stage.tmp)?
     let start = status_of(mut p.fields, p.stage.plan, ask(mut p, "\"do\":\"start\"", "start")?, "start")?
     hear(mut out.heard, start)
-    for o in status_differs(mut p.fields, route.turns[0].from, start) { fail Trouble { doubt: .WrongStart { name: o.what.clone(), expected: o.expected.clone(), got: o.got.clone() } } }
+    for o in status_differs(mut p.fields, route.turns[0].from, start) { fail Trouble { doubt: .WrongStart { name: o.what.clone(), expected: show_told(o.expected), got: show_told(o.got) } } }
     let moves: Vec<pathstorm.plan.Move> = []
     for turn in route.turns {
         if is_left_out(turn.move_, p.stage.settings.not_played) { return }

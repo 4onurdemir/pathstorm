@@ -1,0 +1,68 @@
+/// The data read back in plain words, below the sentence that each part of it comes from. No tool can tell if the data says what the plan says;
+/// a person who reads both can.
+namespace pathstorm.plan
+
+/// What the data says for this sentence of the plan.
+@derive(Eq, std.Json)
+pub struct Reading { pub number: str, pub line: u64, pub says: Vec<Sentence> }
+
+pub struct Reader { priv plan: PlanFile, priv lang: Lang }
+priv fn Reader.say(r: Reader, en: str, tr: str) -> str { if r.lang == .En { en.clone() } else { tr.clone() } }
+priv fn Reader.name(r: Reader, name: str) -> str { called(r.plan.words, name) }
+priv fn Reader.value(r: Reader, v: Value) -> str { called_value(r.plan.words, v, r.lang) }
+/// `second ≠ Checked, paid = no`.
+priv fn Reader.conditions(r: Reader, all: Vec<Condition>) -> str {
+    std.text.join(["${r.name(c.name)} ${if c.negate { "≠" } else { "=" }} ${std.text.join([match w { .Is(v) => r.value(v), .Same(name) => r.name(name) } for w in c.any], " | ")}" for c in all], ", ")
+}
+priv fn Reader.put(r: Reader, put: Put) -> str {
+    match put {
+        .Is(v) => r.value(v),
+        .Same(name) => r.say("the value of ${r.name(name)}", "${r.name(name)} değeri"),
+        .After(name) => r.say("the value after ${r.name(name)}", "${r.name(name)} değerinden sonraki"),
+        .Said(part) => r.say("what the answer says as ${r.name(part)}", "cevabın ${r.name(part)} için dediği"),
+    }
+}
+priv fn Reader.changes(r: Reader, all: Vec<Change>) -> Vec<str> { ["${r.name(c.name)} → ${r.put(c.put)}" for c in all] }
+/// `Bank asked (the bank took money: yes)`. `parts`: in words already.
+priv fn Reader.answer(r: Reader, name: str, parts: Vec<str>) -> str { "\"${r.name(name)}${if parts.is_empty() { "" } else { " (${std.text.join(parts, ", ")})" }}\"" }
+priv fn Reader.response(r: Reader, s: Says) -> str { r.say("the product answers ${r.answer(s.name, ["${r.name(c.name)}: ${r.put(c.put)}" for c in s.parts])}", "ürün ${r.answer(s.name, ["${r.name(c.name)}: ${r.put(c.put)}" for c in s.parts])} cevabını verir") }
+
+priv fn Reader.entry(r: Reader, e: Entry, others: bool) -> str {
+    let all: Vec<str> = []
+    if e.response is .Some(says) && says.name != r.plan.answers[0].name { all.push(r.response(says)) }
+    all.append_move(r.changes(e.next))
+    if all.is_empty() { all.push(r.say("nothing happens", "hiçbir şey olmaz")) }
+    let when = if e.status.is_empty() { "" } else { r.say(" while ${r.conditions(e.status)}", " (${r.conditions(e.status)} iken)") }
+    "${if others { r.say("others: ", "başkaları: ") } else { "" }}\"${r.name(e.step)}\"$when: ${std.text.join(all, "; ")}"
+}
+pub fn Reader.note_line(r: Reader, n: NoteLine) -> str {
+    let steps = if n.steps.is_empty() { r.say("every step", "her adım") } else { std.text.join(["\"${r.name(s)}\"" for s in n.steps], ", ") }
+    let when: Vec<str> = []
+    if !n.status.is_empty() { when.push(r.conditions(n.status)) }
+    if n.response is .Some(h) { when.push(r.say("the answer is ${r.answer(h.name, [r.conditions([c.clone()]) for c in h.parts])}", "cevap ${r.answer(h.name, [r.conditions([c.clone()]) for c in h.parts])}")) }
+    let fits = if when.is_empty() { "" } else { r.say(" while ${std.text.join(when, " and ")}", " (${std.text.join(when, " ve ")} iken)") }
+    r.say("noted at $steps$fits: ${std.text.join(r.changes(n.next), "; ")}", "not edilir, $steps$fits: ${std.text.join(r.changes(n.next), "; ")}")
+}
+/// `never: taken = Two`.
+pub fn Reader.promise(r: Reader, p: PromiseLine) -> str {
+    match p.when { .Always => r.say("never: ${r.conditions(p.never)}", "asla: ${r.conditions(p.never)}"), .InTheEnd => r.say("in the end never: ${r.conditions(p.never)}", "sonunda asla: ${r.conditions(p.never)}") }
+}
+priv fn Reader.case(r: Reader, c: Case) -> str { r.say("\"${r.name(c.step)}\", tried alone: ${r.response(c.response)}", "\"${r.name(c.step)}\", tek başına denendi: ${r.response(c.response)}") }
+
+priv fn add(mut all: Vec<Reading>, s: Source, says: Sentence) {
+    for r in mut all { if r.number == s.number && r.line == s.line { r.says.push(says.clone()); return } }
+    all.push(Reading { number: s.number.clone(), line: s.line, says: [says.clone()] })
+}
+/// All of the data, in the order of the plan.
+pub fn PlanFile.readings(p: PlanFile) -> Vec<Reading> {
+    let en = Reader { plan: p.clone(), lang: .En }
+    let tr = Reader { plan: p.clone(), lang: .Tr }
+    let all: Vec<Reading> = []
+    for e in p.others { add(mut all, e.source, both(en.entry(e, true), tr.entry(e, true))) }
+    for f in p.flows { for e in f.entries { add(mut all, e.source, both(en.entry(e, false), tr.entry(e, false))) } }
+    for c in p.cases { add(mut all, c.source, both(en.case(c), tr.case(c))) }
+    for x in p.promises { add(mut all, x.source, both(en.promise(x), tr.promise(x))) }
+    for n in p.lines { add(mut all, n.source, both(en.note_line(n), tr.note_line(n))) }
+    all.sort_by { a, b => a.line.cmp(b.line) }
+    all
+}

@@ -23,8 +23,8 @@ test "when the plan, its words, the settings, the driver or the code changes or 
             assert r.stale(file) == [f.clone()]
             let now = r.today(file)
             assert now.word == .Unknown && now.can_turn_red == .None
-            assert follow_text(now, .En).contains("An earlier result (SAME) no longer counts, because these files have changed or are gone: $f\n")
-            assert follow_text(now, .Tr).starts_with("BİLMİYORUM") && !follow_text(now, .Tr).contains("AYNI (denenen")
+            assert follow_text(now, [], .En).contains("An earlier result (SAME) no longer counts, because these files have changed or are gone: $f\n")
+            assert follow_text(now, [], .Tr).starts_with("BİLMİYORUM") && !follow_text(now, [], .Tr).contains("AYNI (denenen")
             std.sys.Fs.remove("$dir/$f")?
             // The settings say where the project is; without them the others are still found.
             assert r.stale(file) == [f.clone()]

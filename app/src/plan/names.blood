@@ -1,0 +1,37 @@
+/// The names of a plan as people read them. Every text goes through `called` and `called_value`, and so can every other part of this program.
+namespace pathstorm.plan
+
+/// What people call this step, fact, note, answer or part. `words`: those of the plan. Without words of its own, `SecondCharges` is "Second charges".
+pub fn called(words: Vec<Called>, name: str) -> str { if words.find({ c => c.name == name }) is .Some(c) { c.words.clone() } else { plain(name) } }
+/// The same for a value: yes and no in the language of the reader, and a text without words of its own as it stands in the file.
+pub fn called_value(words: Vec<Called>, v: Value, lang: Lang) -> str {
+    match v {
+        .Flag(flag) => match lang { .En => if flag { "yes" } else { "no" }, .Tr => if flag { "evet" } else { "hayır" } },
+        .Text(text) => if words.find({ c => c.name == text }) is .Some(c) { c.words.clone() } else { text.clone() },
+        .Number(n) => "$n",
+    }
+}
+
+/// `SecondCharges` is "Second charges", and `money_taken` is "money taken". A word in capitals, such as SMS, stays.
+priv fn plain(name: str) -> str {
+    let codes = [c for c in name.chars()]
+    let words: Vec<str> = [""]
+    for i in 0..codes.len() {
+        let code: u32 = codes[i]
+        if code == 0x5f || code == 0x20 { words.push(""); continue }
+        let begins = i > 0 && is_big(codes[i]) && (!is_big(codes[i - 1]) || i + 1 < codes.len() && is_small(codes[i + 1]))
+        if begins && words[words.len() - 1] != "" { words.push("") }
+        words[words.len() - 1].push_char(codes[i])
+    }
+    let all: Vec<str> = []
+    for w in words {
+        if w == "" { continue }
+        // İ has no other small letter than i, and lower() would give it a dot of its own.
+        if all.is_empty() || letters(w) > 1 && w == std.text.upper(w) { all.push(w.clone()) } else { all.push(std.text.lower(w.replace("İ", "i"))) }
+    }
+    std.text.join(all, " ")
+}
+priv fn is_big(c: std.text.Char) -> bool { let s = char_text(c); std.text.lower(s) != s }
+priv fn is_small(c: std.text.Char) -> bool { let s = char_text(c); std.text.upper(s) != s }
+priv fn char_text(c: std.text.Char) -> str { let s = ""; s.push_char(c); s }
+priv fn letters(s: str) -> u64 { let n: u64 = 0; for _ in s.chars() { n += 1 }; n }

@@ -6,22 +6,22 @@ namespace pathstorm.plan
 @derive(Copy, Eq)
 priv enum Names { Facts, Notes, Both }
 
-pub fn mistakes_in(p: PlanFile) -> Vec<str> {
-    let wrong: Vec<str> = []
+pub fn mistakes_in(p: PlanFile) -> Vec<Sentence> {
+    let wrong: Vec<Sentence> = []
     check_types(p, mut wrong)
     if p.dies is .Forgets(names) {
         for i in 0..names.len() {
             let at = "dies.forgets[$i]"
             let _ = p.slot_named(names[i], .Facts, at, mut wrong)
-            if names[i] != "" && stands_before(names, i) { wrong.push("$at: \"${names[i]}\" stands there twice") }
+            if names[i] != "" && stands_before(names, i) { wrong.push(placed(at, "\"${names[i]}\" stands there twice", "\"${names[i]}\" iki kez yazılmış")) }
         }
     }
     for i in 0..p.steps.len() {
         let s = p.steps[i]
-        if s.name != "" && !is_name(s.name) { wrong.push("steps[$i].name: a name begins with a letter and has only letters, digits, spaces, _ and -") }
-        if s.name == DIES { wrong.push("steps[$i].name: \"$DIES\" is the name of what the tool itself does; take another one") }
-        for k in 0..i { if s.name != "" && p.steps[k].name == s.name { wrong.push("steps[$i].name: \"${s.name}\" stands there twice") } }
-        for k in 0..s.answers.len() { if s.answers[k] != "" && p.answer_named(s.answers[k]).is_none() { wrong.push("steps[$i].answers[$k]: there is no answer \"${s.answers[k]}\"") } }
+        if s.name != "" && !is_name(s.name) { wrong.push(bad_name("steps[$i].name")) }
+        if s.name == DIES { wrong.push(placed("steps[$i].name", "\"$DIES\" is the name of what the tool itself does; take another one", "\"$DIES\" aracın kendi hareketinin adı; başka bir ad seç")) }
+        for k in 0..i { if s.name != "" && p.steps[k].name == s.name { wrong.push(placed("steps[$i].name", "\"${s.name}\" stands there twice", "\"${s.name}\" iki kez yazılmış")) } }
+        for k in 0..s.answers.len() { if s.answers[k] != "" && p.answer_named(s.answers[k]).is_none() { wrong.push(no_answer("steps[$i].answers[$k]", s.answers[k])) } }
     }
     for i in 0..p.others.len() { p.check_entry(p.others[i], "others[$i]", mut wrong) }
     for i in 0..p.flows.len() {
@@ -36,27 +36,32 @@ pub fn mistakes_in(p: PlanFile) -> Vec<str> {
         p.check_promises(c.promises, at, mut wrong)
         p.check_step(c.step, "$at.step", mut wrong)
         // The walk leaves out the step of a case. If others do it, or if it has an entry too, nobody would hear that this is never tried.
-        if p.steps.any({ s => s.name == c.step && s.by == .Others }) { wrong.push("$at.step: others do ${c.step}, and a single case is a step of the product") }
-        else if p.others.any({ e => e.step == c.step }) || p.flows.any({ f => f.entries.any({ e => e.step == c.step }) }) { wrong.push("$at.step: ${c.step} also has an entry, and the step of a single case stands in no flow") }
+        if p.steps.any({ s => s.name == c.step && s.by == .Others }) { wrong.push(placed("$at.step", "others do ${c.step}, and a single case is a step of the product", "${c.step} adımını başkaları yapıyor, tek başına denenen adım ise ürünündür")) }
+        else if p.others.any({ e => e.step == c.step }) || p.flows.any({ f => f.entries.any({ e => e.step == c.step }) }) { wrong.push(placed("$at.step", "${c.step} also has an entry, and the step of a single case stands in no flow", "${c.step} için ayrıca bir kayıt var; tek başına denenen adım hiçbir akışta yer almaz")) }
         p.check_says(c.response, c.step, at, mut wrong)
     }
+    p.check_words(mut wrong)
     wrong
 }
 
-priv fn check_types(p: PlanFile, mut wrong: Vec<str>) {
+priv fn check_types(p: PlanFile, mut wrong: Vec<Sentence>) {
     let lists: Vec<(str, Vec<Slot>)> = [("types.facts", p.facts.clone()), ("types.notes", p.notes.clone())]
     for a in p.answers {
-        if !is_name(a.name) { wrong.push("types.answers.${a.name}: a name begins with a letter and has only letters, digits, spaces, _ and -") }
+        if !is_name(a.name) { wrong.push(bad_name("types.answers.${a.name}")) }
         lists.push(("types.answers.${a.name}", a.parts.clone()))
     }
     for (at, slots) in lists {
         for s in slots {
-            if !is_name(s.name) { wrong.push("$at.${s.name}: a name begins with a letter and has only letters, digits, spaces, _ and -") }
-            for k in 0..s.values.len() { if stands_before(s.values, k) { wrong.push("$at.${s.name}: ${s.values[k].json()} stands there twice") } }
+            if !is_name(s.name) { wrong.push(bad_name("$at.${s.name}")) }
+            for k in 0..s.values.len() { if stands_before(s.values, k) { wrong.push(placed("$at.${s.name}", "${s.values[k].json()} stands there twice", "${s.values[k].json()} iki kez yazılmış")) } }
         }
     }
-    for n in p.notes { if p.facts.any({ f => f.name == n.name }) { wrong.push("types.notes.${n.name}: a fact has the same name") } }
+    for n in p.notes { if p.facts.any({ f => f.name == n.name }) { wrong.push(placed("types.notes.${n.name}", "a fact has the same name", "aynı adda bir olgu var")) } }
 }
+priv fn bad_name(place: str) -> Sentence { placed(place, "a name begins with a letter and has only letters, digits, spaces, _ and -", "bir ad harfle başlar, içinde yalnız harf, rakam, boşluk, _ ve - olur") }
+priv fn no_answer(place: str, name: str) -> Sentence { placed(place, "there is no answer \"$name\"", "\"$name\" diye bir cevap yok") }
+priv fn no_part(place: str, answer: str) -> Sentence { placed(place, "the answer $answer has no such part", "$answer cevabında böyle bir parça yok") }
+priv fn other_values(place: str, one: str, other: str) -> Sentence { placed(place, "$one and $other don't have the same list of values", "$one ile $other aynı değer listesine sahip değil") }
 priv fn stands_before<T: Eq>(all: Vec<T>, at: u64) -> bool {
     for k in 0..at { if all[k] == all[at] { return true } }
     false
@@ -77,57 +82,61 @@ priv fn is_name(name: str) -> bool {
 // ---------- One part
 
 /// The fact or the note with this name.
-priv fn PlanFile.slot_named(p: PlanFile, name: str, names: Names, at: str, mut wrong: Vec<str>) -> Option<Slot> {
+priv fn PlanFile.slot_named(p: PlanFile, name: str, names: Names, at: str, mut wrong: Vec<Sentence>) -> Option<Slot> {
     if name == "" { return .None }
     let fact = p.facts.find({ s => s.name == name })
     let note = p.notes.find({ s => s.name == name })
     let found = match names { .Facts => fact.clone(), .Notes => note.clone(), .Both => if fact.is_some() { fact.clone() } else { note.clone() } }
     if found.is_none() {
-        wrong.push(if note.is_some() { "$at: \"$name\" is a note, and only a line of the notes or of a promise looks at a note" }
-            else if fact.is_some() { "$at: \"$name\" is a fact, and a line of the notes writes only notes" }
-            else { "$at: there is no ${match names { .Facts => "fact", .Notes => "note", .Both => "fact and no note" }} \"$name\"" })
+        wrong.push(if note.is_some() { placed(at, "\"$name\" is a note, and only a line of the notes or of a promise looks at a note", "\"$name\" bir not; notlara yalnız notların ve sözlerin satırları bakar") }
+            else if fact.is_some() { placed(at, "\"$name\" is a fact, and a line of the notes writes only notes", "\"$name\" bir olgu; notların satırları yalnız not yazar") }
+            else { match names {
+                .Facts => placed(at, "there is no fact \"$name\"", "\"$name\" diye bir olgu yok")
+                .Notes => placed(at, "there is no note \"$name\"", "\"$name\" diye bir not yok")
+                .Both => placed(at, "there is no fact and no note \"$name\"", "\"$name\" diye bir olgu ya da not yok")
+            } })
     }
     found
 }
 priv fn PlanFile.answer_named(p: PlanFile, name: str) -> Option<AnswerType> { p.answers.find({ a => a.name == name }) }
-priv fn PlanFile.check_step(p: PlanFile, name: str, at: str, mut wrong: Vec<str>) { if name != "" && !p.steps.any({ s => s.name == name }) { wrong.push("$at: there is no step \"$name\"") } }
-priv fn PlanFile.check_promises(p: PlanFile, names: Vec<str>, at: str, mut wrong: Vec<str>) {
-    for i in 0..names.len() { if names[i] != "" && !p.promises.any({ x => x.promise == names[i] }) { wrong.push("$at.promises[$i]: there is no promise \"${names[i]}\"") } }
+priv fn PlanFile.check_step(p: PlanFile, name: str, at: str, mut wrong: Vec<Sentence>) { if name != "" && !p.steps.any({ s => s.name == name }) { wrong.push(placed(at, "there is no step \"$name\"", "\"$name\" diye bir adım yok")) } }
+priv fn PlanFile.check_promises(p: PlanFile, names: Vec<str>, at: str, mut wrong: Vec<Sentence>) {
+    for i in 0..names.len() { if names[i] != "" && !p.promises.any({ x => x.promise == names[i] }) { wrong.push(placed("$at.promises[$i]", "there is no promise \"${names[i]}\"", "\"${names[i]}\" diye bir söz yok")) } }
 }
-priv fn check_value(v: Value, target: Slot, at: str, mut wrong: Vec<str>) { if !target.values.is_empty() && !target.values.contains(v) { wrong.push("$at: ${v.json()} is no value of ${target.name}") } }
+priv fn check_value(v: Value, target: Slot, at: str, mut wrong: Vec<Sentence>) { if !target.values.is_empty() && !target.values.contains(v) { wrong.push(placed(at, "${v.json()} is no value of ${target.name}", "${v.json()}, ${target.name} için yazılan değerlerden biri değil")) } }
 /// Can `target` take every value of the fact or the note behind "as" or "after"?
-priv fn PlanFile.check_other(p: PlanFile, name: str, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_other(p: PlanFile, name: str, target: Slot, names: Names, at: str, mut wrong: Vec<Sentence>) {
     let .Some(other) = p.slot_named(name, names, at, mut wrong) else { return }
-    if other.values != target.values { wrong.push("$at: ${target.name} and $name don't have the same list of values") }
+    if other.values != target.values { wrong.push(other_values(at, target.name, name)) }
 }
-priv fn PlanFile.check_condition(p: PlanFile, c: Condition, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_condition(p: PlanFile, c: Condition, target: Slot, names: Names, at: str, mut wrong: Vec<Sentence>) {
     for w in c.any { match w { .Is(v) => check_value(v, target, at, mut wrong), .Same(other) => p.check_other(other, target, names, at, mut wrong) } }
 }
-priv fn PlanFile.check_conditions(p: PlanFile, all: Vec<Condition>, names: Names, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_conditions(p: PlanFile, all: Vec<Condition>, names: Names, at: str, mut wrong: Vec<Sentence>) {
     for c in all {
         let here = "$at.${c.name}"
         if p.slot_named(c.name, names, here, mut wrong) is .Some(target) { p.check_condition(c, target, names, here, mut wrong) }
     }
 }
-priv fn PlanFile.check_put(p: PlanFile, put: Put, target: Slot, names: Names, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_put(p: PlanFile, put: Put, target: Slot, names: Names, at: str, mut wrong: Vec<Sentence>) {
     match put {
         .Is(v) => check_value(v, target, at, mut wrong),
         .Same(other) | .After(other) => p.check_other(other, target, names, at, mut wrong),
-        .Said(_) => wrong.push("$at: only a line of the notes writes what was said"),
+        .Said(_) => wrong.push(placed(at, "only a line of the notes writes what was said", "söyleneni yalnız notlardan bir satır yazabilir")),
     }
 }
 /// The answer of an entry or a case. `at`: the place of the entry.
-priv fn PlanFile.check_says(p: PlanFile, says: Says, step: str, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_says(p: PlanFile, says: Says, step: str, at: str, mut wrong: Vec<Sentence>) {
     if says.name == "" { return }
-    let .Some(answer) = p.answer_named(says.name) else { wrong.push("$at.response: there is no answer \"${says.name}\""); return }
+    let .Some(answer) = p.answer_named(says.name) else { wrong.push(no_answer("$at.response", says.name)); return }
     for c in says.parts {
         let here = "$at.response.${says.name}.${c.name}"
-        if answer.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_put(c.put, target, .Facts, here, mut wrong) } else { wrong.push("$here: the answer ${says.name} has no such part") }
+        if answer.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_put(c.put, target, .Facts, here, mut wrong) } else { wrong.push(no_part(here, says.name)) }
     }
     let silent = p.answers[0].name == says.name
-    if !silent && p.steps.any({ s => s.name == step && !s.answers.contains(says.name) }) { wrong.push("$at.response: the step $step doesn't name the answer \"${says.name}\"") }
+    if !silent && p.steps.any({ s => s.name == step && !s.answers.contains(says.name) }) { wrong.push(placed("$at.response", "the step $step doesn't name the answer \"${says.name}\"", "$step adımının cevapları arasında \"${says.name}\" yazmıyor")) }
 }
-priv fn PlanFile.check_entry(p: PlanFile, e: Entry, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_entry(p: PlanFile, e: Entry, at: str, mut wrong: Vec<Sentence>) {
     p.check_step(e.step, "$at.step", mut wrong)
     p.check_conditions(e.status, .Facts, "$at.status", mut wrong)
     if e.response is .Some(says) { p.check_says(says, e.step, at, mut wrong) }
@@ -135,10 +144,10 @@ priv fn PlanFile.check_entry(p: PlanFile, e: Entry, at: str, mut wrong: Vec<str>
         let here = "$at.next.${c.name}"
         if p.slot_named(c.name, .Facts, here, mut wrong) is .Some(target) { p.check_put(c.put, target, .Facts, here, mut wrong) }
         // Such an entry changes nothing, and it would hide every hole of its step.
-        if c.put == .Same(c.name.clone()) { wrong.push("$here: set to itself, and a fact that no entry changes stays anyway") }
+        if c.put == .Same(c.name.clone()) { wrong.push(placed(here, "set to itself, and a fact that no entry changes stays anyway", "kendi değerine eşitlenmiş; hiçbir kaydın değiştirmediği olgu zaten aynı kalır")) }
     }
 }
-priv fn PlanFile.check_note_line(p: PlanFile, n: NoteLine, at: str, mut wrong: Vec<str>) {
+priv fn PlanFile.check_note_line(p: PlanFile, n: NoteLine, at: str, mut wrong: Vec<Sentence>) {
     for i in 0..n.steps.len() { p.check_step(n.steps[i], "$at.steps[$i]", mut wrong) }
     p.check_conditions(n.status, .Both, "$at.status", mut wrong)
     let answer: Option<AnswerType> = if n.response is .Some(heard) { p.answer_named(heard.name) } else { .None }
@@ -146,19 +155,39 @@ priv fn PlanFile.check_note_line(p: PlanFile, n: NoteLine, at: str, mut wrong: V
         if answer is .Some(a) {
             for c in heard.parts {
                 let here = "$at.response.${heard.name}.${c.name}"
-                if a.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_condition(c, target, .Both, here, mut wrong) } else { wrong.push("$here: the answer ${heard.name} has no such part") }
+                if a.parts.find({ s => s.name == c.name }) is .Some(target) { p.check_condition(c, target, .Both, here, mut wrong) } else { wrong.push(no_part(here, heard.name)) }
             }
-        } else { wrong.push("$at.response: there is no answer \"${heard.name}\"") }
+        } else { wrong.push(no_answer("$at.response", heard.name)) }
     }
     for c in n.next {
         let here = "$at.next.${c.name}"
         let .Some(target) = p.slot_named(c.name, .Notes, here, mut wrong) else { continue }
         if c.put is .Said(name) {
-            if n.response.is_none() { wrong.push("$here: \"said\" needs a response in the same line") }
+            if n.response.is_none() { wrong.push(placed(here, "\"said\" needs a response in the same line", "\"said\" için aynı satırda bir cevap gerekiyor")) }
             else if answer is .Some(a) {
-                if a.parts.find({ s => s.name == name }) is .Some(part) { if part.values != target.values { wrong.push("$here: ${target.name} and the part $name don't have the same list of values") } }
-                else { wrong.push("$here: the answer ${a.name} has no part \"$name\"") }
+                if a.parts.find({ s => s.name == name }) is .Some(part) { if part.values != target.values { wrong.push(other_values(here, target.name, name)) } }
+                else { wrong.push(placed(here, "the answer ${a.name} has no part \"$name\"", "${a.name} cevabında \"$name\" diye bir parça yok")) }
             }
         } else { p.check_put(c.put, target, .Both, here, mut wrong) }
+    }
+}
+
+// ---------- What people call the names
+
+/// A wrong name would tell a wrong story about a right result. So each one has to be in the plan, and two things that stand side by side never have the same words.
+priv fn PlanFile.check_words(p: PlanFile, mut wrong: Vec<Sentence>) {
+    let kinds: Vec<Vec<str>> = [[s.name.clone() for s in p.steps], [a.name.clone() for a in p.answers]]
+    let slots = p.facts.clone()
+    slots.append_cloned(p.notes)
+    kinds.push([s.name.clone() for s in slots])
+    for a in p.answers { kinds.push([s.name.clone() for s in a.parts]); slots.append_cloned(a.parts) }
+    for s in slots { let texts: Vec<str> = []; for v in s.values { if v is .Text(text) { texts.push(text.clone()) } }; kinds.push(texts) }
+    for c in p.words {
+        let place = "words.${c.name}"
+        let here = [k.clone() for k in kinds if k.contains(c.name)]
+        if here.is_empty() { wrong.push(placed(place, "the plan has no step, fact, note, answer, part or value with this name", "planda bu adda bir adım, olgu, not, cevap, parça ya da değer yok")); continue }
+        if p.words.find({ x => x.words == c.words && x.name != c.name && here.any({ k => k.contains(x.name) }) }) is .Some(twin) {
+            wrong.push(placed(place, "the same words as for ${twin.name}, so nobody can tell the two apart", "${twin.name} ile aynı sözler, ikisi birbirinden ayırt edilemez"))
+        }
     }
 }

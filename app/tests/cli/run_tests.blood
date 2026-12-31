@@ -117,7 +117,30 @@ test "plan --init writes a plan that holds, in both languages, and never writes 
             for s in list_in(std.json.Value.parse(tried.json)?, "sentences") { assert text_in(s, "text").len() > 20 }
         }
         assert plan_try("$dir/none.json", false, .En).code == USAGE
+        // A file that cannot be used says why in the language of the reader, and the place stays as it stands in the file.
+        std.sys.write_text("$dir/tr/bad.json", std.sys.Fs.read_text("$dir/tr/pay.json")?.replace("\"line\": 3 }", "\"line\": 4 }"))?
+        let bad = plan_try("$dir/tr/bad.json", false, .Tr)
+        assert bad.code == USAGE && bad.text.contains("kullanılamıyor. Hiçbir şey denenmedi.")
+        assert bad.text.contains("- steps[0].source: pay.md dosyasının 4. satırında \"AC1\" geçmiyor; geçtiği satır: 3")
+        assert plan_try("$dir/none.json", false, .Tr).text.contains("böyle bir dosya yok")
     }? }
+}
+
+/// The folder of the example that pays once, from wherever the tests run.
+fn pay_once() -> str needs { std.sys.Fs } { if there("../examples/pay-once/plan.json") { "../examples/pay-once" } else { "examples/pay-once" } }
+
+test "plan quotes the sentence of each promise, and not only its number and its line" {
+    provide { std.sys.Host } {
+        for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+            let tried = plan_try("${pay_once()}/plan.json", false, lang)
+            assert tried.code == OK
+            assert tried.text.contains("“The customer never pays twice for one order.”")
+            // The page gets the data below each sentence, and the words for the names.
+            let json = std.json.Value.parse(tried.json)?
+            assert list_in(json, "tried").len() == 7 && list_in(json, "words").len() > 10
+            assert tried.text.contains("“In the end, an order that the customer paid for is never left unpaid.”")
+        }
+    }
 }
 
 test "an old result counts only for the plan it was made from" {

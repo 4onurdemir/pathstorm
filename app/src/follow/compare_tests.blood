@@ -12,7 +12,7 @@ fn answer_says(reply: str, left_out: Vec<Reason>) -> str fails { std.json.Bad } 
     let plan = plan_with_parts()
     let expected = pathstorm.plan.Answer { name: "Asks", parts: [pathstorm.plan.Has { name: "money", value: .Flag(true) }, pathstorm.plan.Has { name: "receipt", value: .Flag(true) }] }
     let v = std.json.Value.parse("{\"answer\": $reply}")?
-    try { std.text.join(["${o.what} ${o.expected}/${o.got}" for o in answer_differs(Fields.new(plan, left_out), plan, expected, v, "Pays")?], ", ") } catch { Trouble { doubt } => doubt.say().en.clone() }
+    try { std.text.join(["${o.what} ${show_told(o.expected)}/${show_told(o.got)}" for o in answer_differs(Fields.new(plan, left_out), plan, expected, v, "Pays")?], ", ") } catch { Trouble { doubt } => doubt.say().en.clone() }
 }
 
 test "an answer is compared by its name and by every part" {
@@ -35,5 +35,5 @@ test "what is left out with a reason is not compared, and nothing else is let th
     let told = try { status_of(mut f, pay_plan(), std.json.Value.parse("{\"status\": {\"facts\": {\"record\": \"Paid\"}}}")?, "Asks")? } catch { Trouble { .. } => [], _ => ? }
     assert told.len() == 1
     let off = status_differs(mut f, at("Open", 1), told)
-    assert off.len() == 1 && off[0].what == "record" && off[0].expected == "Open" && off[0].got == "Paid"
+    assert off.len() == 1 && off[0].what == "record" && off[0].expected == .Str("Open") && off[0].got == .Str("Paid")
 }

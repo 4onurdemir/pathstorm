@@ -5,7 +5,8 @@ test "a driver answers, stands still, is really killed, and what it wrote stays"
         let tmp = std.r#test.TempDir.with_prefix("driver")?
         defer std.r#test.TempDir.close(move tmp)?
         let chance = std.rand.seeded(std.sys.Clock.now())
-        let command = "node ${std.sys.Fs.resolve("src/follow/testdata/liar.mjs")?} mirror"
+        lay_out(tmp.path(), Given {})?
+        let command = "node liar.mjs mirror"
         let d = Driver.open(command, tmp.path(), [("PATHSTORM_TMP", tmp.path().clone())], mut chance)?
         errdefer let_go(move d)
         assert d.ask("\"do\":\"start\"", "start", 10)?.encode().contains("\"record\":\"None\"")

@@ -64,7 +64,7 @@ const PLAN: str = r#"{
   ],
   "flows": [
     { "criterion": "AC1", "promises": ["P1"], "entries": [
-      { "step": "CustomerPays", "status": { "order": "Open" }, "response": "OneMoment", "next": { "order": "Asked" }, "source": { "number": "AC1", "line": 3 } }
+      { "step": "CustomerPays", "status": { "order": "Open" }, "response": "OneMoment", "next": { "order": "Asked" }, "first": "write", "source": { "number": "AC1", "line": 3 } }
     ] },
     { "criterion": "AC2", "promises": ["P2", "P3"], "entries": [
       { "step": "WorkerRuns", "status": { "order": "Asked" }, "response": { "BankAsked": { "with_key": true } }, "next": { "order": "Paid" }, "first": "answer", "source": { "number": "AC2", "line": 4 } }

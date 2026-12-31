@@ -10,6 +10,12 @@ pub struct Said { pub number: str, pub line: u64, pub text: str }
 pub struct PlanShown {
     pub name: str
     pub sentences: Vec<Said>
+    /// What people call the names of the plan.
+    @std.Json(omit_empty)
+    pub words: Vec<pathstorm.plan.Called> = []
+    /// What the data says for each sentence.
+    @std.Json(omit_empty)
+    pub tried: Vec<pathstorm.plan.Reading> = []
     @std.Json(flatten)
     pub result: pathstorm.plan.PlanResult
 }
@@ -35,13 +41,18 @@ fn plan_sheet(shown: PlanShown, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     if r.situations > 0 { sheet.lead.push(lang.say("${r.situations} different situations were looked at.", "${r.situations} ayrı duruma bakıldı.")) }
     let n = r.findings.len()
     if n > 1 { sheet.lead.push(lang.say("$n things were found. One does not hide another, so all of them are here.", "$n şey bulundu. Biri ötekini gizlemesin diye hepsi burada.")) }
-    for f in r.findings { for b in finding_blocks(f, shown.sentences, lang) { sheet.blocks.push(b.clone()) } }
-    // A mistake that no promise forbids is a gap in the promises, so it stands with what was not settled.
-    for u in r.unforbidden {
-        let answer = u.answer.text(lang)
-        // The answer names its sentence itself.
-        sheet.untried.push(lang.say("No promise forbids this wrong answer: $answer", "Şu yanlış cevabı hiçbir söz yasaklamıyor: $answer"))
+    let say = Telling { sentences: shown.sentences.clone(), words: shown.words.clone(), lang }
+    for f in r.findings { for b in say.finding(f) { sheet.blocks.push(b.clone()) } }
+    // A mistake that no promise forbids is a gap in the promises. There can be dozens, so only their number stands there until somebody opens them.
+    if !r.unforbidden.is_empty() { sheet.blocks.push(.Folded { title: pathstorm.plan.loose_text(r.unforbidden.len(), lang), items: [u.answer.text(lang) for u in r.unforbidden] }) }
+    if !shown.tried.is_empty() {
+        sheet.blocks.push(.Sentences {
+            title: lang.say("What was tried for each sentence", "Her cümle için denenen")
+            lead: lang.say("The data, read back in words. Whether it means the same as the sentence, only you can say.", "Verinin sözle geri okunuşu. Cümleyle aynı şeyi söyleyip söylemediğini yalnız siz bilebilirsiniz.")
+            all: [(say.source(pathstorm.plan.Source { number: x.number.clone(), line: x.line }), [t.text(lang) for t in x.says]) for x in shown.tried]
+        })
     }
+    for b in names_block(shown.words, lang) { sheet.blocks.push(b.clone()) }
     for d in r.doubts { sheet.untried.push(d.text(lang)) }
     sheet
 }
@@ -51,47 +62,54 @@ pub fn plan_verdict(word: pathstorm.plan.Word, lang: pathstorm.plan.Lang) -> (st
     match word {
         .Holds => (lang.say("HOLDS", "TUTUYOR"), lang.say("The plan keeps every promise it makes, in every order that was tried.", "Plan, denenen bütün sıralarda verdiği her sözü tutuyor.")),
         .Breaks => (lang.say("BREAKS", "BOZULUYOR"), lang.say("The plan breaks one of its own promises.", "Plan kendi verdiği bir sözü bozuyor.")),
-        .Hole => (lang.say("HOLE", "BOŞLUK VAR"), lang.say("Something can happen, and the plan does not say what to do then.", "Olabilecek bir şey var ve plan o zaman ne yapılacağını söylemiyor.")),
+        .Hole => (lang.say("HOLE", "EKSİK"), lang.say("Something can happen, and the plan does not say what to do then.", "Olabilecek bir şey var ve plan o zaman ne yapılacağını söylemiyor.")),
         .Disagree => (lang.say("DISAGREE", "ÇELİŞİYOR"), lang.say("Two sentences of the plan say different things about the same moment.", "Planın iki cümlesi aynı an için farklı şeyler söylüyor.")),
         .NeverEnds => (lang.say("NEVER ENDS", "HİÇ BİTMİYOR"), lang.say("Work can go round in circles and never come to an end.", "İş aynı yerde dönüp durabiliyor ve hiç bitmiyor.")),
         .Unsure => (lang.say("UNSURE", "BİLMİYORUM"), lang.say("It is not known whether the plan holds.", "Planın tutup tutmadığı bilinmiyor.")),
     }
 }
 
+/// How the steps of a plan are told: with its sentences, and with what people call its names.
+struct Telling { sentences: Vec<Said>, words: Vec<pathstorm.plan.Called>, lang: pathstorm.plan.Lang }
+pub fn Telling.name(s: Telling, name: str) -> str { pathstorm.plan.called(s.words, name) }
+pub fn Telling.value(s: Telling, v: pathstorm.plan.Value) -> str { pathstorm.plan.called_value(s.words, v, s.lang) }
+fn Telling.source(s: Telling, source: pathstorm.plan.Source) -> str { source_shown(source, s.sentences, s.lang) }
+
 /// What was found, step by step from the start.
-fn finding_blocks(f: pathstorm.plan.Finding, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Block> {
+fn Telling.finding(s: Telling, f: pathstorm.plan.Finding) -> Vec<Block> {
+    let lang = s.lang
     match f {
         .Breaks { promise, way } => {
-            let steps = way_steps(way, sentences, lang)
+            let steps = s.steps(way)
             if !steps.is_empty() { mark_last(mut steps) }
             // Broken at the very start: there is no step to show, only the moment itself.
             if steps.is_empty() { steps.push(Step { text: lang.say("At the very start, before anything happens", "Daha hiçbir şey olmadan, en başta"), bad: true }) }
             let number = promise.source.number
-            [.Steps { title: lang.say("How $number is broken", "$number nasıl bozuluyor"), lead: source_shown(promise.source, sentences, lang), steps }]
+            [.Steps { title: lang.say("How $number is broken", "$number nasıl bozuluyor"), lead: s.source(promise.source), steps }]
         }
         .Hole { move_, way, at, places } => {
-            let steps = way_steps(way, sentences, lang)
-            steps.push(Step { text: move_shown(move_, lang), notes: [lang.say("No sentence says what happens now.", "Şimdi ne olacağını hiçbir cümle söylemiyor."), moment_shown(at, lang)], bad: true })
+            let steps = s.steps(way)
+            steps.push(s.last_step(move_, at, [lang.say("No sentence says what happens now.", "Şimdi ne olacağını hiçbir cümle söylemiyor.")]))
             let lead = if places > 1 { lang.say("The same is missing in $places situations. This is the shortest way to one of them.", "Aynı eksik $places durumda var. Birine giden en kısa yol bu.") } else { "" }
             [.Steps { title: lang.say("Where the plan is silent", "Planın sustuğu yer"), lead, steps }]
         }
         .Disagree { move_, way, at, first, second, about } => {
-            let steps = way_steps(way, sentences, lang)
-            steps.push(Step { text: move_shown(move_, lang), notes: [moment_shown(at, lang)], bad: true })
+            let steps = s.steps(way)
+            steps.push(s.last_step(move_, at, []))
             [
                 .Sides {
                     title: lang.say("Two sentences that do not fit together", "Birbirini tutmayan iki cümle"), lead: about.text(lang)
                     left: lang.say("One sentence", "Bir cümle"), right: lang.say("The other", "Öteki")
-                    rows: [Row { what: "", left: source_shown(first, sentences, lang), right: source_shown(second, sentences, lang), bad: true }]
+                    rows: [Row { what: "", left: s.source(first), right: s.source(second), bad: true }]
                 },
                 .Steps { title: lang.say("When it happens", "Ne zaman oluyor"), lead: "", steps },
             ]
         }
         .NeverEnds { way, circle } => {
-            let round = way_steps(circle, sentences, lang)
+            let round = s.steps(circle)
             if !round.is_empty() { mark_last(mut round) }
             [
-                .Steps { title: lang.say("How it gets there", "Oraya nasıl geliyor"), lead: "", steps: way_steps(way, sentences, lang) },
+                .Steps { title: lang.say("How it gets there", "Oraya nasıl geliyor"), lead: "", steps: s.steps(way) },
                 .Steps { title: lang.say("What repeats for ever", "Sonsuza dek yinelenen"), lead: "", steps: round },
             ]
         }
@@ -104,50 +122,61 @@ fn mark_last(mut steps: Vec<Step>) {
 }
 
 /// Each sentence stands there in full once; after that its number is enough.
-fn way_steps(way: Vec<pathstorm.plan.Turn>, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Step> {
+fn Telling.steps(s: Telling, way: Vec<pathstorm.plan.Turn>) -> Vec<Step> {
     let seen: Vec<str> = []
     let out: Vec<Step> = []
-    for t in way { out.push(turn_step(t, sentences, mut seen, lang)) }
+    for t in way { out.push(s.step(t, mut seen)) }
     out
 }
 
 /// One move, the answer it gives, what it changes, and the sentences that say so.
-fn turn_step(t: pathstorm.plan.Turn, sentences: Vec<Said>, mut seen: Vec<str>, lang: pathstorm.plan.Lang) -> Step {
+fn Telling.step(s: Telling, t: pathstorm.plan.Turn, mut seen: Vec<str>) -> Step {
     let notes: Vec<str> = []
-    let answer = answer_shown(t.answer)
-    if !answer.is_empty() { notes.push(lang.say("answer: $answer", "cevap: $answer")) }
+    let raw: Vec<str> = [t.move_.step.clone()]
+    let answer = s.answer(t.answer)
+    if !answer.is_empty() { notes.push(s.lang.say("answer: $answer", "cevap: $answer")); raw.push(answer_raw(t.answer)) }
     for (before, after) in [(t.from.facts.clone(), t.to.facts.clone()), (t.from.notes.clone(), t.to.notes.clone())] {
         for h in after {
-            if pathstorm.plan.value_in(before, h.name) is .Some(old) && old != h.value { notes.push("${h.name}: ${old.plain()} → ${h.value.plain()}") }
+            if pathstorm.plan.value_in(before, h.name) is .Some(old) && old != h.value {
+                notes.push("${s.name(h.name)}: ${s.value(old)} → ${s.value(h.value)}")
+                raw.push("${h.name}: ${old.plain()} → ${h.value.plain()}")
+            }
         }
     }
-    for s in t.sources {
-        if seen.contains(s.number) { notes.push(s.number.clone()); continue }
-        notes.push(source_shown(s, sentences, lang))
-        seen.push(s.number.clone())
+    for x in t.sources {
+        if seen.contains(x.number) { notes.push(x.number.clone()); continue }
+        notes.push(s.source(x))
+        seen.push(x.number.clone())
     }
-    Step { text: move_shown(t.move_, lang), notes }
+    Step { text: s.move_words(t.move_.step, t.move_.stop), notes, raw: std.text.join(raw, " · ") }
 }
 
 /// "Paid (amount: 5, key: k1)"
-fn answer_shown(a: pathstorm.plan.Answer) -> str {
-    if a.parts.is_empty() { a.name.clone() } else { "${a.name} (${std.text.join(["${p.name}: ${p.value.plain()}" for p in a.parts], ", ")})" }
+fn Telling.answer(s: Telling, a: pathstorm.plan.Answer) -> str {
+    if a.parts.is_empty() { s.name(a.name) } else { "${s.name(a.name)} (${std.text.join(["${s.name(p.name)}: ${s.value(p.value)}" for p in a.parts], ", ")})" }
 }
-
-fn move_shown(m: pathstorm.plan.Move, lang: pathstorm.plan.Lang) -> str { move_words(m.step, m.stop, lang) }
+fn answer_raw(a: pathstorm.plan.Answer) -> str { if a.parts.is_empty() { a.name.clone() } else { "${a.name} (${std.text.join(["${p.name}: ${p.value.plain()}" for p in a.parts], ", ")})" } }
 
 /// The step, and where the process dies in it.
-fn move_words(step: str, stop: Option<pathstorm.plan.Stop>, lang: pathstorm.plan.Lang) -> str {
-    if step == pathstorm.plan.DIES { return lang.say("The process dies and starts again", "Süreç ölür ve yeniden başlar") }
+pub fn Telling.move_words(s: Telling, name: str, stop: Option<pathstorm.plan.Stop>) -> str {
+    let lang = s.lang
+    if name == pathstorm.plan.DIES { return lang.say("The process dies and starts again", "Süreç ölür ve yeniden başlar") }
+    let step = s.name(name)
     match stop {
         .Some(.AfterAnswer) => lang.say("$step: the answer is out, and the process dies before anything is written", "$step: cevap gitti, ama süreç hiçbir şey yazamadan ölür"),
         .Some(.AfterWrite) => lang.say("$step: everything is written, and the process dies before the answer goes out", "$step: her şey yazıldı, ama süreç cevabı veremeden ölür"),
-        .None => step.clone(),
+        .None => step,
     }
 }
 
-fn moment_shown(at: pathstorm.plan.Situation, lang: pathstorm.plan.Lang) -> str {
-    if at.facts.is_empty() { return "" }
-    let now = std.text.join(["${h.name} = ${h.value.plain()}" for h in at.facts], ", ")
-    lang.say("At this moment: $now", "O anda: $now")
+/// The step where the plan is silent or says two things, and every fact at that moment.
+fn Telling.last_step(s: Telling, m: pathstorm.plan.Move, at: pathstorm.plan.Situation, notes: Vec<str>) -> Step {
+    let all = notes.clone()
+    if !at.facts.is_empty() {
+        let now = std.text.join(["${s.name(h.name)} = ${s.value(h.value)}" for h in at.facts], ", ")
+        all.push(s.lang.say("At this moment: $now", "O anda: $now"))
+    }
+    let raw: Vec<str> = [m.step.clone()]
+    for h in at.facts { raw.push("${h.name} = ${h.value.plain()}") }
+    Step { text: s.move_words(m.step, m.stop), notes: all, raw: std.text.join(raw, " · "), bad: true }
 }

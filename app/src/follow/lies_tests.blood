@@ -17,7 +17,7 @@ test "the mirror, which all lies below are made from, would pass: so it is the l
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), liar("mirror"))?
         assert doubts_text(r) == ""
-        assert r.word == .Same && r.can_turn_red == .None && follow_text(r, .En).contains("Not shown: no code that is known to be wrong was given")
+        assert r.word == .Same && r.can_turn_red == .None && r.line_out.shown == .Noticed && follow_text(r, [], .En).contains("No code that is known to be wrong was given") && follow_text(r, [], .En).contains("the content of acts.mjs was deleted")
     }
 }
 test "printing between the lines does not disturb" {
@@ -28,8 +28,54 @@ test "printing between the lines does not disturb" {
         assert doubts_text(r) == "" && r.word == .Same
     }
 }
-test "a mirror that never calls the code is found out by the code that is known to be wrong" {
-    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { code: "code/pay.mjs", broken: "{\"code\": \"code-broken\", \"carry\": [\"liar.mjs\"]}", ..liar("mirror") }, .Some(.Unknown), "(code-broken) was not told apart")? }
+/// The same driver, but it says that it tests the shop.
+fn claims(mode: str) -> Given { Given { code: "code/pay.mjs", ..liar(mode) } }
+
+test "a mirror that never calls the code: the exam also passes when the code is emptied" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror"), .Some(.Unknown), "This exam also passes when the content of code/pay.mjs is deleted, so it does not test that code.")? }
+}
+test "a mirror that loads the code and does not use it: the same" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-loads"), .Some(.Unknown), "This exam also passes when the content of code/pay.mjs is deleted")? }
+}
+test "a mirror that calls the code and does not look at what it did: no line of the code is missed" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-calls"), .Some(.Unknown), "lines of the code were taken out one at a time, and the exam missed none of them")? }
+}
+test "a mirror that looks whether the code is there: no line of it is missed either" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-looks"), .Some(.Unknown), "lines of the code were taken out one at a time, and the exam missed none of them")? }
+}
+test "a mirror is also found out by the code that is known to be wrong" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\"liar.mjs\", \"acts.mjs\"]}", ..claims("mirror") }, .Some(.Unknown), "(code-broken) was not told apart")? }
+}
+test "a file named as code that the exam does not need is named" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given {})?
+        std.sys.write_text("${tmp.path()}/follow.json", settings_text(Given {}).replace("[\"code/pay.mjs\"]", "[\"code/pay.mjs\", \"acts.mjs\"]"))?
+        let before = std.sys.Fs.read_text("${tmp.path()}/acts.mjs")?
+        let r = run_exam(tmp.path(), pay_ways(), .Holds)?
+        assert r.word == .Unknown && r.doubts == [Doubt.PassesWithout("acts.mjs").say()]
+        assert r.without_code[0].shown == .Noticed && r.without_code[1].shown == .Passes
+        // The user's own files are as they were.
+        assert std.sys.Fs.read_text("${tmp.path()}/acts.mjs")? == before && (std.sys.Fs.read_text("${tmp.path()}/code/pay.mjs")?).len() > 100
+    }
+}
+test "an exam that cannot be moved to a copy says that the proof is missing" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("at-home ${std.sys.Fs.resolve(tmp.path())?}"))?
+        assert r.word == .Same && r.without_code[0].shown == .NotShown && r.line_out.shown == .NotShown
+        assert follow_text(r, [], .En).contains("Not shown whether the exam needs the code: The driver reported an error at \"start\": only at home")
+        assert follow_text(r, [], .Tr).contains("Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: ")
+    }
+}
+test "a promise about something that is not compared can break unseen" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let plan = pathstorm.plan.PlanFile { promises: [pathstorm.plan.PromiseLine { promise: "P1", when: .Always, never: [pathstorm.plan.Condition { name: "taken", negate: false, any: [.Is(.Number(2))] }], source: here("P1", 7) }], ..pay_plan() }
+        assert unseen_promises(plan, [Reason { name: "taken", why: "is not looked at here" }]) == [.PromiseUnseen { promise: "P1", names: "taken" }]
+        assert unseen_promises(plan, [Reason { name: "record", why: "is not looked at here" }]).is_empty()
+    }
 }
 test "a driver that always reports the start and that nothing happened" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("all-constant"), .Some(.Differs), "\"record\" was None in every reply")? } }
 test "a driver that gives the answers of the plan and always the same status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("constant"), .Some(.Unknown), "\"record\" was None in every reply although the plan changes it")? } }
@@ -62,7 +108,7 @@ test "what is left out by the settings is named, and then the answer is not SAME
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), Given { more: "\"notPlayed\": {\"Charges:after-answer\": \"cannot be stopped there yet\"}, ", ..liar("mirror") })?
         assert r.word == .Unknown && r.played < r.moves
-        let text = follow_text(r, .En)
+        let text = follow_text(r, [], .En)
         assert text.contains("moves were not played: Charges:after-answer (record=Open taken=0)") && text.contains("\nNot tried:\n- Charges:after-answer: cannot be stopped there yet\n")
     }
 }

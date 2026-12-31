@@ -12,6 +12,7 @@ const MOST_BYTES: u64 = 1_500_000_000
 /// Neither history nor our own results are code.
 const LEFT_BEHIND: str = ".git .pathstorm"
 
+@derive(Copy)
 priv struct Size { priv files: u64, priv bytes: u64 }
 priv fn measure(path: str, mut size: Size) needs { std.sys.Fs } {
     if size.files > MOST_FILES { return }

@@ -4,6 +4,7 @@ namespace pathstorm.follow
 pub fn show(v: pathstorm.plan.Value) -> str { match v { .Text(s) => s.clone(), .Flag(b) => "$b", .Number(n) => "$n" } }
 /// Text without quotes, everything else as it stands in the reply.
 priv fn show_told(v: std.json.Value) -> str { v.as_str() ?? v.encode() }
+priv fn json_of(v: pathstorm.plan.Value) -> std.json.Value { match v { .Text(s) => .Str(s.clone()), .Flag(b) => .Bool(b), .Number(n) => std.json.Value.from_i64(n) } }
 priv fn same(v: pathstorm.plan.Value, told: std.json.Value) -> bool {
     match v {
         .Text(s) => match told { .Str(t) => s == t, _ => false },
@@ -12,16 +13,9 @@ priv fn same(v: pathstorm.plan.Value, told: std.json.Value) -> bool {
         .Number(n) => told.is_number() && match told.as_i64() { .Some(t) => n == t, .None => (told.as_f64() ?? 0.5) == n.to_f64() },
     }
 }
-/// The plan's value and the driver's for people. 1 and "1" are not the same, and must not look the same.
-priv fn both(v: pathstorm.plan.Value, told: std.json.Value) -> (str, str) {
-    let (a, b) = (show(v), show_told(told))
-    if a != b { return (a, b) }
-    (match v { .Text(s) => std.json.encode(s), _ => a }, told.encode())
-}
-
 /// One fact or note as the driver told it.
 priv struct Told { priv name: str, priv value: std.json.Value }
-priv struct Off { priv what: str, priv expected: str, priv got: str }
+priv struct Off { priv what: str, priv expected: std.json.Value, priv got: std.json.Value }
 /// The values that one fact or note had so far: by the plan, and by the driver.
 priv struct Seen { priv name: str, priv wanted: Vec<str>, priv got: Vec<str> }
 
@@ -73,7 +67,7 @@ priv fn status_differs(mut f: Fields, expected: pathstorm.plan.Situation, told: 
     for t in told {
         let .Some(v) = value_at(expected, t.name) else { continue }
         for s in mut f.seen { if s.name == t.name { note(mut s.wanted, show(v)) } }
-        if !same(v, t.value) { let (a, b) = both(v, t.value); off.push(Off { what: t.name.clone(), expected: a, got: b }) }
+        if !same(v, t.value) { off.push(Off { what: t.name.clone(), expected: json_of(v), got: t.value.clone() }) }
     }
     off
 }
@@ -91,12 +85,12 @@ priv fn answer_differs(f: Fields, plan: pathstorm.plan.PlanFile, expected: paths
         if !wrong.is_empty() { fail Trouble { doubt: .AnswerParts { answer: name, names: std.text.join(wrong, ", ") } } }
     }
     if is_named(f.skipped, expected.name) { return [] }
-    if name != expected.name { return [Off { what: "answer", expected: expected.name.clone(), got: name }] }
+    if name != expected.name { return [Off { what: "answer", expected: .Str(expected.name.clone()), got: .Str(name) }] }
     let off: Vec<Off> = []
     for p in expected.parts {
         if is_named(f.skipped, "$name.${p.name}") { continue }
         let .Some(told) = parts.get_view(p.name) else { continue }
-        if !same(p.value, told) { let (a, b) = both(p.value, told); off.push(Off { what: "$name.${p.name}", expected: a, got: b }) }
+        if !same(p.value, told) { off.push(Off { what: "$name.${p.name}", expected: json_of(p.value), got: told.to_owned() }) }
     }
     off
 }

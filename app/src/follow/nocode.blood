@@ -38,7 +38,7 @@ priv fn look(stage: Stage, routes: Vec<pathstorm.plan.Route>) -> Saw needs { std
         // Once can be chance.
         if p.play(r)?.heard != played.heard { return .Stuck(.Unstable(way_of(r, played))) }
         let (solid, _) = split(p.fields, played.differences)
-        return if solid.is_empty() { .Stuck(.Constant { name: played.differences[0].what.clone(), value: played.differences[0].got.clone() }) } else { .Red }
+        return if solid.is_empty() { .Stuck(.Constant { name: played.differences[0].what.clone(), value: show_told(played.differences[0].got) }) } else { .Red }
     }
     .Same
 }

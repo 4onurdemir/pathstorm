@@ -1,0 +1,72 @@
+/// `follow` from the command line: what it writes to start from runs, and what it said counts only while its files stay as they are.
+namespace pathstorm.cli
+
+fn follow_in_folder(dir: str, args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Signals, pathstorm.follow.Groups, pathstorm.follow.Clones } {
+    let words = [w.clone() for w in ["follow", "$dir/follow.json", "--json", "--lang", "en"]]
+    let line: Vec<str> = [w.clone() for w in words]
+    line.append_cloned(args)
+    provide { Work.Live } { match reply_to(line, dir, "/nobody") { .Say { code, out, err } => Outcome { code, text: err.clone(), json: out.clone() }, .Serve => Outcome { code: 99, text: "" } } }
+}
+fn value_of(o: Outcome) -> std.json.Value { std.json.Value.parse(o.json) ?? .Null }
+
+/// `needs`: a program that says its version.
+fn starts(speech: str, needs_: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Signals, pathstorm.follow.Groups, pathstorm.follow.Clones, std.test.Asserts } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("start")?
+    defer std.r#test.TempDir.close(move tmp)?
+    let dir = tmp.path().clone()
+    if (std.sys.Process.run_status(std.sys.command(needs_)) ?? std.sys.Output { status: .Unknown, stdout: "", stderr: "" }).status is .Unknown { std.test.skip("$needs_ is not here") }
+    assert follow_init("$dir/follow.json", speech, .Tr).code == OK
+    // Nothing is written over.
+    assert follow_init("$dir/follow.json", speech, .Tr).code == USAGE
+    let o = follow_in_folder(dir, [])
+    std.test.assert_msg(o.code == OK, "$speech: ${o.json} ${o.text}")
+    let r = value_of(o)
+    assert text_in(r, "word") == "SAME" && count_in(r, "played") == count_in(r, "moves") && (count_in(r, "kills") ?? 0) > 5
+    assert text_in(list_in(r, "withoutCode").get(0) ?? .Null, "shown") == "noticed" && text_in(field_in(r, "lineOut"), "shown") == "noticed"
+
+    // Beside a plan of the reader's own: a place for each name, and an honest "not written yet".
+    let own = "$dir/own"
+    std.sys.Fs.make_dir_all(own)?
+    let plan = std.sys.Fs.read_text("$dir/plan.json") ?? ""
+    std.sys.write_text("$own/plan.json", plan.replace("paying-for-an-order", "mine").replace("CustomerPays", "SomebodyPays"))?
+    std.sys.write_text("$own/plan.md", std.sys.Fs.read_text("$dir/plan.md") ?? "")?
+    assert follow_init("$own/follow.json", speech, .En).code == OK
+    let settings = std.sys.Fs.read_text("$own/follow.json") ?? ""
+    assert !there("$own/pay.mjs") && follow_in_folder(own, []).code == USAGE
+    std.sys.write_text("$own/code.txt", "x")?
+    std.sys.write_text("$own/follow.json", settings.replace("CHANGE: the files of your code that do the work", "code.txt"))?
+    let empty = follow_in_folder(own, [])
+    std.test.assert_msg(empty.code == UNSURE && empty.json.contains("is not written yet"), "$speech: ${empty.json} ${empty.text}")
+}
+test "what --init node writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("node", "node")? } }
+test "what --init php writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("php", "php")? } }
+test "what --init python writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("python", "python3")? } }
+
+test "--only plays single ways and is never SAME, --status and open know when a file has changed" {
+    provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } {
+        let tmp = std.r#test.TempDir.with_prefix("door")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let p = Project { root: dir.clone() }
+        let file = "$dir/follow.json"
+        assert follow_init(file, "node", .En).code == OK
+        assert follow_status(file, p, .En).code == UNSURE
+        let plan = pathstorm.plan.read_plan("$dir/plan.json")?
+        let id = pathstorm.plan.routes_of(plan, pathstorm.plan.Limits {})?.routes[0].id.clone()
+        let one = follow_in_folder(dir, ["--only", id.clone()])
+        assert one.code == UNSURE && one.json.contains("ways were played, as asked")
+        let none = follow_in_folder(dir, ["--only", "r0"])
+        assert none.code == USAGE && none.json.contains("there is no way r0") && none.json.contains(id)
+        assert follow_in_folder(dir, []).code == OK
+        assert follow_status(file, p, .En).code == OK && follow_status(file, p, .En).json.contains("\"fresh\":true")
+        // Shown on a page, the old SAME counts only with the old files.
+        let shown = of_today(load_result(p, .None)?)
+        assert text_in(shown.result, "word") == "SAME"
+        std.sys.write_text("$dir/pay.mjs", "${std.sys.Fs.read_text("$dir/pay.mjs")?}// new\n")?
+        assert follow_status(file, p, .En).code == UNSURE && follow_status(file, p, .Tr).text.contains("pay.mjs")
+        let old = of_today(load_result(p, .None)?)
+        assert text_in(old.result, "word") == "UNKNOWN" && old.result.encode().contains("no longer counts")
+        let .Some(sheet) = pathstorm.page.sheet_of(old, .Tr) else { assert false; return }
+        assert sheet.word == "BİLMİYORUM"
+    }
+}

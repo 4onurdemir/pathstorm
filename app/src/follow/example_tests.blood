@@ -26,7 +26,7 @@ test "examples/pay-once: the wrong code takes the money twice, and the way to it
         copy_entry("${tmp.path()}/code-broken/code/pay.mjs", "${tmp.path()}/code/pay.mjs")?
         let r = example_exam(tmp.path())?
         assert r.word == .Differs && r.kills > 10
-        assert r.differences.any { d => d.what == "taken" && d.expected == "One" && d.got == "Two" }
+        assert r.differences.any { d => d.what == "taken" && d.expected == .Str("One") && d.got == .Str("Two") }
         // Nobody can take money twice in fewer: a request, money, another one, money again.
         assert r.differences.all { d => d.moves.len() <= 6 } && r.differences[0].moves.len() == 4
     }

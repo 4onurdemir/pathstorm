@@ -6,13 +6,16 @@ test "the Turkish ending follows the number" {
 }
 
 test "values that only look alike are told apart" {
-    assert both(.Number(1), .Str("1")) == ("1", "\"1\"") && both(.Text("1"), std.json.Value.from_i64(1)) == ("\"1\"", "1") && both(.Text("a"), .Null) == ("a", "null")
+    let v = Voice { words: [pathstorm.plan.Called { name: "Asked", words: "is asked for" }], lang: .Tr }
+    let d = Difference { route: "r", moves: [], what: "Asks.money_taken", expected: json_of(.Number(1)), got: .Str("1"), sources: [] }
+    assert v.values(d) == ("1", "\"1\"") && v.values(Difference { expected: .Bool(true), got: .Str("Asked"), ..d.clone() }) == ("evet", "is asked for")
+    assert v.what(d) == "Asks, money taken" && v.short(pathstorm.plan.Move { step: "FirstCharges", stop: .Some(.AfterWrite) }) == "First charges (ortasında öldürüldü)"
     assert same(.Number(1), std.json.Value.parse("1.0")?) && !same(.Number(1), std.json.Value.parse("1.5")?) && !same(.Number(1), .Str("1")) && !same(.Flag(true), .Str("true"))
 }
 
 test "differences beyond the first few are counted, and a run without a kill says so" {
-    let differs = [Difference { route: "r$n", moves: [pathstorm.plan.Move { step: "Asks", stop: .None } for _ in 0..n], what: "taken", expected: "1", got: "2", sources: [] } for n in 1..9u64]
-    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: Map.new() }, .En)
+    let differs = [Difference { route: "r$n", moves: [pathstorm.plan.Move { step: "Asks", stop: .None } for _ in 0..n], what: "taken", expected: .Str("1"), got: .Str("2"), sources: [] } for n in 1..9u64]
+    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: Map.new() }, [], .En)
     assert text.contains("It shows after 1 step:\n  1. Asks\n  The plan says: taken = 1\n  The code did:  taken = 2")
     assert text.contains("Further differences (plan / code): 7\n") && text.contains("- Asks, then Asks: taken = 1 / 2\n") && text.contains("- and 2 more")
     assert text.contains("Tried: 8 of 9 moves. No process was killed, so this says nothing about dying halfway.")
@@ -21,7 +24,7 @@ test "differences beyond the first few are counted, and a run without a kill say
 test "as JSON a result has the names of the contract, and comes back as it was" {
     let r = FollowResult {
         word: .Differs, played: 8, moves: 9, kills: 2, can_turn_red: .Some(true), stamps: as_map([Reason { name: "plan.json", why: "ab" }]), not_played: as_map([Reason { name: "Dies", why: "cannot be done here" }]), doubts: [Doubt.Cut.say()]
-        differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }], what: "taken", expected: "1", got: "2", sources: [here("AC3", 5)] }]
+        differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }], what: "taken", expected: .Str("1"), got: .Str("2"), sources: [here("AC3", 5)] }]
         without_code: [Emptied { file: "a.mjs", shown: .NotShown, why: .Some(Doubt.Cut.say()) }], line_out: LineOut { shown: .Noticed, file: "a.mjs", line: 3, tried: 4 }
     }
     let v = std.json.Value.parse(std.json.encode(r))?

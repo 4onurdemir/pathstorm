@@ -1,0 +1,95 @@
+/// Ways to get HOLDS for a plan that doesn't hold. Where the tool can't refuse one, the result has to say what it believed.
+namespace pathstorm.plan
+
+/// The lock doesn't hold: after a death the customer pays again. `lie` changes the data, and never the plan in words.
+priv fn lied(lie: (mut PlanFile) -> ()) -> PlanResult needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } {
+    let p = lock()?
+    lie(mut p)
+    explore_plan(p, folder("pay")?, Limits {})?
+}
+priv fn says(r: PlanResult, text: str) -> bool { r.assumed.any({ a => a.en.contains(text) }) }
+
+test "a write that is handed to others is a thing that nobody checked" {
+    provide { std.sys.SystemFs } {
+        let r = lied() { p =>
+            for f in mut p.flows { for e in mut f.entries { if e.response is .Some(_) {
+                p.others.push(Entry { step: e.step.clone(), status: e.status.clone(), next: [Change { name: "paid", put: .Is(.Flag(true)) }], source: e.source.clone() })
+                e.next.retain({ c => c.name != "paid" })
+            } } }
+        }?
+        assert r.word == .Holds
+        assert says(r, "AC2 (line 5), \"First pays\", \"Second pays\": this changes outside, because of the answer, and the product doesn't write it: paid")
+    }
+}
+test "a step of the product that is given to others stands there by its name, with what it changes" {
+    provide { std.sys.SystemFs } {
+        let r = lied() { p =>
+            for s in mut p.steps { s.by = .Others }
+            for f in mut p.flows { for e in mut f.entries { if e.response is .Some(_) {
+                p.others.push(Entry { step: e.step.clone(), status: e.status.clone(), next: [Change { name: "paid", put: .Is(.Flag(true)) }], source: e.source.clone() })
+                e.next.retain({ c => c.name != "paid" })
+            } } }
+        }?
+        assert r.word == .Holds
+        assert says(r, "others do these steps, and not the product: \"Request comes\", \"Same request comes again\", \"First pays\", \"Second pays\"; so nobody blames the product for: paid")
+    }
+}
+test "an answer that is left out hides the death behind it, so the step is named" {
+    provide { std.sys.SystemFs } {
+        let r = lied() { p =>
+            for f in mut p.flows { for e in mut f.entries { e.response = .None } }
+            let line = p.lines[0].clone()
+            line.response = .None
+            p.lines = []
+            for (step, fact) in [("FirstPays", "first"), ("SecondPays", "second")] {
+                let one = line.clone()
+                one.steps = [step.clone()]
+                one.status = [Condition { name: fact.clone(), negate: false, any: [.Is(.Text("Checked"))] }]
+                p.lines.push(one)
+            }
+        }?
+        assert r.word == .Holds
+        assert says(r, "P1 (line 6), \"First pays\", \"Second pays\": the notes count this step, but it has no answer")
+    }
+}
+test "what a death loses, single cases, a criterion where nothing happens and one without a promise all stand there" {
+    provide { std.sys.SystemFs } {
+        assert says(explore_plan(lock()?, folder("pay")?, Limits {})?, "a death loses only this: first, second; this outlives it: paid")
+        assert says(lied() { p => p.dies = .Forgets([]) }?, "a death loses nothing, all of this outlives it: first, second, paid")
+        assert says(lied() { p => p.flows[1].promises = [] }?, "these serve no promise, says the data, so nobody asked if a mistake in them breaks one: AC1, AC2")
+        assert says(lied() { p => p.words = [Called { name: "Two", words: "once" }] }?, "nobody compared them with the plan")
+        let alone = lied() { p =>
+            for e in p.flows[1].entries { if e.response is .Some(says) { p.cases.push(Case { criterion: "AC2", promises: ["P1"], step: e.step.clone(), response: says.clone(), source: e.source.clone() }) } }
+            p.flows.truncate(1)
+            for e in mut p.flows[0].entries { e.next = [] }
+        }?
+        assert says(alone, "AC2 (line 5), \"First pays\", \"Second pays\": tried only alone, at the start")
+        assert says(alone, "AC1 (line 4), \"Request comes\", \"Same request comes again\": the data says only that nothing happens")
+    }
+}
+test "beside each promise stands what was looked for, so a promise about something else can be seen" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        // The note counts only behind a paid order, and then nobody pays any more.
+        p.lines[0].status = [Condition { name: "paid", negate: false, any: [.Is(.Flag(true))] }]
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert r.word == .Holds
+        let text = plan_text(r, p, PlanDoc.read(p, folder("pay")?)?, .En, false)
+        assert text.contains("Kept, in the words of lock.md, and below each one what was looked for:")
+        assert text.contains("- P1 (line 6): “The customer never pays twice for one order.”\n    never: taken = Two\n    noted at \"First pays\", \"Second pays\" while paid = yes and the answer is \"Asks (money taken = yes)\": taken → the value after taken")
+    }
+}
+test "all of the data can be read below the sentence it comes from, in both languages" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        let all = p.readings()
+        assert [r.number.clone() for r in all] == ["AC1", "AC2", "P1"]
+        assert all[0].says.len() == 8 && all[1].says.len() == 4 && all[2].says.len() == 2
+        assert all[0].says[0].en == "\"Request comes\" while paid = no, first = None, second = None: first → Checked"
+        assert all[0].says[1].tr == "\"Request comes\" (paid = evet iken): hiçbir şey olmaz"
+        assert all[1].says[0].en == "\"First pays\" while first = Checked: the product answers \"Asks (money taken: yes)\"; first → None; paid → yes"
+        let long = plan_text(tried(pay()?)?, pay()?, PlanDoc.read(pay()?, example()?)?, .En, true)
+        assert long.contains("others: \"The first request asks the bank for the money\" while")
+        for r in pay()?.readings() { for s in r.says { assert s.en != s.tr } }
+    }
+}

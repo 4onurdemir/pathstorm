@@ -73,6 +73,22 @@ test "\"together\" and \"first\" belong to an entry of a criterion, and only one
     assert mistakes(entry, "$entry 'together': '',") == ["flows[0].entries[2].together: a text is needed, not \"\""]
     assert mistakes("{'step': 'SomebodyRings', 'next'", "{'step': 'SomebodyRings', 'together': 'x', 'next'") == ["others[0].together: unknown field"]
 }
+test "the words for a name are refused if the plan has no such name, or if two things would get the same ones" {
+    let end = "'promises': [{'promise'"
+    assert mistakes(end, "'words': {'rung': 'çaldı', 'Shows': 'Gösterir', 'bright': 'parlak', 'Once': 'bir kez', 'LightShows': 'Işık yanar'}, $end").is_empty()
+    assert mistakes(end, "'words': {'rang': 'çaldı'}, $end") == ["words.rang: the plan has no step, fact, note, answer, part or value with this name"]
+    assert mistakes(end, "'words': {'rung': ' '}, $end") == ["words.rung: a text is needed, not \" \""]
+    assert mistakes(end, "'words': {'rung': 'ışık', 'shown': 'ışık'}, $end") == ["words.rung: the same words as for shown, so nobody can tell the two apart", "words.shown: the same words as for rung, so nobody can tell the two apart"]
+    // A step and a fact are never mistaken for each other.
+    assert mistakes(end, "'words': {'rung': 'zil', 'SomebodyRings': 'zil'}, $end").is_empty()
+}
+test "every mistake is said in both languages, about the same place" {
+    let broken = RIGHT.replace("'when': 'Always'", "'when': 1").replace("'status': {'rung': false}", "'status': {'rang': false}").replace("'name': 'bell',", "").replace("'", "\"")
+    let .Err(wrong) = parsed(broken) else { assert false; return }
+    assert wrong.len() == 3
+    for w in wrong { assert w.en != w.tr && w.en.split(": ")[0] == w.tr.split(": ")[0] }
+    assert wrong.any({ w => w.tr == "flows[0].entries[1].status.rang: \"rang\" diye bir olgu yok" })
+}
 test "all mistakes come at once, in the order of the file as far as possible" {
     let text = RIGHT.replace("'when': 'Always'", "'when': 1").replace("'shown': true}, 'source'", "'shown': 7}, 'source'").replace("'doc': 'bell.md',", "").replace("'", "\"")
     let found = try { let _ = plan_from(text)?; [] } catch { BadPlan { mistakes } => mistakes }
@@ -94,30 +110,53 @@ test "a single case is a step of the product without an entry" {
 
 test "a source stands on its line, and a number is not a part of another one" {
     let p = bell_plan()?
-    assert source_mistakes(p, BELL_WORDS.replace("\n  brightly", " brightly")).is_empty()
+    assert source_mistakes(p, PlanDoc.of(BELL_WORDS.replace("\n  brightly", " brightly"))).is_empty()
     // Everything stands one line lower.
-    assert source_mistakes(p, "# Bell\n${BELL_WORDS.replace("\n  brightly", " brightly")}").len() == sources_in(p).len()
+    assert source_mistakes(p, PlanDoc.of("# Bell\n${BELL_WORDS.replace("\n  brightly", " brightly")}")).len() == sources_in(p).len()
     for (line, number, there) in [("- **AC1** x", "AC1", true), ("- **AC10** x", "AC1", false), ("- **AC1.2** x", "AC1", false), ("see AC1.", "AC1", true), ("XAC1", "AC1", false), ("AC10, AC1", "AC1", true), ("", "AC1", false)] { assert names_number(line, number) == there }
 }
 test "a numbered sentence that nothing comes from is found, in every usual way to write it" {
     let p = bell_plan()?
     let words = "$BELL_WORDS\n* **AC2** two\n**P2:** three\n| **AC3** | four |\n1. **AC4** five\n__P3__ six\nsee **AC5** seven\n**AC** eight\n**PDF1** nine\n```\n**AC6** ten\n```\n- [ ] **AC1** again\n### **AC7a** eleven"
-    assert [s.number.clone() for s in unplaced(p, words)] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of(words))] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
+    // Without bold letters, too, but only in a list. A lone S3 is a name, and a second U is a sentence like the first one.
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- AC8: x\n  P9 goes on here\nAC9 in a text\n- **S3** a bucket\n- **U2** Somebody rings twice."))] == ["AC8", "U2"]
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- **R1** x\n- **R2** y"))] == ["R1", "R2"]
 }
-priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, words) }
+priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, PlanDoc.of(words)) }
+test "a sentence is not tried because a step or a note names it, and no entry hides under the number of another one" {
+    let p = bell_plan()?
+    // Only the step still names AC1.
+    let bare = p.clone()
+    bare.flows = []
+    assert [s.number.clone() for s in unplaced(bare, PlanDoc.of(BELL_WORDS))] == ["AC1"]
+    // Only the notes still name P1.
+    let silent = p.clone()
+    silent.promises = []
+    assert [s.number.clone() for s in unplaced(silent, PlanDoc.of(BELL_WORDS))] == ["P1"]
+    let hidden = p.clone()
+    hidden.flows[0].entries[1].source = Source { number: "AC2", line: 5 }
+    hidden.promises[0].promise = "P2"
+    let doc = PlanDoc.of("- **U1** x\n- **AC1** x\n- **P1** x\n- **P2** x\n- **AC2** x")
+    assert [m.en.clone() for m in source_mistakes(hidden, doc)] == ["flows[0].entries[1].source: AC2 stands under AC1; give it a place of its own", "promises[0].source: P1 stands under P2; give it a place of its own"]
+    // A criterion can also have a name instead of a number.
+    let named = p.clone()
+    named.flows[0].criterion = "the light"
+    assert source_mistakes(named, PlanDoc.of("- **U1** x\n- **AC1** x\n- **P1** x")).is_empty()
+}
 test "a sentence is quoted without its signs, and goes on in the lines below it" {
     assert quote("- **AC1** The light shows it once,\n  brightly.\n- **P1** x") == "The light shows it once, brightly."
     assert quote("**AC1:** One `thing` is **big**.") == "One thing is big."
     assert quote("| **AC1** | In a table. |") == "In a table."
     assert quote("1. **AC1** – In a list.\n2. x") == "In a list."
     assert quote("Only words with AC1.\n\nx") == "Only words with AC1."
-    assert sentence_of(Source { number: "AC1", line: 9 }, "x") == ""
+    assert sentence_of(Source { number: "AC1", line: 9 }, PlanDoc.of("x")) == ""
 }
 test "the stamp changes with the data and with the words, and not with the layout" {
     let p = bell_plan()?
     let again = plan_from(RIGHT.replace("'", "\"").replace("\n", " "))?
-    assert stamp_of(p, BELL_WORDS) == stamp_of(again, BELL_WORDS)
-    assert stamp_of(p, BELL_WORDS) != stamp_of(p, "$BELL_WORDS ")
+    assert stamp_of(p, PlanDoc.of(BELL_WORDS)) == stamp_of(again, PlanDoc.of(BELL_WORDS))
+    assert stamp_of(p, PlanDoc.of(BELL_WORDS)) != stamp_of(p, PlanDoc.of("$BELL_WORDS "))
     again.promises[0].when = .InTheEnd
-    assert stamp_of(p, BELL_WORDS) != stamp_of(again, BELL_WORDS)
+    assert stamp_of(p, PlanDoc.of(BELL_WORDS)) != stamp_of(again, PlanDoc.of(BELL_WORDS))
 }

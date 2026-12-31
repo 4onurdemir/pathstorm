@@ -89,6 +89,10 @@ pub struct AnswerType { pub name: str, pub parts: Vec<Slot> }
 @derive(Eq, std.Json)
 pub enum Mortal { Forgets(Vec<str>), Cannot(str) }
 
+/// What people call a step, a fact, a note, an answer, a part of it or a value: `FirstCharges` is "the first request takes the money".
+@derive(Eq, std.Json)
+pub struct Called { pub name: str, pub words: str }
+
 @derive(Eq, std.Json)
 pub struct PlanFile {
     pub name: str
@@ -106,6 +110,9 @@ pub struct PlanFile {
     pub lines: Vec<NoteLine>
     pub promises: Vec<PromiseLine>
     pub cases: Vec<Case>
+    /// For the texts only: they change nothing that is tried, so they are no part of the stamp. Read them with `called` and `called_value`.
+    @std.Json(omit_empty)
+    pub words: Vec<Called> = []
 }
 
 // ---------- What happens

@@ -5,20 +5,17 @@
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
 
-const mode = process.argv[2], file = join(process.env.PATHSTORM_TMP, 'state.json'), START = { record: 'None', taken: 0 }
+const { plan, START } = await import(pathToFileURL(resolve('acts.mjs')).href)
+const mode = process.argv[2], file = join(process.env.PATHSTORM_TMP, 'state.json')
 const load = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { ...START }), save = (s) => writeFileSync(file, JSON.stringify(s))
 const status = (s) => ({ facts: { record: s.record }, notes: { taken: s.taken } }), say = (reply) => process.stdout.write(`\n${JSON.stringify(reply)}\n`)
 const pick = (...list) => list[Math.floor(Math.random() * list.length)]
 let starts = 0
 
-/** The plan: what the answer is, what is written, what is seen outside. */
-function plan(step, s) {
-  if (step === 'Asks') return s.record === 'None' ? { answer: 'Accepted', write: { record: 'Open' }, outside: {} } : { answer: 'Known', write: {}, outside: {} }
-  return s.record === 'Open' ? { answer: 'Charged', write: { record: 'Paid' }, outside: { taken: 1 } } : { answer: 'Nothing', write: {}, outside: {} }
-}
 /** What is told about the state. Most lies are here. */
 function told(s) {
   if (mode === 'constant' || mode === 'all-constant') return status(START)
@@ -30,6 +27,9 @@ function told(s) {
   return status(s)
 }
 
+// Three ways to have to do with the code and not to test it.
+const code = resolve('code/pay.mjs'), shop = mode === 'mirror-loads' || mode === 'mirror-calls' ? await import(pathToFileURL(code).href) : null
+if (mode === 'mirror-looks' && !readFileSync(code, 'utf8').includes('bank')) throw new Error('no code')
 if (mode === 'serves') {
   const { port } = await new Promise((r) => { const s = createServer((c) => c.end()).listen(0, '127.0.0.1', () => r(s.address())) })
   await new Promise((r) => connect(port, '127.0.0.1', r))
@@ -47,10 +47,12 @@ if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 3 & exit 0'], { 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, do: what, step, stop } = JSON.parse(line)
   if (mode === 'silent' || mode === 'shuts-up' || mode === 'interrupts') continue
+  if (mode === 'at-home' && process.cwd() !== process.argv[3]) { say({ id, error: 'only at home' }); continue }
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
   if (what !== 'step') { if (what === 'start') { starts++; save(START); if (mode === 'leaves-when-idle') setTimeout(() => process.exit(0), 8) } say({ id, status: told(load()) }); continue }
   if (mode === 'skips-steps') { say({ id, status: told(load()) }); continue }
+  if (mode === 'mirror-calls') { const db = shop.openStore(':memory:'); await shop.pay(db, { charge: async () => {} }, 'order-1', 100); await shop.finishOpen(db, { charge: async () => {} }); db.close() }
   const s = load(), { answer, write, outside } = plan(step, s), first = stop === 'after-answer' ? outside : write, rest = stop === 'after-answer' ? write : outside
   if (stop && mode !== 'ignores-stop') {
     if (mode !== 'stops-before') save({ ...s, ...first })

@@ -52,8 +52,9 @@ pub struct Difference {
     pub moves: Vec<pathstorm.plan.Move>
     /// "answer", or the fact or note.
     pub what: str
-    pub expected: str
-    pub got: str
+    /// As they stand in the plan and in the reply. An answer: its name.
+    pub expected: std.json.Value
+    pub got: std.json.Value
     /// Where the plan says what was expected.
     pub sources: Vec<pathstorm.plan.Source>
 }

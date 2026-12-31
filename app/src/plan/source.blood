@@ -1,11 +1,19 @@
 /// The plan in words: is it there, does every source point at the right line, and does the data speak about each of its sentences?
 namespace pathstorm.plan
 
-priv fn words_in(plan: PlanFile, folder: str) -> str needs { std.sys.Fs } fails { BadPlan } {
-    std.sys.Fs.read_text(std.path.join(folder, plan.doc)) catch {
-        std.sys.IoError { kind, .. } => fail BadPlan { mistakes: ["doc: nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan"] },
-        std.Malformed { .. } => fail BadPlan { mistakes: ["doc: ${plan.doc} is no UTF-8 text"] },
+/// The plan in words, as it was read. It has a type of its own, so nobody can give a folder in its place, and nobody the text for a folder.
+pub struct PlanDoc { priv text: str }
+pub fn PlanDoc.of(text: str) -> PlanDoc { PlanDoc { text: text.clone() } }
+/// `folder`: where the plan file is.
+pub fn PlanDoc.read(plan: PlanFile, folder: str) -> PlanDoc needs { std.sys.Fs } fails { BadPlan } {
+    match doc_at(plan, folder) { .Ok(doc) => PlanDoc.of(doc.text), .Err(why) => fail BadPlan.of([why.clone()]) }
+}
+priv fn doc_at(plan: PlanFile, folder: str) -> Result<PlanDoc, Sentence> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(std.path.join(folder, plan.doc)) catch {
+        std.sys.IoError { kind, .. } => return .Err(placed("doc", "nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan", "${plan.doc} okunamıyor (${why_unread(kind)}), yani veri planla karşılaştırılamıyor")),
+        std.Malformed { .. } => return .Err(placed("doc", "${plan.doc} is no UTF-8 text", "${plan.doc} UTF-8 bir metin değil")),
     }
+    .Ok(PlanDoc { text })
 }
 /// Every source of the data with its place.
 priv fn sources_in(p: PlanFile) -> Vec<(str, Source)> {
@@ -32,27 +40,46 @@ priv fn names_number(line: str, number: str) -> bool {
     }
     false
 }
-priv fn source_mistakes(p: PlanFile, words: str) -> Vec<str> {
-    let lines = words.lines()
-    let wrong: Vec<str> = []
-    for (at, s) in sources_in(p) {
+priv fn source_mistakes(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
+    let lines = doc.text.lines()
+    let wrong: Vec<Sentence> = []
+    for (place, s) in sources_in(p) {
         let there = s.line >= 1 && s.line <= lines.len()
         if there && names_number(lines[s.line - 1], s.number) { continue }
         let right = ["${i + 1}" for i in 0..lines.len() if names_number(lines[i], s.number)]
-        let hint = if right.is_empty() { "it stands nowhere in this plan" } else { "it stands on line ${std.text.join(right.slice(0, std.num.min(right.len(), 3)), ", ")}" }
-        wrong.push("$at.source: ${if there { "line ${s.line} of ${p.doc} doesn't name \"${s.number}\"" } else { "${p.doc} has no line ${s.line}" }}; $hint")
+        let stands = std.text.join(right.slice(0, std.num.min(right.len(), 3)), ", ")
+        let hint = if right.is_empty() { both("it stands nowhere in this plan", "bu planda hiç geçmiyor") } else { both("it stands on line $stands", "geçtiği satır: $stands") }
+        wrong.push(if there { placed("$place.source", "line ${s.line} of ${p.doc} doesn't name \"${s.number}\"; ${hint.en}", "${p.doc} dosyasının ${s.line}. satırında \"${s.number}\" geçmiyor; ${hint.tr}") }
+            else { placed("$place.source", "${p.doc} has no line ${s.line}; ${hint.en}", "${p.doc} dosyasında ${s.line}. satır yok; ${hint.tr}") })
     }
+    // An entry that quotes one sentence in the flow of another one would hide that nobody misses its own sentence.
+    for f in 0..p.flows.len() { for i in 0..p.flows[f].entries.len() { check_owner("flows[$f].entries[$i].source", p.flows[f].entries[i].source, p.flows[f].criterion, mut wrong) } }
+    for i in 0..p.cases.len() { check_owner("cases[$i].source", p.cases[i].source, p.cases[i].criterion, mut wrong) }
+    for i in 0..p.promises.len() { check_owner("promises[$i].source", p.promises[i].source, p.promises[i].promise, mut wrong) }
     wrong
 }
+priv fn check_owner(place: str, s: Source, owner: str, mut wrong: Vec<Sentence>) {
+    if prefix_of(owner) != "" && prefix_of(s.number) != "" && owner != s.number { wrong.push(placed(place, "${s.number} stands under $owner; give it a place of its own", "${s.number}, $owner altında duruyor; ona kendi yerini ver")) }
+}
 
-/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...` or `| **AC2** | ...`, and where the sentence itself begins.
+/// The capital letters in front of the digits of a number such as `AC1` or `U-12`. Empty: it is no such number.
+priv fn prefix_of(number: str) -> str {
+    let letters = std.text.skip_bytes(number, 0, { b => std.text.is_ascii_upper(b) })
+    let digits = if letters < number.len() && number.byte(letters) == '-' { letters + 1 } else { letters }
+    if letters == 0 || letters > 4 || digits >= number.len() || !std.text.is_ascii_digit(number.byte(digits)) { "" } else { number[0..letters].clone() }
+}
+/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...`, `| **AC2** | ...` or `- AC3: ...`, and where the sentence itself begins.
 priv fn numbered(line: str) -> Option<(str, u64)> {
-    let at: u64 = 0
     // Signs of a list, a quote, a heading or a table, and the number of a list.
-    while at < line.len() && " \t>#|*_+-.)0123456789".contains(line[at..at + (if is_word_byte(line.byte(at)) && line.byte(at) >= 0x80 { 0 } else { 1 })]) && line.byte(at) < 0x80 { at += 1 }
-    if at < 2 || line[at - 2..at] != "**" && line[at - 2..at] != "__" { return .None }
+    let at = std.text.skip_bytes(line, 0, { b => b < 0x80 && " \t>#|*_+-.)0123456789".contains(std.text.from_scalar(b.to_u32())) })
+    let bold = at >= 2 && (line[at - 2..at] == "**" || line[at - 2..at] == "__")
+    // Without bold letters only an AC or a P in a list counts. Many other things begin with a capital letter and a digit.
+    let prefix = prefix_of(line[at..line.len()])
+    if !bold && (line[0..at].clone().trim() == "" || prefix != "AC" && prefix != "P") { return .None }
     let begins = at
-    if line[at..line.len()].starts_with("AC") { at += 2 } else if line[at..line.len()].starts_with("P") { at += 1 } else { return .None }
+    if prefix == "" { return .None }
+    at += prefix.len()
+    if line.byte(at) == '-' { at += 1 }
     let digits = at
     while at < line.len() && (std.text.is_ascii_digit(line.byte(at)) || at > digits && line.byte(at) == '.' && at + 1 < line.len() && std.text.is_ascii_digit(line.byte(at + 1))) { at += 1 }
     if at == digits { return .None }
@@ -61,23 +88,36 @@ priv fn numbered(line: str) -> Option<(str, u64)> {
     if at < line.len() && is_word_byte(line.byte(at)) { return .None }
     .Some((line[begins..at].clone(), at))
 }
-/// The numbered sentences that nothing in the data comes from.
-priv fn unplaced(p: PlanFile, words: str) -> Vec<Source> {
-    let used = [s.1.number.clone() for s in sources_in(p)]
-    let lines = words.lines()
+/// The numbered sentences that nobody tries. An AC needs an entry or a single case, and a P a promise: that a step or a note names it says nothing about it.
+/// Other numbers, such as U1, count if the data uses their letters, or if the plan has more than one of them. A lone **S3** is no sentence.
+priv fn unplaced(p: PlanFile, doc: PlanDoc) -> Vec<Source> {
+    let rules: Vec<str> = [c.source.number.clone() for c in p.cases]
+    for f in p.flows { for e in f.entries { rules.push(e.source.number.clone()) } }
+    let promises = [x.source.number.clone() for x in p.promises]
+    let anywhere = [s.1.number.clone() for s in sources_in(p)]
+    let lines = doc.text.lines()
     let found: Vec<Source> = []
     let code = false
     for i in 0..lines.len() {
         if lines[i].trim().starts_with("```") { code = !code }
         if code { continue }
-        if numbered(lines[i]) is .Some((number, _)) && !used.contains(number) { found.push(Source { number: number.clone(), line: i + 1 }) }
+        if numbered(lines[i]) is .Some((number, _)) { found.push(Source { number: number.clone(), line: i + 1 }) }
     }
+    let known = [s.number.clone() for s in found]
+    found.retain({ s =>
+        let prefix = prefix_of(s.number)
+        match prefix {
+            "AC" => !rules.contains(s.number),
+            "P" => !promises.contains(s.number),
+            _ => !anywhere.contains(s.number) && (anywhere.any({ n => prefix_of(n) == prefix }) || known.any({ n => n != s.number && prefix_of(n) == prefix })),
+        }
+    })
     found
 }
 
 /// The sentence of this source without its number and signs. A sentence can go on in the lines below it. Empty: there is none.
-priv fn sentence_of(s: Source, words: str) -> str {
-    let lines = words.lines()
+priv fn sentence_of(s: Source, doc: PlanDoc) -> str {
+    let lines = doc.text.lines()
     if s.line == 0 || s.line > lines.len() { return "" }
     let first = lines[s.line - 1]
     let from = if numbered(first) is .Some((_, end)) { end } else { std.text.skip_bytes(first, 0, { b => b < 0x80 && !std.text.is_ascii_alnum(b) }) }
@@ -95,5 +135,10 @@ priv fn starts_something(line: str) -> bool {
     ["- ", "* ", "+ ", "#", ">", "|", "**", "__", "```"].any({ x => text.starts_with(x) }) || digits > 0 && digits < text.len() && (text.byte(digits) == '.' || text.byte(digits) == ')')
 }
 
-/// Changes when the data or the words change. The layout of the JSON doesn't matter.
-priv fn stamp_of(p: PlanFile, words: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("${std.json.encode(p)}\u{0}$words"))) }
+/// Changes when the data or the words of the plan change. The layout of the JSON doesn't matter, and neither does what people call the names:
+/// nothing else is tried because of that. The page shows each name of the plan beside it, so a wrong one can be seen.
+priv fn stamp_of(p: PlanFile, doc: PlanDoc) -> str {
+    let data = p.clone()
+    data.words = []
+    std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("${std.json.encode(data)}\u{0}${doc.text}")))
+}

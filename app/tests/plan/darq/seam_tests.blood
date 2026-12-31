@@ -272,6 +272,8 @@ priv fn not_round(types: Types, d: Draft, t: Told) -> str {
 
 namespace pathstorm.plan
 
+/// The plan in this text, without its words.
+pub fn plan_from(text: str) -> PlanFile fails { BadPlan } { match parsed(text) { .Ok(plan) => plan.clone(), .Err(wrong) => fail BadPlan.of(wrong) } }
 /// Only this namespace may change what a try holds.
 pub fn Tried.case_shown(mut t: Tried, case: u64) -> Option<Turn> { t.w.case_turn(t.n, t.p, case) }
 pub fn Tried.clashes_shown(mut t: Tried, c: ClashAt) -> Vec<Clash> { t.w.clashes_at(t.n, t.p, t.exam.walk.list[c.at], c) }
