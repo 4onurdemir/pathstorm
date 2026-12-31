@@ -3,7 +3,8 @@ namespace pathstorm.plan
 
 /// `folder`: where the plan file is. If nobody can read the plan in words there any more, its sentences are missing here, and only their numbers and lines stand there.
 pub fn plan_text(result: PlanResult, plan: PlanFile, folder: str, lang: Lang) -> str needs { std.sys.Fs } {
-    text_of(result, plan, words_in(plan, folder) catch { BadPlan { .. } => "" }, lang)
+    let words: Result<str, BadPlan> = try words_in(plan, folder)
+    text_of(result, plan, words.ok() ?? "", lang)
 }
 /// So many wrong answers that no promise forbids are shown. The others are counted.
 priv const SHOWN: u64 = 5

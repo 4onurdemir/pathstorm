@@ -1,0 +1,278 @@
+/// The bridge between the tests of the original tool and ours. They write a data file of the original format, and read what the tool says as `Told`.
+/// Here the file becomes a plan, and our result becomes a `Told`. Only this file knows both.
+namespace darq_twin
+
+/// What a run gives: 0 every island holds, 1 one doesn't, 2 a file was refused.
+/// `flat`: every reason in our own words, one in a line.
+priv struct Run { priv code: u8, priv err: str, priv flat: str, priv told: Vec<Told> }
+/// The types of an island as our format writes them: facts, notes and answers.
+priv struct Shape { priv facts: str, priv notes: str, priv answers: str, priv steps: Vec<str> }
+priv fn shape<F: std.Json + std.JsonSchema, N: std.Json + std.JsonSchema, S: Copy + std.Variants + std.Json + std.JsonSchema, R: std.JsonSchema>(facts: F, notes: N) -> Shape {
+    let says = std.JsonSchema.json_schema<R>()
+    let forms: Vec<str> = []
+    if says.get_view("enum") is .Some(names) { for name in items_of(names) { forms.push("${name.encode()}:{}") } }
+    if says.get_view("oneOf") is .Some(variants) {
+        for v in items_of(variants) {
+            if v.get_view("const") is .Some(name) { forms.push("${name.encode()}:{}"); continue }
+            for (name, form) in pairs(v.get("properties") ?? .Null) {
+                let parts: Vec<str> = ["\"$part\":${values_of(x)}" for (part, x) in pairs(form.get("properties") ?? .Null)]
+                forms.push("\"$name\":{${std.text.join(parts, ",")}}")
+            }
+        }
+    }
+    let steps = std.JsonSchema.json_schema<S>()
+    Shape { facts: slots_text(std.JsonSchema.json_schema<F>(), std.json.encode(facts)), notes: slots_text(std.JsonSchema.json_schema<N>(), std.json.encode(notes)), answers: "{${std.text.join(forms, ",")}}", steps: [s.as_str() ?? "" for s in items_of(steps.get("enum") ?? .Null)] }
+}
+priv fn slots_text(schema: std.json.Value, start: str) -> str {
+    let first = std.json.Value.parse(start) ?? .Null
+    let all: Vec<str> = ["\"$name\":{\"values\":${values_of(x)},\"start\":${(first.get(name) ?? .Null).encode()}}" for (name, x) in pairs(schema.get("properties") ?? .Null)]
+    "{${std.text.join(all, ",")}}"
+}
+priv fn values_of(schema: std.json.Value) -> str { if schema.get_view("enum") is .Some(all) { all.encode() } else { "[false,true]" } }
+priv fn items_of(v: std.json.Value) -> Vec<std.json.Value> { match v { .List { items } => [items[i].clone() for i in 0..items.len()], _ => [] } }
+priv fn pairs(v: std.json.Value) -> Vec<(str, std.json.Value)> { match v { .Object { keys, values } => [(keys[i].clone(), values[i].clone()) for i in 0..keys.len()], _ => [] } }
+
+priv fn shape_of(types: Types) -> Shape {
+    match types {
+        .Kettle => shape<Kettle, KettleNotes, KettleStep, KettleSays>(Kettle {}, KettleNotes {}),
+        .Lamp => shape<Lamp, LampNotes, LampStep, LampSays>(Lamp {}, LampNotes {}),
+        .HotKettle => shape<HotKettle, KettleNotes, KettleStep, KettleSays>(HotKettle {}, KettleNotes {}),
+        .Switches => shape<Switches, KettleNotes, SwitchStep, SwitchSays>(Switches {}, KettleNotes {}),
+        .Logged => shape<Kettle, KettleLog, KettleStep, KettleSays>(Kettle {}, KettleLog {}),
+        .Late => shape<Kettle, LateLog, KettleStep, KettleSays>(Kettle {}, LateLog {}),
+        .Cased => shape<Kettle, KettleLog, CasedStep, KettleSays>(Kettle {}, KettleLog {}),
+        .LateCased => shape<HotKettle, LateLog, CasedStep, KettleSays>(HotKettle {}, LateLog {}),
+        .Mailbox => shape<Mailbox, MailboxLog, MailboxStep, MailboxSays>(Mailbox {}, MailboxLog {}),
+        .Bell => shape<Bell, BellLog, BellStep, BellSays>(Bell {}, BellLog {}),
+        .Small => shape<Small, KettleNotes, SmallStep, SmallSays>(Small {}, KettleNotes {}),
+    }
+}
+
+/// The file in our format: without the number of an entry, and with the document only once.
+priv fn stripped(v: std.json.Value) -> str {
+    match v {
+        .Object { .. } => "{${std.text.join(["\"$key\":${stripped(x)}" for (key, x) in pairs(v) if key != "n" && key != "doc" && key != "island"], ",")}}",
+        .List { .. } => "[${std.text.join([stripped(x) for x in items_of(v)], ",")}]",
+        _ => v.encode(),
+    }
+}
+priv fn plan_in(types: Types, data: str) -> pathstorm.plan.PlanFile fails { pathstorm.plan.BadPlan } {
+    let s = shape_of(types)
+    let lists = stripped(std.json.Value.parse(data) ?? .Null)
+    let promises = if lists.contains("\"promises\":[{\"promise\"") { "" } else { "\"promises\":[]," }
+    let plan = pathstorm.plan.plan_from("{\"name\":\"island\",\"doc\":\"p.md\",$promises\"types\":{\"facts\":${s.facts},\"notes\":${s.notes},\"answers\":${s.answers}},\"dies\":{\"cannot\":\"the original knows no death\"},${lists[1..lists.len()]}")?
+    // The original walks the steps in the order of its types, and it wants a line for each of them.
+    if plan.steps.len() != s.steps.len() { fail pathstorm.plan.BadPlan { mistakes: ["a step has no line in steps"] } }
+    plan.steps.sort_by { a, b => (s.steps.index_of(a.name) ?? 0).cmp(s.steps.index_of(b.name) ?? 0) }
+    plan
+}
+
+/// The names of the original for the parts of a file, such as `AC2, flow 1, entry 1 (locker.md:13)`.
+priv struct Names { priv entries: Vec<str>, priv notes: Vec<str>, priv promises: Vec<str>, priv cases: Vec<str> }
+priv fn place_in(v: std.json.Value) -> str {
+    let s = v.get("source") ?? .Null
+    " (${(s.get("doc") ?? .Null).as_str() ?? ""}:${(s.get("line") ?? .Null).encode()})"
+}
+priv fn text_at(v: std.json.Value, key: str) -> str { (v.get(key) ?? .Null).as_str() ?? "" }
+priv fn listed(file: std.json.Value, key: str) -> Vec<std.json.Value> { items_of(file.get(key) ?? .Null) }
+priv fn names_in_file(data: str) -> Names {
+    let file = std.json.Value.parse(data) ?? .Null
+    let n = Names { entries: [], notes: [], promises: [], cases: [] }
+    let others = listed(file, "others")
+    for i in 0..others.len() { n.entries.push("others, entry ${i + 1}${place_in(others[i])}") }
+    let criteria: Vec<str> = []
+    for f in listed(file, "flows") {
+        let criterion = text_at(f, "criterion")
+        criteria.push(criterion.clone())
+        let entries = listed(f, "entries")
+        for i in 0..entries.len() { n.entries.push("$criterion, flow ${criteria.filter({ c => c == criterion }).len()}, entry ${i + 1}${place_in(entries[i])}") }
+    }
+    let notes = listed(file, "notes")
+    for i in 0..notes.len() { n.notes.push("notes, line ${i + 1}${place_in(notes[i])}") }
+    let promises = listed(file, "promises")
+    for i in 0..promises.len() { n.promises.push("promises, line ${i + 1}, ${text_at(promises[i], "promise")}${place_in(promises[i])}") }
+    let cases = listed(file, "cases")
+    for i in 0..cases.len() { n.cases.push("cases, line ${i + 1}${place_in(cases[i])}") }
+    n
+}
+
+// ---------- Our result as the original would tell it
+
+priv fn step_names(t: pathstorm.plan.Tried, way: Vec<pathstorm.plan.Act>) -> Vec<str> { [if a is .Does(s) { t.n.plan.steps[s].name.clone() } else { "a death" } for a in way] }
+priv fn way_to(t: pathstorm.plan.Tried, place: u64) -> Vec<str> { step_names(t, t.exam.walk.way(place)) }
+priv fn answer_text(a: pathstorm.plan.Answer) -> str { let all: Vec<str> = [a.name.clone()]; for h in a.parts { all.push("${h.name}: ${h.value.plain()}") }; std.text.join(all, ", ") }
+priv fn told_wrong(t: pathstorm.plan.Tried, names: Names, w: pathstorm.plan.Wrong) -> ToldWrong {
+    let n = t.n
+    let (who, slot) = match w.given {
+        .Part { rule, at } => (names.entries[rule].clone(), n.plan.answers[n.rules[rule].form ?? 0].parts[n.rules[rule].parts[at].slot].clone()),
+        .Next { rule, at } => (names.entries[rule].clone(), n.slots[n.rules[rule].next[at].slot].clone()),
+        .Case { case, at } => (names.cases[case].clone(), n.plan.answers[n.cases[case].form].parts[n.cases[case].parts[at].slot].clone()),
+    }
+    ToldWrong { who, what: slot.name.clone(), to: match w.give { .Value(v) => slot.values[v].json(), .Same(f) => "as ${n.slots[f].name}", .After(f) => "after ${n.slots[f].name}" } }
+}
+priv fn nothing(word: str) -> Told { Told { island: "", word: word.clone(), breaks: [], holes: [], clashes: [], whys: [], last: "", cases: 0, stopped: false } }
+priv fn noted_once(mut whys: Vec<Why>, w: Why) { if !whys.contains(w) { whys.push(w) } }
+
+priv fn told_within(types: Types, d: Draft, limit: u64) -> Told {
+    let plan = try { plan_in(types, file_of(d))? } catch { pathstorm.plan.BadPlan { mistakes } => return nothing("code 2: ${std.text.join(mistakes, "; ")}") }
+    let names = names_in_file(file_of(d))
+    let t = pathstorm.plan.Tried.of(plan, limit)
+    let r = t.judged([], "")
+    let walk = t.exam.walk
+    let told = nothing(r.word.shown())
+    told.reasons = std.text.join([x.en.clone() for x in r.doubts], "\n")
+    told.island = d.name.clone()
+    told.cases = plan.cases.len()
+    told.stopped = walk.stopped
+    // Everything that we show was played again. In these tests that never gives another result.
+    if r.doubts.any({ x => x.en.contains("a second time") }) { told.word = "gave another result" }
+    match r.word {
+        .Breaks => for line in 0..plan.promises.len() {
+            let here = walk.breaks.filter({ b => b.line == line })
+            if here.is_empty() { continue }
+            let promise = plan.promises[line].promise
+            let alone = plan.promises.filter({ p => p.promise == promise }).len() == 1
+            let b = ToldBreak { line: if alone { names.promises[line].split(", ")[2].clone() } else { names.promises[line].clone() }, way: .None, cases: [] }
+            for x in here {
+                if x.case is .Some(case) {
+                    let .Some(turn) = t.case_shown(case) else { continue }
+                    b.cases.push(ToldCase { name: names.cases[case].clone(), step: turn.move_.step.clone(), response: answer_text(turn.answer) })
+                } else { b.way = .Some(way_to(t, x.at)) }
+            }
+            told.breaks.push(b)
+        },
+        .Hole => for h in walk.holes { told.holes.push(ToldHole { step: plan.steps[h.step].name.clone(), way: way_to(t, h.at), places: h.places }) },
+        .Disagree => {
+            let known: Vec<(u64, pathstorm.plan.Clash)> = []
+            for c in walk.clashes {
+                let .Does(step) = c.act else { continue }
+                for clash in t.clashes_shown(c) {
+                    if known.contains((step, clash)) { continue }
+                    known.push((step, clash))
+                    let (one, other) = match clash.about { .Note(_) => (names.notes[clash.one].clone(), names.notes[clash.other].clone()), .Response => (names.cases[clash.one].clone(), names.cases[clash.other].clone()), _ => (names.entries[clash.one].clone(), names.entries[clash.other].clone()) }
+                    let (about, kind) = match clash.about { .Happens => ("nothing happens", ""), .Form => ("forms", ""), .Response => ("responses", ""), .Part { form, part } => (plan.answers[form].parts[part].name.clone(), "part"), .Fact(f) => (t.n.slots[f].name.clone(), "fact"), .Note(f) => (t.n.slots[f].name.clone(), "note") }
+                    told.clashes.push(ToldClash { one, other, about: about.clone(), kind: kind.clone() })
+                }
+            }
+        },
+        .NeverEnds => if t.exam.circle is .Some(c) { told.circle = .Some(ToldCircle { way: way_to(t, c.at), steps: [plan.steps[s].name.clone() for s in c.steps] }) },
+        .Unsure => for x in t.exam.doubts {
+            match x {
+                .NoPromise => told.whys.push(.NoPromise), .NoProductStep => told.whys.push(.NoProductStep), .Stopped { .. } => told.whys.push(.Stopped), .NotTried { .. } => told.whys.push(.NotTried),
+                .StopsStep { step } => { noted_once(mut told.whys, .StopsStep); told.stops.push(plan.steps[step].name.clone()) },
+                .StopsNote { line } => { noted_once(mut told.whys, .StopsNote); told.stops.push(names.notes[line].clone()) },
+                .NoEnd { line } => { noted_once(mut told.whys, .NoEnd); told.unchecked.push(names.promises[line].clone()) },
+                .Unused { rule } => { noted_once(mut told.whys, .Unused); told.unused.push(names.entries[rule].clone()) },
+                .NotNoticed { criterion } => { noted_once(mut told.whys, .NotNoticed); told.not_noticed.push(t.n.criteria[criterion].clone()) },
+                .StoppedWithout { criterion, .. } => { noted_once(mut told.whys, .StoppedWithout); told.stopped_without.push(t.n.criteria[criterion].clone()) },
+                .StoppedWrong { .. } => { told.whys.push(.StoppedWrong); told.some_stopped = true },
+                .StoppedHearing { .. } => { told.whys.push(.StoppedHearing); told.some_stopped = true },
+                .NeverBreaks { line } => { noted_once(mut told.whys, .NeverBreaks); told.never_breaks.push(names.promises[line].clone()) },
+                .NotForIts { named } => { noted_once(mut told.whys, .NotForIts); let (criterion, promise) = t.n.named[named]; told.not_for.push((t.n.criteria[criterion].clone(), promise.clone())) },
+                .UnusedNote { line } => { noted_once(mut told.whys, .UnusedNote); told.unused_notes.push(names.notes[line].clone()) },
+            }
+        },
+        .Holds => {},
+    }
+    let found = !r.findings.is_empty()
+    let tried = !found && (r.word == .Holds || told.whys.any({ w => AFTER_TRYING.contains(w) })) && !t.n.wrong_answers().is_empty()
+    told.numbers = if found { .Unsaid } else if !tried { .NoneTried } else { .Counted { heard: t.exam.heard.len(), other: t.exam.others } }
+    if !found { told.heard = [ToldHeard { wrong: told_wrong(t, names, h.wrong), way: step_names(t, h.way) } for h in t.exam.heard] }
+    // The last lines, as the original writes them.
+    let first = "${if r.situations == 1 { "1 situation" } else { "${r.situations} situations" }}${if walk.cut == 0 { "" } else { ", ${walk.cut}$CUT" }}${if told.cases == 0 { "" } else if told.cases == 1 { ", 1 case" } else { ", ${told.cases} cases" }}${if walk.stopped { ", and the walk stopped at its limit of $limit" } else { "" }}"
+    let last: Vec<str> = [first]
+    if told.numbers == .NoneTried { last.push("no wrong answer was tried yet") }
+    if told.numbers is .Counted { heard, other } {
+        if heard > 0 || other > 0 || told.some_stopped { last.push("wrong answers tried:") }
+        if heard > 0 { last.push("$heard$HEARD") }
+        if other > 0 { last.push("$other$OTHER") }
+        if told.some_stopped { last.push("some that $SOME_STOPPED") }
+    }
+    told.last = std.text.join(last, "\n")
+    told
+}
+/// `explore` with these islands, each with its data file. One that is refused stops them all.
+priv fn explored_within(islands: Vec<(Types, Draft)>, limit: Option<u64>) -> Run {
+    let r = Run { code: 0, err: "", flat: "", told: [told_within(types, d, limit ?? 200_000) for (types, d) in islands] }
+    for t in r.told { if t.word.starts_with("code 2") { return Run { code: 2, err: t.word.clone(), flat: "", told: [] } } }
+    r.flat = std.text.join([t.reasons.clone() for t in r.told], "\n")
+    if r.told.any({ t => t.word != "HOLDS" }) { r.code = 1 }
+    r
+}
+priv fn explored(islands: Vec<(Types, Draft)>) -> Run { explored_within(islands, .None) }
+/// What `explore` says about one island. If it refuses the file, the word is the reason, so a test fails with it.
+priv fn told_of(types: Types, d: Draft) -> Told { told_within(types, d, 200_000) }
+
+// ---------- The core, without a run
+
+/// What this step of the kettle does in this situation. The response and the next status are JSON.
+priv fn seam_place(data: str, now: Kettle, step: str) -> Seen {
+    let plan = try { plan_in(.Kettle, data)? } catch { pathstorm.plan.BadPlan { .. } => return .NotBuilt }
+    let n = pathstorm.plan.Numbers.of(plan)
+    let w = pathstorm.plan.World.of(n)
+    let p = pathstorm.plan.Product.of(n, [s for s in 0..plan.steps.len()], n.cases)
+    let facts = std.json.Value.parse(std.json.encode(now)) ?? .Null
+    let values: Vec<u64> = [slot.values.find_index({ v => v.json() == (facts.get(slot.name) ?? .Null).encode() }) ?? 9 for slot in plan.facts]
+    for s in plan.notes { values.push(0); let _ = s }
+    let id = w.situation(n, values)
+    let .Some(at_step) = plan.steps.find_index({ s => s.name == step }) else { return .NotBuilt }
+    let names = names_in_file(data)
+    match w.after(n, p, id, .Does(at_step)) {
+        .Hole => .Hole,
+        .Clash => { let all = w.clashes_at(n, p, id, pathstorm.plan.clash_about(at_step)); .Disagree { one: names.entries[all[0].one].clone(), other: names.entries[all[0].other].clone() } },
+        .Cut | .NoMove => .Cut,
+        .To(_) => {
+            let .Some((turn, _)) = w.turn(n, p, id, .Does(at_step)) else { return .NotBuilt }
+            let object = as_object(turn.answer.parts)
+            .Goes { response: if turn.answer.parts.is_empty() { "\"${turn.answer.name}\"" } else { "{\"${turn.answer.name}\":$object}" }, next: as_object(turn.to.facts) }
+        },
+    }
+}
+priv fn as_object(all: Vec<pathstorm.plan.Has>) -> str { "{${std.text.join(["\"${h.name}\":${h.value.json()}" for h in all], ",")}}" }
+/// Every situation that the walk of this kettle reaches, as JSON, and its distance from the start.
+priv fn seam_reached(data: str) -> Vec<(str, u64)> {
+    let plan = try { plan_in(.Kettle, data)? } catch { pathstorm.plan.BadPlan { .. } => return [] }
+    let t = pathstorm.plan.Tried.of(plan, 1_000)
+    [(as_object(t.w.situation_at(t.n, t.exam.walk.list[i]).facts), t.exam.walk.far[i]) for i in 0..t.exam.walk.list.len()]
+}
+/// Every wrong answer that the tool makes from this data, in any order.
+priv fn seam_wrong(types: Types, d: Draft) -> Vec<ToldWrong> {
+    let plan = try { plan_in(types, file_of(d))? } catch { pathstorm.plan.BadPlan { .. } => return [] }
+    let t = pathstorm.plan.Tried.of(plan, 1_000)
+    let names = names_in_file(file_of(d))
+    [told_wrong(t, names, w) for w in t.n.wrong_answers()]
+}
+/// The shortest way on which people hear that the second product isn't the first one. `.None`: nobody can hear it. Here a test writes the second one as data of its own.
+priv fn seam_heard(types: Types, right: Draft, wrong: Draft) -> Option<Vec<str>> {
+    let a = try { plan_in(types, file_of(right))? } catch { pathstorm.plan.BadPlan { .. } => return .Some(["not built"]) }
+    let b = try { plan_in(types, file_of(wrong))? } catch { pathstorm.plan.BadPlan { .. } => return .Some(["not built"]) }
+    let n = pathstorm.plan.Numbers.of(a)
+    let m = pathstorm.plan.Numbers.of(b)
+    let w = pathstorm.plan.World.of(n)
+    let p = pathstorm.plan.Product.of(n, [s for s in 0..a.steps.len()], n.cases)
+    let tables: Vec<u64> = []
+    for s in 0..b.steps.len() { tables.push(w.table(s, [r.clone() for r in m.rules if r.step == s])) }
+    match w.way_to_hear(n, p, pathstorm.plan.Product.of(n, tables, n.cases), 1_000) { .Way(way) => .Some([if x is .Does(s) { a.steps[s].name.clone() } else { "a death" } for x in way]), .Nobody => .None, .Stopped => .Some(["stopped"]) }
+}
+/// Why these steps are no work that never ends. Empty: the way leads to the first one, the product does each of them, each one changes a fact, and after the last one the facts are as before.
+priv fn not_round(types: Types, d: Draft, t: Told) -> str {
+    let .Some(c) = t.circle else { return "${t.word}, and no circle" }
+    let plan = try { plan_in(types, file_of(d))? } catch { pathstorm.plan.BadPlan { .. } => return "not built" }
+    let now = plan.start()
+    for step in c.way { if plan.play(now, pathstorm.plan.Move { step: step.clone(), stop: .None }, false) is .Goes(turn) { now = turn.to.clone() } else { return "$step doesn't happen on the way" } }
+    let first = now.clone()
+    for step in c.steps {
+        if !plan.steps.any({ s => s.name == step && s.by == .Product }) { return "the product doesn't do $step" }
+        let .Goes(turn) = plan.play(now, pathstorm.plan.Move { step: step.clone(), stop: .None }, false) else { return "$step doesn't happen in the circle" }
+        if turn.to.facts == now.facts { return "$step changes no fact" }
+        now = turn.to.clone()
+    }
+    if now.facts == first.facts { "" } else { "the last step doesn't lead back" }
+}
+
+namespace pathstorm.plan
+
+/// Only this namespace may change what a try holds.
+pub fn Tried.case_shown(mut t: Tried, case: u64) -> Option<Turn> { t.w.case_turn(t.n, t.p, case) }
+pub fn Tried.clashes_shown(mut t: Tried, c: ClashAt) -> Vec<Clash> { t.w.clashes_at(t.n, t.p, t.exam.walk.list[c.at], c) }
+pub fn clash_about(step: u64) -> ClashAt { ClashAt { at: 0, act: .Does(step), case: .None } }

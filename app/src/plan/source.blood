@@ -84,8 +84,9 @@ priv fn sentence_of(s: Source, words: str) -> str {
     let text = first[from..first.len()].clone()
     let i = s.line
     while i < lines.len() && lines[i].trim() != "" && !starts_something(lines[i]) { text.push(" ${lines[i].trim()}"); i += 1 }
-    let bare = text.replace("**", "").replace("__", "").replace("`", "")
-    bare[std.text.skip_bytes(bare, 0, { b => b < 0x80 && " \t:.)|*_-".contains(std.text.from_scalar(b.to_u32())) })..bare.len()].clone().trim().trim_bytes({ b => b == '|' || b == ' ' })
+    let bare = text.replace("**", "").replace("__", "").replace("`", "").replace("–", "-").replace("—", "-")
+    let begins = std.text.skip_bytes(bare, 0, { b => " \t:.)|*_-".contains(std.text.from_scalar(b.to_u32())) })
+    bare[begins..bare.len()].clone().trim_bytes({ b => b == '|' || b == ' ' })
 }
 /// Does another sentence, a heading or a list begin in this line?
 priv fn starts_something(line: str) -> bool {

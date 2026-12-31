@@ -1,0 +1,175 @@
+/// From the tests of darq-twin (MIT, Copyright (c) 2026 dark-builders; see NOTICE.md): what a test sees of a result, and what it asks about it.
+namespace darq_twin
+
+// ---------- What a test sees
+
+/// The types of an island.
+@derive(Copy, Eq)
+priv enum Types { Kettle, Lamp, HotKettle, Switches, Logged, Late, Cased, LateCased, Mailbox, Bell, Small }
+
+@derive(Eq)
+priv struct ToldHole { priv step: str, priv way: Vec<str>, priv places: u64 }
+/// Two entries, two lines of the notes or two cases by their names, and what they give differently. `kind`: "part", "fact", "note", or empty for the other kinds.
+@derive(Eq)
+priv struct ToldClash { priv one: str, priv other: str, priv about: str, priv kind: str }
+/// A case that breaks a promise: its name, its step and its response.
+@derive(Eq)
+priv struct ToldCase { priv name: str, priv step: str, priv response: str }
+/// A line of a promise that breaks, by its name. `way`: the shortest way of the walk, and `.None` if the walk doesn't break it.
+@derive(Eq)
+priv struct ToldBreak { priv line: str, priv way: Option<Vec<str>>, priv cases: Vec<ToldCase> }
+/// Why nobody knows.
+@derive(Copy, Eq)
+priv enum Why {
+    /// The walk stopped at its limit.
+    Stopped,
+    /// A way or a case gave another result when it was played again.
+    Differs,
+    /// A case can't happen at the start.
+    NotTried,
+    /// The walk reached no end, so nobody checked the lines about the end.
+    NoEnd,
+    /// The island has no promise.
+    NoPromise,
+    /// The product does no step, and answers no step of others.
+    NoProductStep,
+    /// Nothing uses an entry.
+    Unused,
+    /// Nobody notices that a criterion is gone.
+    NotNoticed,
+    /// A walk without a criterion stopped at its limit.
+    StoppedWithout,
+    /// A type stops an entry of a flow.
+    StopsStep,
+    /// A type stops a line of the notes.
+    StopsNote,
+    /// A walk for a wrong answer stopped at its limit.
+    StoppedWrong,
+    /// A search for what people can hear stopped at its limit.
+    StoppedHearing,
+    /// The proof for a wrong answer gave another result when it was played again.
+    WrongDiffers,
+    /// A line of a promise breaks for no wrong answer.
+    NeverBreaks,
+    /// A promise breaks for no wrong answer of a criterion that names it.
+    NotForIts,
+    /// A line of the notes changes no note.
+    UnusedNote,
+}
+/// Work that never ends: the way to it, and the steps that go round.
+@derive(Eq)
+priv struct ToldCircle { priv way: Vec<str>, priv steps: Vec<str> }
+/// One wrong answer: the entry or the case that gives it, the part or the fact that is another one, and its value there. The value is JSON text, or `as` with the name of a fact.
+@derive(Eq)
+priv struct ToldWrong { priv who: str, priv what: str, priv to: str }
+/// A line of the long list: a wrong answer, and the shortest way to hear it. A case has an empty way.
+@derive(Eq)
+priv struct ToldHeard { priv wrong: ToldWrong, priv way: Vec<str> }
+/// What the last lines say about the wrong answers that break no promise.
+@derive(Copy, Eq)
+priv enum ToldNumbers {
+    /// Something is wrong already, and they say nothing about wrong answers.
+    Unsaid,
+    /// No wrong answer was tried.
+    NoneTried,
+    /// People can hear so many, and for so many the walk finds something else. A number that isn't there is 0.
+    Counted { heard: u64, other: u64 },
+}
+/// What the result says about one island.
+priv struct Told {
+    /// Every reason, in our own words.
+    priv reasons: str = "",
+    priv island: str,
+    priv word: str,
+    priv breaks: Vec<ToldBreak>,
+    priv holes: Vec<ToldHole>,
+    priv clashes: Vec<ToldClash>,
+    priv whys: Vec<Why>,
+    /// The last lines of this island, as they stand in the text.
+    priv last: str,
+    /// How many cases the last lines count.
+    priv cases: u64,
+    /// Do the last lines say that the walk stopped at its limit?
+    priv stopped: bool,
+    priv circle: Option<ToldCircle> = .None,
+    /// The lines of the promises that nobody checked, by their names, because the walk reached no end.
+    priv unchecked: Vec<str> = [],
+    /// The entries that nothing uses, by their names.
+    priv unused: Vec<str> = [],
+    /// The criteria that nobody notices when they are gone.
+    priv not_noticed: Vec<str> = [],
+    /// The criteria without which a walk stopped at its limit.
+    priv stopped_without: Vec<str> = [],
+    /// The steps where a type stops an entry of a flow, and the lines of the notes that a type stops.
+    priv stops: Vec<str> = [],
+    /// The lines of the promises that break for no wrong answer.
+    priv never_breaks: Vec<str> = [],
+    /// Each criterion with a promise that it names and that doesn't break for it.
+    priv not_for: Vec<(str, str)> = [],
+    /// The lines of the notes that nothing uses.
+    priv unused_notes: Vec<str> = [],
+    priv numbers: ToldNumbers = .Unsaid,
+    /// Do the last lines say that walks for wrong answers stopped at their limit?
+    priv some_stopped: bool = false,
+    /// The long list.
+    priv heard: Vec<ToldHeard> = [],
+}
+/// What a step does in one place.
+@derive(Eq)
+priv enum Seen { NotBuilt, Hole, Disagree { one: str, other: str }, Cut, Goes { response: str, next: str } }
+
+// ---------- What a test asks
+
+/// Why this island doesn't have everything that HOLDS needs. Empty: it has, and the tool says so.
+priv fn not_right(t: Told) -> str {
+    if t.word == "HOLDS" && t.whys.is_empty() { "" } else { said_by(t) }
+}
+/// Why this island isn't unsure for exactly these reasons. Empty: it is. The order says nothing.
+priv fn not_only(t: Told, whys: Vec<Why>) -> str {
+    if t.word == "UNSURE" && t.whys.len() == whys.len() && whys.all({ w => t.whys.contains(w) }) { "" } else { said_by(t) }
+}
+/// The word of this island and its reasons, for the message of a test.
+priv fn said_by(t: Told) -> str { "${t.word}, for ${t.whys.len()} reasons: ${std.text.join([name_of(w) for w in t.whys], ", ")}" }
+priv fn name_of(w: Why) -> str {
+    match w {
+        .Stopped => "the limit of the walk", .Differs => "a proof that differs", .NotTried => "a case that nobody tried", .NoEnd => "no end",
+        .NoPromise => "no promise", .NoProductStep => "no step and no answer of the product", .Unused => "an entry that nothing uses", .NotNoticed => "a criterion that nobody notices", .StoppedWithout => "the limit without a criterion",
+        .StopsStep => "a type that stops an entry", .StopsNote => "a type that stops a note", .StoppedWrong => "the limit for a wrong answer", .StoppedHearing => "the limit of what people hear", .WrongDiffers => "a proof for a wrong answer that differs",
+        .NeverBreaks => "a line that never breaks", .NotForIts => "a promise that doesn't break for its criterion", .UnusedNote => "a line of the notes that changes no note",
+    }
+}
+/// The reasons that come from the wrong answers. With one of them, or with HOLDS, wrong answers were tried, if there are any.
+priv const AFTER_TRYING: Vec<Why> = [.StoppedWrong, .StoppedHearing, .WrongDiffers, .NeverBreaks, .NotForIts, .UnusedNote]
+/// Are these the same ones, in any order?
+priv fn same_wrong(found: Vec<ToldWrong>, expected: Vec<ToldWrong>) -> bool { found.len() == expected.len() && expected.all({ w => found.contains(w) }) }
+/// Where a line of a promise breaks: its shortest way, the start, or only a case. If no line has this name, what the island says.
+priv fn breaks_at(t: Told, line: str) -> str {
+    let .Some(b) = t.breaks.find({ b => b.line == line }) else { return "${t.word}, and no line \"$line\" that breaks" }
+    match b.way { .Some(way) => if way.is_empty() { "the start" } else { std.text.join(way, " · ") }, .None => "only a case" }
+}
+priv fn a_hole(step: str, way: Vec<str>, places: u64) -> ToldHole { ToldHole { step: step.clone(), way: way.clone(), places } }
+/// Does the result show this pair, in one or the other order?
+priv fn shows(t: Told, one: str, other: str, about: str) -> bool {
+    t.clashes.any({ c => c.about == about && (c.one == one && c.other == other || c.one == other && c.other == one) })
+}
+/// What the last lines say: the number of situations, and the number of those where a type cut the walk. Without the second one it is 0. Empty: they don't say the first one, or they show a 0.
+priv fn counts(t: Told) -> Vec<u64> {
+    if number_of(t.last, " situation") is .Some(all) && number_of(t.last, CUT) != .Some(0) { [all, number_of(t.last, CUT) ?? 0] } else { [] }
+}
+/// The number right in front of these words.
+priv fn number_of(text: str, words: str) -> Option<u64> {
+    let parts = text.split(words)
+    if parts.len() < 2 { return .None }
+    let before = parts[0].split(" ")
+    try std.num.parse_u64(before[before.len() - 1])
+}
+/// The words for the situations where a type cut the walk.
+priv const CUT: str = " where a type cut the walk"
+/// The last lines: the words behind each of the two numbers, the words for none, and the words for walks that stopped.
+priv const HEARD: str = " that people would hear and no promise forbids"
+priv const OTHER: str = " where the walk would find something else"
+priv const NONE_TRIED: str = "no wrong answer was tried"
+priv const SOME_STOPPED: str = "stopped at the limit"
+/// The words of our reasons for walks, and for searches, that stopped.
+priv const STOPPED_WRONG: str = "wrong answers stopped at its limit"
+priv const STOPPED_HEARING: str = "the search for somebody who hears them"

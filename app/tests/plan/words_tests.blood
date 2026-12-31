@@ -1,0 +1,53 @@
+/// The result for people: no word that only a programmer knows, and every step with what it changes.
+namespace pathstorm.plan
+
+test "names are written as people write them" {
+    for (name, shown) in [("SecondCharges", "Second charges"), ("money_taken", "money taken"), ("SMSGoesOut", "SMS goes out"), ("first", "first"), ("AIsDone", "A is done"), ("Çekİptal", "Çek iptal"), ("ÖdemeGelir", "Ödeme gelir"), ("a1b", "a1b")] { assert plain(name) == shown }
+}
+test "every word has its headline in both languages, and it stands in the first line" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        let r = tried(p)?
+        let rows: Vec<(Word, str, str)> = [(.Holds, "HOLDS: ", "TUTUYOR: "), (.Breaks, "BREAKS: ", "BOZULUYOR: "), (.Hole, "HOLE: ", "EKSİK: "), (.Disagree, "DISAGREE: ", "ÇELİŞİYOR: "), (.NeverEnds, "NEVER ENDS: ", "HİÇ BİTMİYOR: "), (.Unsure, "UNSURE: ", "BİLMİYORUM: ")]
+        for (word, en, tr) in rows {
+            r.word = word
+            assert text_of(r, p, "", .En).starts_with(en)
+            assert text_of(r, p, "", .Tr).starts_with(tr)
+        }
+    }
+}
+/// Words that only say something to somebody who builds such tools.
+priv const JARGON: Vec<str> = ["invariant", "state space", "transition", "node", "durum uzayı", "değişmez", "geçiş", "düğüm", "None {", "Option", "plan is correct", "plan doğru"]
+test "no text has a word that only a builder of such tools knows, or says that the plan is right" (seed: u64) {
+    for k in 0..15 {
+        let p = random_plan(700000 + seed * 1000 + k, k % 2 == 0)
+        let t = Tried.of(p, 2000)
+        let r = t.judged([], "")
+        for lang in [Lang.En, .Tr] {
+            let text = text_of(r, p, RANDOM_WORDS, lang)
+            for w in JARGON { assert !text.contains(w) }
+            // Every finding is there, and every doubt.
+            for d in r.doubts { assert text.contains(d.text(lang)) }
+            assert text.split("\n").len() > 2
+        }
+    }
+}
+test "a circle and a hole at the start are told, with every reason and everything that is taken for granted" {
+    provide { std.sys.SystemFs } {
+        let p = read_plan(folder("twins/restless_kettle-restless-kettle.json")?)?
+        let r = explore_plan(p, folder("twins")?, Limits {})?
+        let text = plan_text(r, p, folder("twins")?, .Tr)
+        assert text.starts_with("HİÇ BİTMİYOR: ")
+        assert text.contains("Buradan sonra hep aynı şey dönüyor")
+        assert text.contains("Varsayılanlar")
+        let hole = lock()?
+        hole.flows[0].entries = []
+        let open = explore_plan(hole, folder("pay")?, Limits {})?
+        let shown = plan_text(open, hole, folder("pay")?, .En)
+        assert shown.contains("This can happen right at the start.")
+        assert shown.contains("the plan says nothing at all about \"Request comes\". What should follow when it happens?")
+        assert shown.contains("nothing in the data comes from AC1 (line 4)")
+        // Without the words of the plan, the numbers and the lines still stand there.
+        assert plan_text(r, p, "nowhere", .En).starts_with("NEVER ENDS: ")
+    }
+}

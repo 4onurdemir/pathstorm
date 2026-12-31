@@ -60,7 +60,7 @@ pub fn World.of(n: Numbers) -> World {
     let w = World { watching: [[l for l in 0..n.notes.len() if n.notes[l].steps.is_empty() || n.notes[l].steps.contains(s)] for s in 0..n.product.len()] }
     let _ = w.replies.id([SILENT])
     w.start = w.situation(n, n.start.clone())
-    for s in 0..n.product.len() { w.tables.push(Table { step: s, rules: [r.clone() for r in n.rules if r.step == s], right: .None, odd: [] }) }
+    for s in 0..n.product.len() { let _ = w.table(s, [r.clone() for r in n.rules if r.step == s]) }
     w
 }
 /// The number of this situation. A new one gets room in every list.
@@ -216,13 +216,16 @@ pub fn Product.of(n: Numbers, tables: Vec<u64>, cases: Vec<CaseRule>) -> Product
     let walked = [s for s in 0..n.product.len() if !cases.any({ c => c.step == s })]
     Product { tables: tables.clone(), cases: cases.clone(), own: [s for s in walked if n.product[s]], walked }
 }
+/// A new table for this step with these rules.
+pub fn World.table(mut w: World, step: u64, move rules: Vec<Rule>) -> u64 { w.tables.push(Table { step, rules, right: .None, odd: [] }); w.tables.len() - 1 }
 /// The same without the entries and the cases of this criterion. If a step has no other case, it comes back into the walk.
 pub fn World.without(mut w: World, n: Numbers, p: Product, criterion: u64) -> Product {
     let tables: Vec<u64> = []
     for t in p.tables {
         if !w.tables[t].rules.any({ r => r.criterion == .Some(criterion) }) { tables.push(t); continue }
-        w.tables.push(Table { step: w.tables[t].step, rules: [r.clone() for r in w.tables[t].rules if r.criterion != .Some(criterion)], right: .None, odd: [] })
-        tables.push(w.tables.len() - 1)
+        let rules = [r.clone() for r in w.tables[t].rules if r.criterion != .Some(criterion)]
+        let step = w.tables[t].step
+        tables.push(w.table(step, rules))
     }
     Product.of(n, tables, [c.clone() for c in p.cases if c.criterion != criterion])
 }

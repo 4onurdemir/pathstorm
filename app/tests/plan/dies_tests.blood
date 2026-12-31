@@ -1,0 +1,109 @@
+/// Dying: what is forgotten, what is torn apart, and what belongs to somebody else.
+namespace pathstorm.plan
+
+/// A mail goes out and is marked as sent. `work` lives in memory. `more`: other keys of the entry that sends.
+priv fn mail(dies: str, more: str, others: str) -> PlanFile fails { BadPlan } {
+    plan_from("""
+{
+ 'name': 'mail', 'doc': 'mail.md',
+ 'types': {'facts': {'work': {'values': [false, true], 'start': false}, 'sent': {'values': [false, true], 'start': false}, 'at_provider': {'values': [false, true], 'start': false}},
+  'notes': {'heard': {'values': ['Never', 'Once', 'Twice'], 'start': 'Never'}, 'quiet': {'values': [false, true], 'start': false}}, 'answers': {'Nothing': {}, 'Mail': {'again': [false, true]}}},
+ 'dies': DIES,
+ 'steps': [{'name': 'OrderComes', 'by': 'Others', 'answers': ['Mail'], 'source': {'number': 'AC1', 'line': 1}}, {'name': 'Sends', 'by': 'Product', 'answers': ['Mail'], 'source': {'number': 'AC2', 'line': 2}}],
+ 'others': [OTHERS],
+ 'flows': [{'criterion': 'AC1', 'entries': [
+   {'step': 'OrderComes', 'status': {'sent': false}, 'next': {'work': true}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'OrderComes', 'status': {'sent': true}, 'source': {'number': 'AC1', 'line': 1}}]},
+  {'criterion': 'AC2', 'entries': [
+   {'step': 'Sends', 'status': {'work': true}, 'response': {'Mail': {}}, 'next': {'work': false, 'sent': true}, MORE 'source': {'number': 'AC2', 'line': 2}}, {'step': 'Sends', 'status': {'work': false}, 'source': {'number': 'AC2', 'line': 2}}]}],
+ 'notes': [{'steps': ['Sends'], 'response': 'Mail', 'next': {'heard': {'after': 'heard'}}, 'source': {'number': 'P1', 'line': 3}}, {'steps': ['Sends'], 'status': {'work': true}, 'response': 'Nothing', 'next': {'quiet': true}, 'source': {'number': 'P1', 'line': 3}}],
+ 'promises': [{'promise': 'P1', 'when': 'Always', 'never': {'heard': 'Twice'}, 'source': {'number': 'P1', 'line': 3}}]
+}
+""".replace("DIES", dies).replace("MORE", more).replace("OTHERS", others).replace("'", "\""))?
+}
+priv const FORGETS: str = "{'forgets': ['work']}"
+priv fn move_to(step: str, stop: Option<Stop>) -> Move { Move { step: step.clone(), stop } }
+priv fn is(at: Vec<Has>, name: str) -> str { if value_in(at, name) is .Some(v) { v.json() } else { "" } }
+/// The situation after an order came, and after this move.
+priv fn after_order(p: PlanFile, m: Move) -> Option<Turn> {
+    let .Goes(first) = p.play(p.start(), move_to("OrderComes", .None), false) else { return .None }
+    if p.play(first.to, m, false) is .Goes(t) { .Some(t.clone()) } else { .None }
+}
+
+test "right after the answer the mail is out, people heard it, and no fact is written" {
+    let .Some(t) = after_order(mail(FORGETS, "", "")?, move_to("Sends", .Some(.AfterAnswer))) else { assert false; return }
+    assert t.answer.name == "Mail"
+    assert (is(t.to.facts, "sent"), is(t.to.facts, "work"), is(t.to.notes, "heard"), is(t.to.notes, "quiet")) == ("false", "false", "\"Once\"", "false")
+}
+test "right after the write the facts are there, nobody heard anything, and only the lines of the notes for silence write" {
+    let .Some(t) = after_order(mail(FORGETS, "", "")?, move_to("Sends", .Some(.AfterWrite))) else { assert false; return }
+    assert t.answer.name == "Nothing" && t.answer.parts.is_empty()
+    assert (is(t.to.facts, "sent"), is(t.to.facts, "work"), is(t.to.notes, "heard"), is(t.to.notes, "quiet")) == ("true", "false", "\"Never\"", "true")
+}
+test "a death between two steps sets back only what lives in memory, and no note" {
+    let p = mail(FORGETS, "", "")?
+    let .Some(sent) = after_order(p, move_to("Sends", .None)) else { assert false; return }
+    let .Goes(died) = p.play(sent.to, move_to(DIES, .None), false) else { assert false; return }
+    assert died.to == sent.to && died.sources.is_empty()
+    let .Some(before) = after_order(p, move_to(DIES, .None)) else { assert false; return }
+    assert is(before.from.facts, "work") == "true" && is(before.to.facts, "work") == "false"
+}
+test "no death comes inside a step that is silent, that changes nothing, or that a process does which can't die" {
+    let p = mail(FORGETS, "", "")?
+    for stop in [Stop.AfterAnswer, .AfterWrite] {
+        assert p.play(p.start(), move_to("OrderComes", .Some(stop)), false) == .NoMove
+        assert p.play(p.start(), move_to("Sends", .Some(stop)), false) == .NoMove
+        assert after_order(mail("{'cannot': 'it is a book'}", "", "")?, move_to("Sends", .Some(stop))).is_none()
+    }
+    assert after_order(mail("{'cannot': 'it is a book'}", "", "")?, move_to(DIES, .None)).is_none()
+}
+test "\"first\" leaves one death out, and \"together\" both" {
+    let rows: Vec<(str, bool, bool)> = [("", true, true), ("'first': 'answer',", true, false), ("'first': 'write',", false, true), ("'together': 'one call',", false, false)]
+    for (more, answered, wrote) in rows {
+        let p = mail(FORGETS, more, "")?
+        assert after_order(p, move_to("Sends", .Some(.AfterAnswer))).is_some() == answered
+        assert after_order(p, move_to("Sends", .Some(.AfterWrite))).is_some() == wrote
+    }
+}
+test "what others do because of an answer goes with the answer, and not with our own writes" {
+    let p = mail(FORGETS, "", "{'step': 'Sends', 'status': {'work': true}, 'next': {'at_provider': true}, 'source': {'number': 'AC2', 'line': 2}}")?
+    let .Some(answered) = after_order(p, move_to("Sends", .Some(.AfterAnswer))) else { assert false; return }
+    assert (is(answered.to.facts, "at_provider"), is(answered.to.facts, "sent")) == ("true", "false")
+    let .Some(wrote) = after_order(p, move_to("Sends", .Some(.AfterWrite))) else { assert false; return }
+    assert (is(wrote.to.facts, "at_provider"), is(wrote.to.facts, "sent")) == ("false", "true")
+}
+test "what others do by themselves is never torn apart: it came before the product could die" {
+    // The order itself changes a fact outside, and the product answers it.
+    let p = mail(FORGETS, "", "{'step': 'OrderComes', 'status': {'sent': false}, 'next': {'at_provider': true}, 'source': {'number': 'AC1', 'line': 1}}")?
+    p.flows[0].entries[0].response = .Some(Says { name: "Mail", parts: [] })
+    for stop in [Stop.AfterAnswer, .AfterWrite] {
+        let .Goes(t) = p.play(p.start(), move_to("OrderComes", .Some(stop)), false) else { assert false; return }
+        assert is(t.to.facts, "at_provider") == "true"
+    }
+    // Without a change of our own there is nothing to tear.
+    p.flows[0].entries[0].next = []
+    assert p.play(p.start(), move_to("OrderComes", .Some(.AfterAnswer)), false) == .NoMove
+}
+priv fn word(p: PlanFile) -> str { let t = Tried.of(p, 1000); t.judged([], "").word.shown() }
+test "the mail that is sent before it is marked goes out twice, and the one that is marked before is never sent twice" {
+    assert word(mail(FORGETS, "'first': 'answer',", "")?) == "BREAKS"
+    assert word(mail(FORGETS, "'first': 'write',", "")?) != "BREAKS"
+    assert word(mail("{'cannot': 'it is a book'}", "", "")?) != "BREAKS"
+}
+test "an end doesn't wait for a death" {
+    // The mail is marked first, so a death can swallow it. Then nothing is left to do, and nobody heard it.
+    let p = mail(FORGETS, "'first': 'write',", "")?
+    p.promises[0] = PromiseLine { promise: "P1", when: .InTheEnd, never: [Condition { name: "sent", negate: false, any: [.Is(.Flag(true))] }, Condition { name: "heard", negate: false, any: [.Is(.Text("Never"))] }], source: p.promises[0].source.clone() }
+    let t = Tried.of(p, 1000)
+    let r = t.judged([], "")
+    assert r.word == .Breaks
+    assert way_to_break(r, "P1") == ["OrderComes", "Sends/after-write"]
+}
+test "at a limit nothing ever holds" {
+    provide { std.sys.SystemFs } {
+        for most in 1..19 {
+            let r = explore_plan(pay()?, example()?, Limits { situations: most })?
+            assert r.word == .Unsure && r.situations <= most
+            assert r.doubts.any({ d => d.en.contains("stopped at its limit of $most") })
+        }
+    }
+}

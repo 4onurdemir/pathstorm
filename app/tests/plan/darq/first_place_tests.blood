@@ -1,0 +1,11 @@
+/// From the tests of darq-twin (MIT, Copyright (c) 2026 dark-builders; see NOTICE.md).
+/// Tests of the first place: the first step of the types and the first entry of the file. A loop that starts one too late misses exactly these.
+namespace darq_twin
+
+test "the first entry of the file that nothing uses is a reason" {
+    let d = bell()
+    d.others = [an_entry(1, "SomebodyRings", "'status': {'rung': 'Never', 'shown': 'Often'}, $RINGS", bell_md("Use", 6)), an_entry(2, "SomebodyRings", RINGS, bell_md("Use", 3))]
+    let r = explored([(.Bell, d)])
+    assert r.told[0].word == "UNSURE"
+    assert r.told[0].unused == ["others, entry 1 (bell.md:6)"]
+}

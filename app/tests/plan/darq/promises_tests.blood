@@ -1,0 +1,94 @@
+/// From the tests of darq-twin (MIT, Copyright (c) 2026 dark-builders; see NOTICE.md).
+/// Tests of the promises: when a line of a promise breaks, the shortest way to it, and what the walk does behind it.
+namespace darq_twin
+
+test "a promise that breaks only in an order that no flow has is shown with the shortest way" {
+    // The kettle shows its level only while it is hot. So three steps of three places of the data are needed: others, AC1 and AC2.
+    // Pouring it out and filling it again first gets to the same situation, with two steps more.
+    let d = kettle_with([], [never("P1", "{'level': 'Empty', 'hot': true}", 30), never("P2", "{'shown': 'Half'}", 31)])
+    d.flows[2].entries = [
+        an_entry(1, "KettleShows", "'status': {'shown': {'not': {'as': 'level'}}, 'hot': true}, 'response': {'Shows': {'level': {'as': 'level'}}}, 'next': {'shown': {'as': 'level'}}", kettle_md("AC2", 13)),
+        an_entry(2, "KettleShows", "'status': {'shown': {'as': 'level'}}", kettle_md("AC2", 14)),
+        an_entry(3, "KettleShows", "'status': {'shown': {'not': {'as': 'level'}}, 'hot': false}", kettle_md("AC2", 17)),
+    ]
+    let r = explored([(.Logged, d), (.Lamp, lamp())])
+    assert r.code == 1
+    assert [t.word.clone() for t in r.told] == ["BREAKS", "UNSURE"]
+    assert r.told[0].breaks == [ToldBreak { line: broken_at("P2", 31), way: .Some(["SomebodyFills", "KettleHeats", "KettleShows"]), cases: [] }]
+}
+test "a start that a promise forbids breaks it, with a way without a step" {
+    let t = told_of(.Logged, kettle_with([], [never("P1", "{'level': 'Empty'}", 30)]))
+    assert breaks_at(t, broken_at("P1", 30)) == "the start"
+    assert t.word == "BREAKS"
+}
+test "the notes begin with the start that the twin gives" {
+    let late = told_of(.Late, kettle_with([], [never("P1", "{'told': 'Full', 'noted': true, 'times': 'Once'}", 30)]))
+    assert breaks_at(late, broken_at("P1", 30)) == "the start"
+    assert told_of(.Logged, kettle_with([], [never("P1", "{'told': 'Full'}", 30)])).word == "UNSURE"
+}
+test "a line of a promise forbids only a situation where each of its conditions fits" {
+    // The note says that the kettle was hot once. The kettle is empty at the start, and that alone breaks nothing.
+    let heats = a_note(["KettleHeats"], "'response': {'Heats': {}}", "{'noted': true, 'told': {'said': 'level'}}", 20)
+    let lines: Vec<(str, str)> = [
+        ("{'level': 'Empty', 'noted': true}", "SomebodyFills · KettleHeats · SomebodyPours"),
+        ("{'level': ['Full', 'Half'], 'noted': true}", "SomebodyFills · KettleHeats"),
+        ("{'level': {'not': 'Empty'}, 'noted': false}", "SomebodyFills"),
+        ("{'level': {'not': 'Empty'}, 'told': {'as': 'level'}}", "SomebodyFills · KettleHeats"),
+        ("{'level': 'Empty', 'hot': true}", "UNSURE"),
+    ]
+    for (what, way) in lines { assert first_break([heats.clone()], what) == way }
+}
+test "each line of a promise that breaks is shown once, with its own shortest way, and with its place in the data if the promise has another line" {
+    // A hot kettle is many situations, and the nearest one counts.
+    let t = told_of(.Logged, kettle_with([], [never("P1", "{'shown': 'Half', 'level': 'Empty'}", 30), never("P2", "{'hot': true}", 31), never("P1", "{'shown': 'Full', 'level': 'Empty'}", 32)]))
+    assert t.word == "BREAKS"
+    assert t.breaks.len() == 3
+    assert breaks_at(t, promise_at("P1", 1, 30)) == "SomebodyFills · KettleShows · SomebodyPours"
+    assert breaks_at(t, broken_at("P2", 31)) == "SomebodyFills · KettleHeats"
+    assert breaks_at(t, promise_at("P1", 3, 32)) == "SomebodyFills · SomebodyFills · KettleShows · SomebodyPours"
+}
+test "two lines that break in the same situation are both shown" {
+    let t = told_of(.Logged, kettle_with([], [never("P1", "{'hot': true}", 30), never("P2", "{'hot': true, 'level': 'Half'}", 31)]))
+    assert breaks_at(t, broken_at("P1", 30)) == "SomebodyFills · KettleHeats"
+    assert breaks_at(t, broken_at("P2", 31)) == "SomebodyFills · KettleHeats"
+}
+test "a line about the end breaks only where the product has no work left" {
+    // After the first fill the kettle still has to heat and to show its level. So a hot kettle is no end before it shows the level.
+    let both = told_of(.Logged, kettle_with([], [in_the_end("P1", "{'hot': true}", 30), never("P1", "{'hot': true}", 31)]))
+    assert both.word == "BREAKS"
+    assert breaks_at(both, promise_at("P1", 1, 30)) == "SomebodyFills · KettleShows · KettleHeats"
+    assert breaks_at(both, promise_at("P1", 2, 31)) == "SomebodyFills · KettleHeats"
+    // Without the other line, showing and heating can also come in the other order.
+    let alone = told_of(.Logged, kettle_with([], [in_the_end("P1", "{'hot': true}", 30)]))
+    assert alone.word == "BREAKS"
+    let way = breaks_at(alone, broken_at("P1", 30))
+    assert way.starts_with("SomebodyFills · ") && way.contains("KettleShows") && way.contains("KettleHeats")
+    assert way.split(" · ").len() == 3
+}
+test "no step is tried behind a situation where a promise breaks" {
+    let d = kettle_with_a_hole()
+    d.promises = [never("P1", "{'level': 'Half', 'shown': 'Empty'}", 30)]
+    let t = told_of(.Logged, d)
+    assert breaks_at(t, broken_at("P1", 30)) == "SomebodyFills"
+    // The start, and the first fill. Everything else is behind it, also the hole.
+    assert counts(t) == [2, 0]
+    assert !t.stopped
+    d.promises = []
+    let without = told_of(.Logged, d)
+    assert without.word == "HOLE"
+    assert without.holes == [the_hole()]
+    assert counts(without) == [15, 6]
+}
+test "where a promise breaks, no type cuts the walk, because no step is tried" {
+    // Only the full kettle can't be filled, and there the promise breaks.
+    let t = told_of(.Logged, kettle_with([], [never("P1", "{'level': 'Full'}", 30)]))
+    assert t.word == "BREAKS"
+    assert counts(t)[1] == 0
+}
+test "a break that the walk found before its limit stays, and the last lines say that it stopped" {
+    let r = explored_within([(.Logged, kettle_with([], [never("P1", "{'hot': true}", 30)]))], .Some(5))
+    assert r.code == 1
+    assert [t.word.clone() for t in r.told] == ["BREAKS"]
+    assert breaks_at(r.told[0], broken_at("P1", 30)) == "SomebodyFills · KettleHeats"
+    assert r.told[0].stopped
+}

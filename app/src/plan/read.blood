@@ -3,7 +3,7 @@
 namespace pathstorm.plan
 
 /// The plan in this text. Nobody has looked at its words yet.
-priv fn plan_from(text: str) -> PlanFile fails { BadPlan } {
+pub fn plan_from(text: str) -> PlanFile fails { BadPlan } {
     let v = std.json.Value.parse(text) catch { std.json.Bad { at, expected, found, .. } => fail BadPlan { mistakes: ["no JSON: line ${line_of(text, at)} needs ${needed(expected, found)}"] } }
     let wrong: Vec<str> = []
     named_twice(v, "", mut wrong)
