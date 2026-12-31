@@ -87,7 +87,28 @@ A proof is three runs, each repeated: overlapping on the old code must be red, o
 
 `raceFitsMap` asks whether the map can produce what the race really did. If not, correct the map and ask every rule again.
 
-## 5. Reading the result
+## 5. Scenarios as tests
+
+The test that stays in the project is written by the agent, in the project's own way. The tool gives what an agent alone gets wrong, and judges the result.
+
+1. `pathstorm tests <map> --scenario S1` prints a recipe: start, steps with file and line, which request to hold after which step, the rule, the same steps without overlap. With `stepped` in `bind.json` the holding points are exact; without it they come from the actors of the map.
+2. Write the test. It appends the lines of the recipe to the file in `PATHSTORM_EVIDENCE` (or prints them), and with `PATHSTORM_ORDER=alone` runs the steps without overlap. `examples/file-upload/story/keptTest.ts` is one such test.
+3. `pathstorm testcheck <map> --scenario S1 --command "<command for this one test>" --old <folder|commit> --fixed <folder|commit>`. A folder is used as it is; a commit is unpacked into a temporary folder, and `--carry` puts the test and what is not in git (`vendor`, `node_modules`) over it.
+
+| Result | Means |
+|---|---|
+| red for the right reason | in every repeat the rule of the recipe broke and the overlap was seen, and one after another the rule holds |
+| red for another reason | another rule, another assertion, or it breaks without overlap too |
+| could not be set up | the test never said `started`, stopped before the rule was judged, or had no end |
+| unstable | repeats differ |
+| green | the rule holds, and the requests did meet or a lock kept them apart |
+| not certain | a line is missing or contradicts the exit code |
+
+The exit code is 0 only for red for the right reason, and with `--fixed` only if the repaired code is green. The lines are the test's own word: a test that prints them without doing it is not noticed, so read the test.
+
+**With a driver** no test is needed to try a scenario: `pathstorm tests <map> --run` leads the real code through it with the `stepped` settings and answers passed, failed, not certain or could not be set up. The verdict comes from the map: the state that `observe` returns is looked up in the map as it is, with the planned repair, and with each protection off. A state none of them has is "not certain". A step in `skip`, a second copy of a running request, and a refusal where no request stands cannot be set up. A scenario for an assumption can fail on correct code; the result says so.
+
+## 6. Reading the result
 
 - `difference`: the path, the step, what the map allows and what the code did. Decide which one is wrong; do not delete the path from the map to get a match.
 - `needsHistory`: the shortest path does not show it. The code keeps something that the map does not hold.

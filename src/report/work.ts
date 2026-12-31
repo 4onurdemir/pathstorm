@@ -20,7 +20,7 @@ export const WORK_HELP: Work = {
 }
 
 /** What the check needs to know about a run. */
-export type Facts = { doc: MapDoc; findings: Pick<Finding, 'id' | 'status' | 'path' | 'ruleId'>[] }
+export type Facts = { /** Explored without the user's ok. */ draft?: boolean; doc: MapDoc; findings: Pick<Finding, 'id' | 'status' | 'path' | 'ruleId'>[] }
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -99,7 +99,8 @@ export function readWork(input: unknown, main: string, runs: ReadonlyMap<string,
     const finding = row.finding === undefined ? undefined : facts.findings.find((f) => f.id === row.finding)
     if (row.finding !== undefined && !finding) { bad(`the run has no finding ${JSON.stringify(row.finding)}${facts.findings.length ? `; there are: ${facts.findings.map((f) => f.id).join(', ')}` : ''}`); broken.add(String(row.id)) }
     // "Confirmed" is a claim about the real code. Something must have shown it there.
-    if (row.status === 'confirmed' && finding?.status !== 'confirmed' && state !== 'red') bad('"confirmed" needs a finding that "prove" confirmed, or a red test on the unchanged code')
+    if (row.status === 'confirmed' && facts.draft) bad('"confirmed" is not possible: its run is a draft, the user has not agreed to the rules')
+    else if (row.status === 'confirmed' && finding?.status !== 'confirmed' && state !== 'red') bad('"confirmed" needs a finding that "prove" confirmed, or a red test on the unchanged code')
     if (row.path !== undefined) {
       if (!texts(row.path) || row.path.length === 0) { bad('path must be a list of step ids; leave it out if the map has no such steps'); broken.add(String(row.id)) }
       else for (const id of new Set(row.path)) if (!facts.doc.steps.some((s) => s.id === id)) { bad(`the map has no step "${id}"`); broken.add(String(row.id)) }

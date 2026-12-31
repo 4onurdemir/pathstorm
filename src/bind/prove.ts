@@ -57,7 +57,7 @@ export function copySource(source: Source, target: string): void {
   execFileSync(process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', '-', '-C', target], { input: tar })
 }
 
-function carryOver(carry: Record<string, string>, target: string) {
+export function carryOver(carry: Record<string, string>, target: string) {
   for (const [to, from] of Object.entries(carry)) {
     const path = resolve(target, to)
     if (relative(target, path).startsWith('..')) throw new CannotCompare(`${to} is outside the copy`)

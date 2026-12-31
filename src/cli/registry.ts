@@ -70,22 +70,43 @@ export const COMMANDS: Record<string, Command> = {
     }, mcp: {}, run: c.approveMap,
   },
   explore: {
-    takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir.',
-    flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
+    takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok, or --draft for a small doubt of your own.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir; kendi küçük şüphen için --draft yeter.',
+    flags: { draft: yes('without the user\'s ok; only with "stakes": "low" in map.json; never clean, proved or final', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
-    takes: ['map'], en: 'Test scenarios from the map: orders of steps worth a test, those that break a rule first. Needs the user\'s ok.', tr: 'Haritadan test senaryoları: denemeye değer sıralar, önce kural bozanlar. Kullanıcının "tamam"ı gerekir.',
+    takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
     flags: {
-      level: text('step|pair|triple', 'cover every step (default), every two or every three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
-      count: text('<n>', 'only the n most valuable ones', 'yalnız en değerli n tanesi'),
-      format: text('table|csv|gherkin|json', 'default: table; json is one scenario per line', 'verilmezse table; json her satırda bir senaryo yazar'),
-      ideas: text('<file.jsonl>', 'try these ideas on the map as well, one per line: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}', 'bu fikirleri de haritada sına, her satırda bir tane: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}'),
-      top: text('<n>', 'how many lines to show first (default: 10)', 'en başta kaç satır gösterilsin (verilmezse 10)'),
+      level: text('step|pair|triple', 'cover every step (default), two or three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
+      count: text('<n>', 'at most so many in each part (default 10), or scenarios in all', 'her bölümde en çok bu kadar (verilmezse 10); öteki biçimlerde yalnız en değerli n senaryo'),
+      format: text('brief|table|csv|gherkin|json', 'default: brief; the others write whole scenarios', 'verilmezse brief; ötekiler her sırayı tam bir senaryo olarak yazar, json her satıra bir tane'),
+      rule: text('<id>', 'brief form: only orders that break this rule, or "stuck"', 'kısa biçimde: yalnız bu kuralı ya da "stuck" kuralını bozan sıralar'),
     }, mcp: { slow: true, readOnly: true }, run: c.scenarios,
   },
   questions: {
     takes: ['map'], en: 'Decisions nobody has made yet, as questions for the user, most harm first. Needs the user\'s ok.', tr: 'Henüz verilmemiş kararlar, kullanıcıya soru olarak, önce en çok zarar getiren. Kullanıcının "tamam"ı gerekir.',
     flags: { count: text('<n>', 'at most so many questions; default 7', 'en çok bu kadar soru; verilmezse 7') }, mcp: { slow: true, readOnly: true }, run: c.openQuestions,
+  },
+  tests: {
+    takes: ['map'], en: 'Test recipes for scenarios: steps, where requests meet, how to hold them there. You write the test, then testcheck.', tr: 'Her senaryo için test tarifi: dosya ve satırıyla adımlar, isteklerin nerede çakıştığı ve orada nasıl tutulacağı, kırmızının ne zaman sayılacağı. Testi sen yazarsın, sonra testcheck çalıştırırsın.',
+    flags: {
+      scenario: text('a,b', 'ids from "scenarios"', '"scenarios" komutunun verdiği numaralarla bu senaryolar'),
+      top: text('<n>', 'default: 5', 'ilk n tanesi; verilmezse 5'),
+      level: text('step|pair|triple', 'level of the ids; default: step', 'numaraların ait olduğu düzey; verilmezse step'),
+      run: yes('run them on the real code now, with bind.json', 'tarif yerine senaryoları bind.json içindeki sürücü ve "stepped" ile hemen gerçek kodda koş'),
+      config: text('<file>', 'another settings file', 'bind.json yerine başka bir ayar dosyası'),
+    }, mcp: { slow: true }, run: c.tests,
+  },
+  testcheck: {
+    takes: ['map'], en: 'Run a test written from a recipe, repeated, and say whether it is red for the right reason.', tr: 'Tarife göre yazdığın testi koşar ve sonucun ne ifade ettiğini söyler: doğru nedenle kırmızı, başka nedenle kırmızı, kurulamadı, kararsız, yeşil ya da kesin değil.',
+    flags: {
+      scenario: text('<id>', 'its scenario', 'testin senaryosu'),
+      command: text('"<command>"', 'runs only this test', 'yalnız bu testi koşan, projenin kendi komutu'),
+      old: text('<folder|commit>', 'code with the bug; default: this project', 'hatalı kod; verilmezse projenin şu anki hali'),
+      fixed: text('<folder|commit>', 'the repaired code', 'onarılmış kod'),
+      carry: text('a,b', 'files to put over a commit: the test, vendor', 'commit\'in üstüne konacak dosya ve klasörler: test, vendor, node_modules'),
+      repeats: text('<n>', 'default: 3', 'her taraftaki koşu sayısı; verilmezse 3, en az 2'),
+      timeout: text('<seconds>', 'per run; default: 120', 'bir koşu için saniye; verilmezse 120'),
+    }, mcp: { slow: true }, run: c.testcheck,
   },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
@@ -100,7 +121,7 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['run'], en: 'The report of a run.', tr: 'Bir denemenin raporu.',
     flags: {
       html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}'),
-      work: text('<file|->', 'add your summary of the whole work, the list the user sees first; every path is walked on the map', 'işin tamamının özetini ekle; kullanıcının ilk gördüğü liste bu. Her yol haritada oynatılıp denetlenir'),
+      work: text('<file|->', 'the user reads: {kind:scenarios|debug|design|audit,title,rows:[{id,happens,finding?,path?:[],story:[],known:new|known|has-test|unknown,status:possible|confirmed|found-in-design|idea,test?,advice}],recommendation,notChecked}', 'işin özeti, kullanıcının ilk gördüğü liste; biçimi aşağıda. Her yol haritada oynatılıp denetlenir'),
       final: yes('this ends the work the user agreed to, once every finding has its sentences; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
     }, more: `--work, for example:\n${show(WORK_HELP)}\nkind: scenarios, debug (the title is the symptom), design, audit. known: new, known, has-test, unknown. status: possible, confirmed, found-in-design, idea. A row without path and without finding is shown as not tried on the map. Also possible: "questions" (texts that wait for an answer), "sections" ([{"id","title","run"}]) with "section" on a row, and "run" on a row that comes from another run. The user's decisions are in the report: plan, known, no.`, mcp: {}, run: c.report,
   },
@@ -116,8 +137,8 @@ export const COMMANDS: Record<string, Command> = {
 }
 
 const EXITS: Record<Lang, string> = {
-  en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial or undecided, 5 broken map, 6 something is missing here.',
-  tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım ya da kararsız, 5 harita bozuk, 6 burada bir şey eksik.',
+  en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial, undecided, or a draft that found nothing, 5 broken map, 6 something is missing here.',
+  tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım, kararsız ya da bir şey bulmayan taslak, 5 harita bozuk, 6 burada bir şey eksik.',
 }
 export function overview(lang: Lang): string {
   const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length)) + 2

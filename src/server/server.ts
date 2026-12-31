@@ -82,7 +82,7 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     if (m[2]) return follow(m[1]!, q, s)
     const run = await withWork(o.project, o.engine, await loadRun(o.project, o.engine, m[1]!, o.lang), o.lang)
     return send(s, 200, run.state === 'finished' ? { state: 'finished', result: run.result }
-      : { state: run.state, runId: run.runId, startedAt: run.startedAt, map: run.result.map.steps.length > 0 ? run.result.map : null })
+      : { state: run.state, runId: run.runId, startedAt: run.startedAt, ...(run.result.draft ? { draft: true } : {}), map: run.result.map.steps.length > 0 ? run.result.map : null })
   }
 
   /** The only address that writes: one decision about one row that is there, into one file. */
@@ -187,7 +187,7 @@ const unfinished = (seen: number): Tally => ({ before: null, after: null, findin
 function summary(run: FullRun) {
   const r = run.result, done = run.state === 'finished'
   return {
-    runId: run.runId, title: r.map.title, startedAt: run.startedAt, finishedAt: done ? r.finishedAt : null, state: run.state,
+    runId: run.runId, title: r.map.title, ...(r.draft ? { draft: true } : {}), startedAt: run.startedAt, finishedAt: done ? r.finishedAt : null, state: run.state,
     ...(done ? tally(r) : unfinished(run.found.length)), binding: done ? r.binding : null, states: done ? r.explorations.reduce((n, e) => n + e.states, 0) : null,
   }
 }

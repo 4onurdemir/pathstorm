@@ -27,7 +27,7 @@ export function tools(): Tool[] {
     if (k.rest) properties[k.rest] = { type: 'array', items: { type: 'string' }, description: 'for example ["guide", "list"]' }
     if (name === 'needed') properties.answers = { type: 'object', description: 'the answers; leave out to get the questions' }
     if (name === 'report') properties.words = { type: 'object', description: COMMANDS.report!.flags.words!.en }
-    if (name === 'report') properties.work = { type: 'object', description: `${COMMANDS.report!.flags.work!.en}. ${COMMANDS.report!.more!}` }
+    if (name === 'report') properties.work = { type: 'object', description: COMMANDS.report!.flags.work!.en }
     return {
       name, description: k.en + (k.mcp!.slow ? ' May answer "still running" with a number for "more".' : ''),
       inputSchema: { type: 'object', properties: { ...properties, project: WHERE, lang: { type: 'string', enum: ['en', 'tr'] } }, required: name === 'approve' ? ['reply'] : k.takes.includes('finding') || name === 'new' ? k.takes : k.rest ? [k.rest] : [], additionalProperties: false },
@@ -70,7 +70,7 @@ export class McpServer {
       const wanted = String(params.protocolVersion)
       return {
         protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: product.bin, title: product.name, version: packageVersion(packageRoot) },
-        instructions: `Model checking for code whose result depends on order: overlap, interruption, repeats. Follow the ${product.bin} skill. Order: needed, new, check, propose, then WAIT for the user, approve with the user's own words, explore, bind, prove, report.`,
+        instructions: `Model checking for code whose result depends on order: overlap, interruption, repeats. Follow the ${product.bin} skill. Order: needed, new, check, propose, then WAIT for the user, approve with the user's own words, explore, bind, prove, report. A doubt of your own with little at stake: explore with draft, no ok needed.`,
       }
     }
     if (method === 'ping') return {}

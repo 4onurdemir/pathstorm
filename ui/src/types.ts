@@ -12,7 +12,7 @@ export type Result = Omit<BaseResult, 'map'> & { map: MapDoc; /** In a single fi
 export type Settings = { language: string }
 export type RunState = 'running' | 'finished' | 'interrupted'
 export type RunSummary = {
-  runId: string; title: string; startedAt: string; finishedAt: string | null; state: RunState
+  runId: string; title: string; /** Explored without the user's ok. */ draft?: boolean; startedAt: string; finishedAt: string | null; state: RunState
   before: Verdict | null; after: Verdict | null; binding: Binding | null
   findings: Partial<Record<Status, number>>; fixed: number; codeChanged: boolean; states: number | null
   /** The agent's summary, if the run has one. */
@@ -20,4 +20,4 @@ export type RunSummary = {
 }
 export type RunDetail =
   | { state: 'finished'; result: Result }
-  | { state: 'running' | 'interrupted'; runId: string; startedAt: string; map: MapDoc | null }
+  | { state: 'running' | 'interrupted'; runId: string; startedAt: string; draft?: boolean; map: MapDoc | null }

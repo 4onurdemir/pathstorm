@@ -8,7 +8,7 @@ import { inOrder, nextOpen, withDots } from './work.ts'
 import type { Messages } from './i18n/en.ts'
 import { Lang, LANGS, pick, useT, when } from './i18n/index.ts'
 import { type Aim, Plate } from './Plate.tsx'
-import { Mark, Notice, typing, Written } from './parts.tsx'
+import { DraftSign, Mark, Notice, typing, Written } from './parts.tsx'
 import { Logo } from './Logo.tsx'
 import { ruleText } from './parts.tsx'
 import { wrong } from './words.ts'
@@ -88,7 +88,7 @@ function Runs() {
       {runs && !runs.length ? <Notice title={t.runs.empty}><p>{t.runs.emptyBody(product.bin)}</p></Notice> : <h1>{t.runs.title}</h1>}
       {runs && <ul class="runs">{runs.map((r) => <li key={r.runId}><a href={`#/run/${encodeURIComponent(r.runId)}`}>
         <Mark kind={outcome(r, t).mark} />
-        <span class="run-main"><b>{r.work?.title ?? r.title}</b><small>{r.work && `${t.work.tab[r.work.kind]}, `}{when(r.startedAt, t)}{r.states && !r.work ? `, ${t.runs.situations(r.states)}` : ''}</small></span>
+        <span class="run-main"><b>{r.work?.title ?? r.title}</b>{r.draft && <small class="draft-word">{t.draft.word}: {t.draft.says}</small>}<small>{r.work && `${t.work.tab[r.work.kind]}, `}{when(r.startedAt, t)}{r.states && !r.work ? `, ${t.runs.situations(r.states)}` : ''}</small></span>
         <span class="run-says"><b>{outcome(r, t).says}</b>{r.work && <small>{t.work.progress(r.work.decided, r.work.rows)}</small>}{outcome(r, t).more.map((x) => <small key={x}>{x}</small>)}</span></a></li>)}</ul>}
     </main>}</div>
 }
@@ -101,11 +101,11 @@ function Run(p: { route: Route; asked: number; suggest: (l?: string) => void }) 
   }, [id])
   useEffect(load, [load, p.asked])
   useEffect(() => () => answers.drop(), [answers])
-  const bar = (title: string) => <header class="bar"><Name home title={t.nav.runs} /><span class="title">{title}</span></header>
+  const bar = (title: string, draft = false) => <header class="bar"><Name home title={t.nav.runs} /><span class="title">{title}</span>{draft && <DraftSign />}</header>
   if (err) return <div class="shell">{bar('')}<Failure e={err} retry={load} /></div>
   if (!d) return <div class="shell">{bar('')}</div>
   if (d.state === 'finished') return <Report r={d.result} route={p.route} reload={load} />
-  return <div class="shell">{bar(d.map?.title ?? id)}<Live id={id} map={d.map} interrupted={d.state === 'interrupted'} onFinished={load} key={t.code} /></div>
+  return <div class="shell">{bar(d.map?.title ?? id, d.draft)}<Live id={id} map={d.map} interrupted={d.state === 'interrupted'} onFinished={load} key={t.code} /></div>
 }
 
 /** The run whose map an open row walks on. Null while it is loading or when it is gone. */
@@ -190,7 +190,7 @@ function Report({ r, route, reload }: { r: Result; route: Route; reload: () => v
     return view === 'rules' && arg ? { kind: 'rule', id: arg } : view === 'map' && arg ? { kind: 'step', id: arg } : { kind: 'all' }
   }, [finding, row, stage, rowAt, later, at, view, arg, after, t])
 
-  useEffect(() => { document.title = `${w?.work.title ?? r.map.title}, ${product.name}` }, [r])
+  useEffect(() => { document.title = `${r.draft && w ? `${t.draft.word}: ` : ''}${w?.work.title ?? r.map.title}, ${product.name}` }, [r])
   useEffect(() => { if (!opening && !w) mark(r.runId) }, [opening])
   useEffect(() => {
     if (view === 'rules' && arg) document.getElementById(`rule-${arg}`)?.scrollIntoView({ block: 'nearest' }); else if (view !== 'work' && (view !== 'map' || !arg)) sheet.current?.scrollTo(0, 0)
@@ -215,17 +215,19 @@ function Report({ r, route, reload }: { r: Result; route: Route; reload: () => v
     : view === 'bugs' ? <Bugs r={r} id={finding?.id} at={at} telling={after ? 'after' : 'bug'} go={href} onStep={onStep} /> : view === 'rules' ? <Rules r={r} go={href} sel={arg} /> : view === 'changes' ? <Changes r={r} go={href} />
     : view === 'unchecked' ? <Unchecked r={r} go={href} /> : view === 'map' ? <MapView r={r} go={href} sel={arg} /> : <Overview r={r} go={href} />
   const own = useMemo(() => withDots(r, w?.dots[r.runId]), [r]), shown = row ? stage ?? own : own
-  return <div class={`shell${playing ? ' is-opening' : ''}`}>
+  const partly = !r.draft && Object.values(w?.runs ?? {}).some((x) => x?.draft)
+  return <div class={`shell${playing ? ' is-opening' : ''}${r.draft ? ' is-draft' : ''}`}>
     <header class="bar" inert={playing}>
       <Name home title={t.nav.runs} />
       <nav class="tabs" aria-label={t.nav.main}>{tabs.map((x) => <a key={x.id} href={href(x.id)} aria-current={tab === x.id ? 'page' : undefined}><span>{x.label}</span>{x.id === 'bugs' && !w && bugs > 0 && <span class="n">{t.n(bugs)}</span>}</a>)}</nav>
       <span class="grow" />
       <button type="button" class="find" onClick={() => setSearch(true)}>{t.nav.search}<kbd>/</kbd></button>
+      {(r.draft || partly) && <DraftSign some={partly} />}
     </header>
     <div class={`run view-${view}${row ? ' has-row' : ''}`}>
       <main class="sheet" ref={sheet} inert={playing} tabIndex={-1}><Written language={r.map.language} />{body}
         {view === 'work' && shared && rows.length > 0 && <DecisionBar {...shared} openId={row?.row.id} said={said} onDecide={(d) => onDecide(d)} fixed={!!embedded} />}</main>
-      {r.explorations.length > 0 && <Plate key={shown.runId} result={shown} aim={aim} opening={playing} plain={view === 'work' || view === 'list'} first={w && w.work.kind !== 'design' ? 'before' : undefined} onDone={() => setOpening(false)} onReplay={() => { if (view !== 'overview') go('overview'); setOpening(true) }} onStep={row ? onRowStep : onStep} />}
+      {r.explorations.length > 0 && <Plate key={shown.runId} result={shown} aim={aim} draft={!!shown.draft} opening={playing} plain={view === 'work' || view === 'list'} first={w && w.work.kind !== 'design' ? 'before' : undefined} onDone={() => setOpening(false)} onReplay={() => { if (view !== 'overview') go('overview'); setOpening(true) }} onStep={row ? onRowStep : onStep} />}
     </div>
     <Search r={r} pages={tabs} open={search} onClose={() => setSearch(false)} go={go} />
   </div>

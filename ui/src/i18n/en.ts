@@ -4,6 +4,7 @@ const s = (v: number, one: string, many = one + 's') => `${n(v)} ${v === 1 ? one
 const en = {
   code: 'en', n, written: (language: string) => `This run was written in ${language}.`, yes: 'yes', no: 'no',
   nav: { overview: 'Overview', bugs: 'Bugs', rules: 'Rules', changes: 'Code changes', unchecked: 'Not checked', map: 'Map', runs: 'All runs', search: 'Search', main: 'Run sections' },
+  draft: { word: 'Draft', says: 'you have not agreed to the rules. Nothing here counts as clean or proven.', some: 'you have not agreed to the rules of some rows. They are marked.', list: 'Draft: some of these rules were never agreed to.' },
   work: {
     tab: { scenarios: 'Scenarios', debug: 'Symptom', design: 'Design', audit: 'Audit' },
     head: { happens: 'What the user goes through', known: 'New?', test: 'Test', decision: 'Your decision' },

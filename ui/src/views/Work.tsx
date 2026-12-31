@@ -47,7 +47,7 @@ function PartNote({ g, t }: { g: Group; t: Messages }) {
   if (g.run === null) return <p class="quiet">{t.work.gone}</p>
   if (!g.run) return !g.mapped && !g.proven.length && !g.open.some((x) => x.check) ? <p class="quiet">{t.work.readOnly}</p> : null
   const b = t.binding[g.run.binding.state]
-  return <p class="quiet">{g.run.before && `${t.verdict[g.run.before]}. `}{typeof b === 'string' ? b : b(g.run.binding.checked, g.run.binding.total)}.</p>
+  return <p class="quiet">{g.run.draft && <b class="draft-word">{t.draft.word}. </b>}{g.run.before && `${t.verdict[g.run.before]}. `}{typeof b === 'string' ? b : b(g.run.binding.checked, g.run.binding.total)}.</p>
 }
 
 function Item({ r, w, decided, go, x, open, stage, at, after, still, onStep, playing }: Shared & { x: Row; open: boolean; stage: Result | null; at: number; after: boolean; still: boolean; onStep: (n: number) => void; playing: boolean }) {
@@ -65,7 +65,7 @@ function Item({ r, w, decided, go, x, open, stage, at, after, still, onStep, pla
   }, [open])
   return <li ref={box} id={id} class={`${open ? 'open' : ''}${d ? ` is-${d}` : ''}`}>
     <h2><button type="button" class="row-line" aria-expanded={open} aria-controls={`${id}-more`} onClick={() => { location.hash = go(open ? 'work' : `work/${row.id}`) }}>
-      <span class="happens">{row.happens}{!x.check ? <small>{t.work.offMap}</small> : !x.check.breaks.length && !x.finding && <small>{t.work.noBreakShort}</small>}</span>
+      <span class="happens">{row.happens}{x.run?.draft && !r.draft && <small class="draft-word">{t.draft.word}</small>}{!x.check ? <small>{t.work.offMap}</small> : !x.check.breaks.length && !x.finding && <small>{t.work.noBreakShort}</small>}</span>
       <span class={`known kn-${row.known}`}><i class="vh">{t.work.isNew}: </i>{t.work.known[row.known]}</span>
       <EvidenceTag x={x} t={t} />
       <span class="chosen">{d ? t.work.decided[d] : ''}</span>
@@ -127,7 +127,7 @@ export function DecisionBar({ r, w, decided, go, openId, said, onDecide, fixed }
     {openId && !fixed && <div class="choices" role="group" aria-label={t.work.decide}>{CHOICES.map((d, i) =>
       <button type="button" key={d} aria-pressed={decided[openId] === d} aria-keyshortcuts={String(i + 1)} onClick={() => onDecide(d)}>{words[d]}<kbd aria-hidden="true">{i + 1}</kbd></button>)}</div>}
     <div class="foot">
-      <p role="status" class={said?.bad ? 'warn' : ''}>{said ? <>{said.text} {said.undo && <button type="button" class="link" onClick={said.undo}>{t.work.undo}</button>}</> : fixed ? t.work.readOnlyFile : t.work.progress(done, all)}</p>
+      {r.draft && <b class="draft-word">{t.draft.word}</b>}<p role="status" class={said?.bad ? 'warn' : ''}>{said ? <>{said.text} {said.undo && <button type="button" class="link" onClick={said.undo}>{t.work.undo}</button>}</> : fixed ? t.work.readOnlyFile : t.work.progress(done, all)}</p>
       <a class="to-list" href={go('list')}>{t.work.toList}{said && !said.bad ? <span class="so-far"> {t.n(done)}/{t.n(all)}</span> : null}</a>
     </div>
     <p class="keys quiet">{fixed ? t.work.keysFile : t.work.keys}</p>
@@ -137,7 +137,7 @@ export function DecisionBar({ r, w, decided, go, openId, said, onDecide, fixed }
 /** Where the decisions end: what to do, ready to be taken along. */
 export function TodoList({ r, w, decided, go }: Shared) {
   const t = useT(), rows = inOrder(w, r.runId), of = (d: Decision | null) => rows.filter((x) => (decided[x.row.id] ?? null) === d)
-  const text = asText(w, r.runId, decided, { planned: t.work.planned, waiting: t.work.waiting, known: t.work.decided.known, no: t.work.decided.no, advice: t.work.advice, order: t.work.order, test: t.work.test, questions: t.work.questions, notChecked: t.overview.unchecked, tests: { red: t.work.evidence.red, green: t.work.evidence.green } })
+  const text = asText(w, r.runId, decided, { draft: t.draft.list, planned: t.work.planned, waiting: t.work.waiting, known: t.work.decided.known, no: t.work.decided.no, advice: t.work.advice, order: t.work.order, test: t.work.test, questions: t.work.questions, notChecked: t.overview.unchecked, tests: { red: t.work.evidence.red, green: t.work.evidence.green } })
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null), area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { setCopied(null) }, [text])
   useEffect(() => { if (copied === 'no') { area.current?.focus(); area.current?.select() } }, [copied])

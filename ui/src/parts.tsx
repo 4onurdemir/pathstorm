@@ -34,6 +34,11 @@ export const Refs = ({ refs }: { refs: Ref[] }) => refs.length ? <ul class="refs
 export function Notice({ title, children }: { title: string; children?: ComponentChildren }) {
   return <div class="notice"><h1>{title}</h1>{children}</div>
 }
+/** On every page of a run that nobody agreed to: it may look like a result, but it is none yet. `some`: only a part of the summary rests on one. */
+export function DraftSign({ some }: { some?: boolean }) {
+  const t = useT().draft
+  return <p class="draft-sign" role="note"><b>{t.word}:</b> {some ? t.some : t.says}</p>
+}
 /** Quiet line for a run whose texts were written in another language. */
 export function Written({ language }: { language?: string }) {
   const t = useT()

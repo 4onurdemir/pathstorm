@@ -43,7 +43,7 @@ export async function saveWork(p: Project, engine: EnginePart, main: FullRun, in
   if (main.state !== 'finished') throw new Stop(`the run ${main.runId} is not finished; a summary belongs to a finished one`, EXIT.missing)
   const runs = new Map([[main.runId, main]])
   for (const id of runsNamed(input)) if (!runs.has(id) && p.runs().includes(id)) { const r = await loadRun(p, engine, id, lang); if (r.state === 'finished') runs.set(id, r) }
-  const facts = new Map([...runs].map(([id, r]): [string, Facts] => [id, { doc: r.result.map, findings: r.result.findings }]))
+  const facts = new Map([...runs].map(([id, r]): [string, Facts] => [id, { draft: r.result.draft === true, doc: r.result.map, findings: r.result.findings }]))
   const { work, problems, broken } = readWork(input, main.runId, facts)
 
   const checks: Saved['checks'] = {}, dots: Saved['dots'] = {}, undrawn: string[] = [], byRun = new Map<string, { key: string; steps: string[] }[]>()
@@ -93,7 +93,7 @@ export async function saveWork(p: Project, engine: EnginePart, main: FullRun, in
 function aboutRun(run: FullRun): WorkRun {
   const r: Result = run.result, t = tally(r)
   return {
-    title: r.map.title, before: t.before, after: t.after, binding: r.binding, notCovered: r.notCovered,
+    ...(r.draft ? { draft: true as const } : {}), title: r.map.title, before: t.before, after: t.after, binding: r.binding, notCovered: r.notCovered,
     findings: Object.fromEntries(r.findings.map((f) => [f.id, { status: f.status, ruleId: f.ruleId, proof: isFixed(f, r) ? 'fixed' as const : f.status === 'confirmed' ? 'red' as const : null }])),
   }
 }

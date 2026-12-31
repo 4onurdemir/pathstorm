@@ -132,7 +132,7 @@ test('the command waits for the ok, knows its words and needs none for an untouc
   const b = project({}, true)
   assert.equal((await b.cli('scenarios', 'coupon')).code, 3)
   await agreed(b)
-  const r = await b.cli('scenarios', 'coupon', '--json')
+  const r = await b.cli('scenarios', 'coupon', '--format', 'table', '--json')
   assert.equal(r.code, 0)
   assert.ok(r.json.scenarios.length > 0 && r.json.coverage.uncovered === 0)
   for (const bad of [['--level', 'all'], ['--format', 'xml'], ['--count', '0'], ['--count', 'x']]) assert.equal((await b.cli('scenarios', 'coupon', ...bad)).code, 2)
@@ -142,7 +142,7 @@ test('the command waits for the ok, knows its words and needs none for an untouc
   const lines = (await b.cli('scenarios', 'double-charge', '--format', 'json', '--count', '3')).out.split('\n')
   assert.equal(lines.map((l) => JSON.parse(l)).length, 3)
   assert.match(b.log.join('\n'), /Not covered: \d+/)
-  assert.match((await b.cli('scenarios', 'double-charge')).out, /\| S1 \| high \|[\s\S]*Covered: 27 of 27 targets\.\nProtections and assumptions, each switched off alone: 3 of 3/)
+  assert.match((await b.cli('scenarios', 'double-charge', '--format', 'table')).out, /\| S1 \| high \|[\s\S]*Covered: 27 of 27 targets\.\nProtections and assumptions, each switched off alone: 3 of 3/)
 })
 
 /** More maps to check this way: folders in PATHSTORM_TEST_MAPS, separated by colons. */

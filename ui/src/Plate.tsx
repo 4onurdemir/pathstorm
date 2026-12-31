@@ -29,8 +29,8 @@ export function useLayouts(result: Result) {
   }, [result])
 }
 
-export function Plate({ result, aim, opening, plain, first: firstShown, onDone, onReplay, onStep }: {
-  result: Result; aim: Aim; opening: boolean; /** Beside the list: no counts until somebody asks for them. */ plain?: boolean; first?: Shown; onDone: () => void; onReplay: () => void; onStep: (n: number) => void
+export function Plate({ result, aim, opening, plain, draft, first: firstShown, onDone, onReplay, onStep }: {
+  result: Result; aim: Aim; opening: boolean; /** The user has not agreed to the rules of this run. */ draft?: boolean; /** Beside the list: no counts until somebody asks for them. */ plain?: boolean; first?: Shown; onDone: () => void; onReplay: () => void; onStep: (n: number) => void
 }) {
   const t = useT(), words = useRef(t)
   words.current = t
@@ -191,15 +191,15 @@ export function Plate({ result, aim, opening, plain, first: firstShown, onDone, 
         <div><strong>{t.n(ex.states)}</strong><span>{t.plate.before}</span><span class="hot">{t.plate.broke(badCount(ex))}</span></div>
         <div><strong ref={keep('second')}>0</strong><span>{onlyPlanned(result) ? t.opening.againPlanned : t.opening.again}</span><span>{layouts[1] && t.plate.broke(badCount(layouts[1].layout.ex))}</span></div>
       </div>}
-      <p class="replay-line">{t.opening.replay(duration(ex.elapsedMs, t))}</p>
+      <p class="replay-line">{draft && <b>{t.draft.word}: {t.draft.says} </b>}{t.opening.replay(duration(ex.elapsedMs, t))}</p>
       <button class="skip" type="button">{t.opening.skip}</button>
     </div> : <>
       {aim.kind !== 'path' && layouts.map(({ layout: l, side, grey, cut }) => <p class="caption" key={side} ref={keep('cap-' + side)}>
-        <b>{caption(l.ex)}</b> {!plain && <><span>{t.plate.situations(l.ex.states)}</span>{' '}</>}
+        <b>{draft && `${t.draft.word}. `}{caption(l.ex)}</b> {!plain && <><span>{t.plate.situations(l.ex.states)}</span>{' '}</>}
         {plain ? (grey || cut) && <span>{grey ? t.plate.brokenNote : t.plate.stopped}</span> : <span class={badCount(l.ex) && !grey ? 'hot' : ''}>{grey ? t.plate.brokenNote : cut ? t.plate.stopped : t.plate.broke(badCount(l.ex))}</span>}
       </p>)}
       <div class="plate-tools">
-        {aim.kind === 'path' && own && <p class="saying"><span>{caption(own)}</span><b class={aim.goesWrong ? 'hot' : ''}>{aim.says}</b></p>}
+        {aim.kind === 'path' && own && <p class="saying"><span>{draft && `${t.draft.word}. `}{caption(own)}</span><b class={aim.goesWrong ? 'hot' : ''}>{aim.says}</b></p>}
         {pair && aim.kind === 'all' && <div class="switch" role="group" aria-label={t.plate.show}>
           {(['both', 'before', 'after'] as const).map((k) => <button key={k} type="button" aria-pressed={shown === k} onClick={() => setShown(k)}>{k === 'both' ? t.plate.both : t.changes[k]}</button>)}
         </div>}

@@ -4,6 +4,7 @@ const n = (v: number) => v.toLocaleString('tr-TR')
 const tr: Messages = {
   code: 'tr', n, written: (language) => `Bu denemenin metinleri şu dilde: ${language}.`, yes: 'evet', no: 'hayır',
   nav: { overview: 'Özet', bugs: 'Hatalar', rules: 'Kurallar', changes: 'Kod değişiklikleri', unchecked: 'Denetlenmeyenler', map: 'Harita', runs: 'Tüm denemeler', search: 'Ara', main: 'Deneme bölümleri' },
+  draft: { word: 'Taslak', says: 'kuralları sen onaylamadın. Buradaki hiçbir şey temiz ya da kanıtlanmış sayılmaz.', some: 'bazı satırların kurallarını sen onaylamadın. O satırlarda yazıyor.', list: 'Taslak: bu kuralların bir kısmı onaylanmadı.' },
   work: {
     tab: { scenarios: 'Senaryolar', debug: 'Belirti', design: 'Tasarım', audit: 'Denetim' },
     head: { happens: 'Kullanıcı ne yaşar', known: 'Yeni mi', test: 'Test', decision: 'Kararın' },

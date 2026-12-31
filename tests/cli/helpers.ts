@@ -31,6 +31,8 @@ export type Script = {
   verdict?: Verdict; variants?: ('before' | 'after')[]
   /** Outcome of a rule, given the rules asked; the agreed form of a rule is asked in a map of its own. */
   outcome?: (rule: string, source: string) => Seen['outcome']
+  /** Rows whose way the map does not take. */
+  refuse?: string[]
   /** Stop before the last line, as a killed run does. */
   dieAfter?: { found?: string[]; withFix?: string[] }
 }
@@ -43,6 +45,12 @@ export function fakeEngine(script: Script = {}): EnginePart & { explored: string
     newRunId: () => `run-${String(++count).padStart(3, '0')}`,
     checkMap: async (dir) => { const m = await loadMap(dir); return { ok: m.problems.length === 0, mapHash: m.hash, problems: m.problems, notes: ['the forbidden example of rule "one_discount" is possible in the map as it is'] } },
     exportTransitions: async () => '',
+    // Takes every step, except in the rows the script names; the picture is not drawn again.
+    walkWays: async (_dir, ways) => ways.map(({ key, steps }) => ({
+      key, steps, root: 0, side: 'before' as const, start: { x: 0 }, path: steps.map((s) => ({ step: s, actor: 'a', label: s, state: { x: 1 }, changed: ['x'] })), breaks: [], ends: false,
+      ...(script.refuse?.includes(key) ? { stop: { at: 1, step: steps[0]! } } : {}),
+    })),
+    drawWays: async () => null,
     selftest: async () => ({ ok: true, checks: [] }),
     findEngine: async () => ({ blood: '/nowhere/blood', env: {} }), ensureEngine: async () => ({ blood: '/nowhere/blood', env: {} }),
     exploreMap: async (dir: string, o: ExploreCall) => {

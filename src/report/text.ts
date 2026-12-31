@@ -51,7 +51,7 @@ export function reportText(run: FullRun, lang: Lang): string {
 
   // 4. What the result rests on.
   const last = r.explorations.at(-1)
-  const basis: string[] = [run.context?.example ? w.exampleRun : run.context ? `${w.agreed(run.context.approval.userReply, run.context.approval.at)}${run.context.approval.relayedBy ? ` ${w.relayed(run.context.approval.relayedBy)}` : ''}` : w.noApproval]
+  const basis: string[] = [run.context?.example ? w.exampleRun : run.context?.draft ? w.draftRun : run.context?.approval ? `${w.agreed(run.context.approval.userReply, run.context.approval.at)}${run.context.approval.relayedBy ? ` ${w.relayed(run.context.approval.relayedBy)}` : ''}` : w.noApproval]
   for (const a of r.map.assumptions) {
     const row = r.assumptionTable.find((x) => x.assumption === a.id)
     basis.push(`- ${w.assumption}: ${a.text}${row ? ` (${w.without}: ${w.verdict[row.withoutIt].split(':')[0]}${row.brokenRules.length ? `, ${w.breaks} ${row.brokenRules.join(', ')}` : ''}${row.noEffect ? `, ${w.noEffect}` : ''})` : ''}`)

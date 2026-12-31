@@ -13,7 +13,8 @@ export function rowOf(w: WorkView, main: string, row: WorkRow): Row {
   return {
     row, runId, run, check: Object.hasOwn(w.checks, row.id) ? w.checks[row.id] : undefined, finding,
     evidence: finding?.proof === 'fixed' ? 'fixed' : state !== 'none' ? state : finding?.proof === 'red' ? 'proved' : 'none',
-    confirmed: finding?.status === 'confirmed' || row.status === 'confirmed',
+    // In a draft nobody agreed to the rules, so nothing can count as proven.
+    confirmed: !run?.draft && (finding?.status === 'confirmed' || row.status === 'confirmed'),
   }
 }
 export type Group = { id: string; title?: string; run?: WorkRun | null; /** The section names a run, or the summary belongs to one. */ mapped: boolean; proven: Row[]; open: Row[] }
@@ -44,10 +45,10 @@ export function withDots(r: Result, dots: WorkView['dots'][string] | undefined):
   }) }
 }
 
-export type ListWords = { planned: string; waiting: string; known: string; no: string; advice: string; order: string; test: string; questions: string; notChecked: string; tests: Record<'red' | 'green', string> }
+export type ListWords = { draft: string; planned: string; waiting: string; known: string; no: string; advice: string; order: string; test: string; questions: string; notChecked: string; tests: Record<'red' | 'green', string> }
 /** The list to take along: what was chosen, with everything one needs to begin. */
 export function asText(w: WorkView, main: string, decided: Record<string, Decision>, t: ListWords): string {
-  const rows = inOrder(w, main), of = (d: Decision | null) => rows.filter((r) => (decided[r.row.id] ?? null) === d), out = [w.work.title]
+  const rows = inOrder(w, main), of = (d: Decision | null) => rows.filter((r) => (decided[r.row.id] ?? null) === d), out = [w.work.title, ...(Object.values(w.runs).some((x) => x?.draft) ? [t.draft] : [])]
   const plan = of('plan')
   if (plan.length) out.push('', t.planned, ...plan.flatMap((r, i) => [`${i + 1}. ${r.row.happens}`, `   ${t.advice}: ${r.row.advice}`, `   ${t.order}: ${r.row.story.map((s) => s.replace(/[.\s]+$/, '')).join(' > ')}`,
     ...(r.row.test?.where && r.row.test.state !== 'none' ? [`   ${t.test}: ${t.tests[r.row.test.state]}, ${r.row.test.where}`] : [])]))

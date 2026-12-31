@@ -29,6 +29,7 @@ export function problemsOf(doc: MapDoc): string[] {
   if (typeof doc !== 'object' || doc === null) return ['map.json must be an object']
   if (doc.schema !== 1) out.push('schema must be 1')
   for (const key of ['id', 'title', 'goal', 'language'] as const) if (typeof doc[key] !== 'string' || doc[key] === '') out.push(`${key} is missing`)
+  if (doc.stakes !== undefined && doc.stakes !== 'low' && doc.stakes !== 'high') out.push('stakes must be "low" or "high"')
   for (const key of ['actors', 'steps', 'rules', 'safeguards', 'assumptions', 'bounds'] as const) {
     if (!Array.isArray(doc[key])) { out.push(`${key} must be a list`); continue }
     const seen = new Set<string>()

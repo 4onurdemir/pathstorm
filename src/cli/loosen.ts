@@ -19,6 +19,8 @@ type Guard = MapDoc['safeguards'][number] & { planned?: boolean }
 /** The map without places in the code: equal text means the map says the same as before. */
 export function meaningOf(s: Snapshot): string {
   const doc = JSON.parse(JSON.stringify(s.doc)) as MapDoc
+  // Only decides whether a draft is allowed, and draft.ts remembers a "high" by itself.
+  delete doc.stakes
   for (const list of [doc.steps, doc.safeguards]) for (const item of list) item.refs = []
   for (const rule of doc.rules) for (const src of rule.source) delete src.ref
   return `${JSON.stringify(doc)}\n${bare(s.source)}`

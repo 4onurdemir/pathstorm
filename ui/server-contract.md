@@ -76,6 +76,22 @@ The list is fetched again every five seconds while the page is visible.
 
 `404` for an unknown id. Match ids against the folder names in `runs/`; never join the raw value into a path.
 
+A finished run with a summary has it in `result.work`, a draft has `result.draft`; a run that is not finished has `draft: true` beside `state`. `RunSummary` has `draft?` and `work?: {title, kind, rows, decided}`. The shapes are in docs/CONTRACT.md. Without `work` the page opens with the overview as before.
+
+## `POST /api/runs/:id/decisions`
+
+The only address that writes, and all it writes is `decisions.json` of that run.
+
+```ts
+{ work: string; row: string; decision: 'plan' | 'known' | 'no' | null }   // null takes a decision back
+-> { decisions: Record<string, Decision> }                                // all of them, as stored now
+```
+
+- Token, `Host` and `Origin` as everywhere. The type must be `application/json` (else `415`), the length announced and at most 2048 bytes (else `413`), and there are exactly these three fields (else `400`).
+- `work` is `result.work.id`, the version the page shows. `409` when the summary was replaced or has no such row; the page then loads the run again. `404` without a run or a summary, `503` while another process holds the lock.
+- Every other method and address stays `405`.
+- An exported file cannot write; it shows the decisions of that moment.
+
 ## `GET /api/runs/:id/events`
 
 `text/event-stream`. Each line of `events.ndjson` becomes one message, from the first line on, then new lines as they are written:
@@ -99,7 +115,7 @@ data: {"t":"progress","states":81920,"edges":310233,"depth":14,"elapsedMs":412}
 <script type="application/json" id="embedded-result">null</script>
 ```
 
-Replace `null` with the result as JSON, with every `<` written as `\u003c`. Use a replacement function, not a replacement string, because `$` in a diff would be interpreted. The page then never calls `/api`.
+Replace `null` with the result as JSON (with `others: {runId: Result}` when its summary speaks of more runs), with every `<` written as `\u003c`. Use a replacement function, not a replacement string, because `$` in a diff would be interpreted. The page then never calls `/api`.
 
 ## How the page reads a result
 

@@ -2,7 +2,7 @@
 
 A result has three separate parts. Never fold them into one "passed".
 
-Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial or undecided, 5 broken map, 6 something is missing here.
+Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial, undecided, or a draft that found nothing, 5 broken map, 6 something is missing here.
 
 ## 1. What the map says
 
@@ -13,6 +13,7 @@ Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agree
 | `PARTIAL` | Stopped before the end | Never clean. Repair or report how far it got |
 | `SAMPLED` | Only some paths were tried | Never clean |
 | `UNDECIDED` | Finished, but something was not really tested | Read `reason`, repair, run again |
+| `UNDECIDED` in a draft | No order breaks a rule, but the rules are yours alone | Use it for your own work and say so. For more: `propose` |
 | `BROKEN_MAP` | The map does not work | Says nothing about the code. Repair |
 
 Also read, for each run:
