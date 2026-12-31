@@ -10,6 +10,6 @@
     "dev": "node dev/server.mjs",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "preact": "^10.24.0" },
+  "dependencies": { "preact": "^11.3.0" },
   "devDependencies": { "@types/node": "^22.0.0", "esbuild": "^0.25.0", "typescript": "^5.6.0" }
 }
