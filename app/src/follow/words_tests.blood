@@ -12,21 +12,22 @@ test "values that only look alike are told apart" {
 
 test "differences beyond the first few are counted, and a run without a kill says so" {
     let differs = [Difference { route: "r$n", moves: [pathstorm.plan.Move { step: "Asks", stop: .None } for _ in 0..n], what: "taken", expected: "1", got: "2", sources: [] } for n in 1..9u64]
-    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: [] }, .En)
+    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: Map.new() }, .En)
     assert text.contains("It shows after 1 step:\n  1. Asks\n  The plan says: taken = 1\n  The code did:  taken = 2")
     assert text.contains("Further differences (plan / code): 7\n") && text.contains("- Asks, then Asks: taken = 1 / 2\n") && text.contains("- and 2 more")
     assert text.contains("Tried: 8 of 9 moves. No process was killed, so this says nothing about dying halfway.")
 }
 
-test "as JSON a result has the names that the page reads" {
+test "as JSON a result has the names of the contract, and comes back as it was" {
     let r = FollowResult {
-        word: .Differs, played: 8, moves: 9, kills: 2, can_turn_red: .Some(true), stamps: [Stamp { file: "plan.json", sha256: "ab" }], not_played: [Reason { name: "Dies", why: "cannot be done here" }], doubts: [Doubt.Cut.say()]
+        word: .Differs, played: 8, moves: 9, kills: 2, can_turn_red: .Some(true), stamps: as_map([Reason { name: "plan.json", why: "ab" }]), not_played: as_map([Reason { name: "Dies", why: "cannot be done here" }]), doubts: [Doubt.Cut.say()]
         differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }], what: "taken", expected: "1", got: "2", sources: [here("AC3", 5)] }]
+        without_code: [Emptied { file: "a.mjs", shown: .NotShown, why: .Some(Doubt.Cut.say()) }], line_out: LineOut { shown: .Noticed, file: "a.mjs", line: 3, tried: 4 }
     }
-    let v = std.json.Value.parse(follow_json(r))?
-    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "stamps"]
+    let v = std.json.Value.parse(std.json.encode(r))?
+    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "redBy", "withoutCode", "lineOut", "unseenStops", "only", "root", "stamps"]
     assert v.get("word")? == .Str("DIFFERS") && v.get("canTurnRed")? == .Bool(true) && v.get("notPlayed")?.get("Dies")? == .Str("cannot be done here") && v.get("stamps")?.get("plan.json")? == .Str("ab")
-    let first = v.get("differences")?.at(0)?
-    assert first.get("moves")?.at(0)?.get("step")? == .Str("Charges") && first.get("expected")? == .Str("1") && first.get("sources")?.at(0)?.get("line")?.as_u64() == .Some(5)
-    assert v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+    assert v.get("withoutCode")?.at(0)?.get("shown")? == .Str("not shown") && v.get("lineOut")?.get("shown")? == .Str("noticed")
+    assert v.get("differences")?.at(0)?.get("moves")?.at(0)?.get("step")? == .Str("Charges") && v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+    assert std.json.decode<FollowResult>(std.json.encode(r))? == r
 }

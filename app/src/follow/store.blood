@@ -1,21 +1,5 @@
-/// The last result of each plan inside the project, with a stamp of every file it speaks of.
+/// Every file a result speaks of gets a stamp. When one of them changes, the result counts no more.
 namespace pathstorm.follow
-
-@derive(Eq, std.Json)
-pub struct FollowRecord {
-    pub schema: u64
-    pub plan: str
-    /// The settings file, from the project folder.
-    pub settings: str
-    pub finished_at: str
-    pub result: FollowResult
-}
-@derive(Copy, Eq)
-pub enum Change { Changed, Gone }
-@derive(Eq)
-pub struct Stale { pub file: str, pub change: Change }
-/// `result`: what may be shown now. `Unknown` as soon as anything is stale, whatever the record says.
-pub struct Kept { pub record: FollowRecord, pub stale: Vec<Stale>, pub result: FollowResult }
 
 const GONE: str = "gone"
 /// Installed or made by others; not what the driver is made of.
@@ -30,72 +14,33 @@ priv fn files_below(path: str, mut out: Vec<str>) needs { std.sys.Fs } {
     for n in names { files_below("$path/$n", mut out) }
 }
 /// Plan, its words, settings, driver and code; also what is carried into the wrong code, for that is what the driver is made of.
-pub fn stamps_of(root: str, file: str, settings: FollowSettings, plan: pathstorm.plan.PlanFile) -> Vec<Stamp> needs { std.sys.Fs } {
+/// The names start at the folder of the project.
+priv fn stamps_of(home: str, file: str, settings: FollowSettings, plan: pathstorm.plan.PlanFile) -> Map<str, str> needs { std.sys.Fs } {
     let plan_file = below(std.path.parent(file) ?? ".", settings.plan)
     let paths: Vec<str> = [plan_file, below(std.path.parent(plan_file) ?? ".", plan.doc), std.path.normalize(file)]
-    for f in files_in(settings.command, root) { paths.push(below(root, f)) }
-    for f in settings.code { paths.push(below(root, f)) }
-    if settings.broken is .Some(b) { for c in b.carry { files_below(below(root, c), mut paths) } }
-    let stamps: Vec<Stamp> = []
-    for p in paths { let name = std.path.relative(root, p); if !stamps.any({ s => s.file == name }) { stamps.push(Stamp { file: name, sha256: stamp_of(p) }) } }
+    for f in files_in(settings.command, home) { paths.push(below(home, f)) }
+    for f in settings.code { paths.push(below(home, f)) }
+    if settings.broken is .Some(b) { for c in b.carry { files_below(below(home, c), mut paths) } }
+    let stamps: Map<str, str> = Map.new()
+    for p in paths { let name = std.path.relative(home, p); if !stamps.contains(name) { stamps.insert(name, stamp_of(p)) } }
     stamps
 }
-priv fn changed_between(before: Vec<Stamp>, after: Vec<Stamp>) -> Vec<str> {
-    let changed = [s.file.clone() for s in before if !after.contains(s)]
-    for s in after { if !before.contains(s) && !changed.contains(s.file) { changed.push(s.file.clone()) } }
+priv fn changed_between(before: Map<str, str>, after: Map<str, str>) -> Vec<str> {
+    let changed = [f.clone() for f in before.keys_view() if before.lookup(f) != after.lookup(f)]
+    for f in after.keys_view() { if !before.contains(f) { changed.push(f.clone()) } }
     changed
 }
 
-/// The name of a plan as the name of a file.
-priv fn file_name_of(name: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for b in std.bytes.of_str(name) {
-        let plain = b >= 128 || b == '-' || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-        out.push_byte(if plain { b } else { '-' })
-    }
-    let kept = std.bytes.Bytes.into_str_lossy(move out).trim_matches("-")
-    if kept.is_empty() { "plan" } else { kept }
+/// Which files are no longer what they were when this result was made. `file`: the settings file it was made with.
+/// A result without stamps could never become stale, so it always is.
+pub fn FollowResult.stale(r: FollowResult, file: str) -> Vec<str> needs { std.sys.Fs } {
+    if r.stamps.len() == 0 { return [std.path.file_name(file) ?? file.clone()] }
+    let home = below(folder_of_file(file), r.root)
+    [f.clone() for f in r.stamps.keys_view() if stamp_of(below(home, f)) != (r.stamps.lookup(f) ?? "")]
 }
-/// `dir`: the tool's folder in the project. Returns the file.
-pub fn save_follow(dir: str, plan: str, settings_file: str, result: FollowResult) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let folder = "$dir/plans"
-    std.sys.Fs.make_dir_all(folder)?
-    // Results belong to this computer; the plan and the driver are what the project keeps.
-    if !std.sys.Fs.exists("$folder/.gitignore")? { std.sys.write_text("$folder/.gitignore", "*\n")? }
-    let record = FollowRecord {
-        schema: 1, plan: plan.clone(), settings: std.path.relative(std.path.parent(dir) ?? ".", settings_file), finished_at: std.time.format_rfc3339(std.sys.Clock.wall()), result: result.clone()
-    }
-    let file = "$folder/${file_name_of(plan)}.json"
-    std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode_pretty(record)))?
-    file
-}
-priv fn record_in(file: str) -> Option<FollowRecord> needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text(file) ?? ""
-    let read = try std.json.decode<FollowRecord>(text)
-    // Without stamps it could never become stale.
-    if read is .Ok(r) && r.schema == 1 && !r.result.stamps.is_empty() { .Some(r.clone()) } else { .None }
-}
-/// Which files are no longer what they were when the result was saved. `file`: the saved result. `.None`: there is none.
-pub fn staleness(file: str) -> Option<Vec<Stale>> needs { std.sys.Fs } {
-    let .Some(record) = record_in(file) else { return .None }
-    let root = std.path.normalize("${std.path.parent(file) ?? "."}/../..")
-    let stale: Vec<Stale> = []
-    for s in record.result.stamps {
-        let now = stamp_of(below(root, s.file))
-        if now == GONE { stale.push(Stale { file: s.file.clone(), change: .Gone }) } else if now != s.sha256 { stale.push(Stale { file: s.file.clone(), change: .Changed }) }
-    }
-    .Some(stale)
-}
-/// The only way to a saved result.
-pub fn load_follow(file: str) -> Option<Kept> needs { std.sys.Fs } {
-    let .Some(record) = record_in(file) else { return .None }
-    let .Some(stale) = staleness(file) else { return .None }
-    let result = record.result.clone()
-    if !stale.is_empty() {
-        let word = pathstorm.follow.word_text(result.word, .En)
-        result.doubts = [Doubt.Stale { word, files: std.text.join([s.file.clone() for s in stale], ", ") }.say()]
-        result.word = .Unknown
-        result.differences = []
-    }
-    .Some(Kept { record, stale, result })
+/// What an old result is still worth: with one of its files changed it is `Unknown`, whatever it said.
+pub fn FollowResult.today(r: FollowResult, file: str) -> FollowResult needs { std.sys.Fs } {
+    let stale = r.stale(file)
+    if stale.is_empty() { return r.clone() }
+    FollowResult { word: .Unknown, played: r.played, moves: r.moves, kills: r.kills, root: r.root.clone(), stamps: r.stamps.clone(), doubts: [Doubt.Stale { word: word_text(r.word, .En), files: std.text.join(stale, ", ") }.say()] }
 }

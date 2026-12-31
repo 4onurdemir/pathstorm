@@ -25,7 +25,9 @@ pub struct Broken { pub code: str, pub carry: Vec<str> }
 pub struct FollowSettings {
     /// plan.json, from the folder of the settings.
     pub plan: str
-    /// Starts the driver, run in the folder of the project.
+    /// The folder of the project, from the folder of the settings. The command runs there, and `code` and `carry` start there.
+    pub root: str = "."
+    /// Starts the driver.
     pub command: str
     /// The files of the project that do the work. If one changes, an earlier result is stale.
     pub code: Vec<str>
@@ -41,7 +43,7 @@ pub struct FollowSettings {
 @derive(Eq)
 pub struct BadFollow { pub mistakes: Vec<str> }
 
-@derive(Copy, Eq, std.Json)
+@derive(Copy, Eq, std.Json) @std.Json(rename_all: "UPPERCASE")
 pub enum FollowWord { Same, Differs, Unknown }
 @derive(Eq, std.Json)
 pub struct Difference {
@@ -55,9 +57,26 @@ pub struct Difference {
     /// Where the plan says what was expected.
     pub sources: Vec<pathstorm.plan.Source>
 }
+/// What the exam says when something is taken away from the code in a copy of the project.
+@derive(Copy, Eq, std.Json)
+pub enum Shown {
+    /// It turned red, or could not go on: it needs what was taken away.
+    @std.Json(rename: "noticed") Noticed
+    /// It stayed the same, as if nothing had happened.
+    @std.Json(rename: "passes") Passes
+    /// It was tried and nothing can be said.
+    @std.Json(rename: "not shown") NotShown
+    /// Not tried: another proof is there, or the result is not SAME anyway.
+    @std.Json(rename: "not tried") NotTried
+}
+/// One file of the code, emptied in the copy.
 @derive(Eq, std.Json)
-pub struct Stamp { pub file: str, pub sha256: str }
+pub struct Emptied { pub file: str, pub shown: Shown, pub why: Option<pathstorm.plan.Sentence> = .None }
+/// Single lines, taken out one at a time. `file`, `line`: the first one that the exam noticed. `tried`: how many were taken out.
 @derive(Eq, std.Json)
+pub struct LineOut { pub shown: Shown = .NotTried, pub file: str = "", pub line: u64 = 0, pub tried: u64 = 0 }
+/// In JSON it has the names of src/follow/contract.ts.
+@derive(Eq, std.Json) @std.Json(rename_all: "camelCase")
 pub struct FollowResult {
     pub word: FollowWord
     /// The shortest first. With `Unknown`: seen, but not counted.
@@ -68,12 +87,23 @@ pub struct FollowResult {
     pub moves: u64
     /// Processes that were really killed.
     pub kills: u64
-    pub not_compared: Vec<Reason> = []
-    pub not_played: Vec<Reason> = []
+    pub not_compared: Map<str, str> = Map.new()
+    pub not_played: Map<str, str> = Map.new()
     /// Did the exam turn red on `broken`? `.None`: no wrong code was given, and the text says so.
     pub can_turn_red: Option<bool> = .None
-    /// Plan, its words, settings, driver and code, as they were.
-    pub stamps: Vec<Stamp>
+    /// What it noticed there.
+    pub red_by: Option<Difference> = .None
+    /// Does the exam need the code at all? One entry for each file of `code`.
+    pub without_code: Vec<Emptied> = []
+    pub line_out: LineOut = LineOut {}
+    /// Deaths inside a step after which the plan sees nothing new: nobody can tell whether the driver stood at the right place.
+    pub unseen_stops: u64 = 0
+    /// Only these routes were asked for.
+    pub only: Vec<str> = []
+    /// The folder of the project, from the folder of the settings. The names in `stamps` start there.
+    pub root: str = "."
+    /// SHA-256 of plan, its words, settings, driver and code, as they were.
+    pub stamps: Map<str, str>
 }
 
 /// The user has asked to stop. Everything is cleaned up.

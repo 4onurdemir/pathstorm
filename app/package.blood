@@ -5,6 +5,6 @@ Package {
     toolchain: "0.0.28"
     entry: "pathstorm.main"
     caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler]
-    // Only `kill`: std signals one process, and a death has to take the whole group.
-    ffi: Ffi { symbols: ["kill"] }
+    // `kill`: std signals one process, and a death has to take the whole group. `clonefile`: a whole project as a copy in no time (macOS).
+    ffi: Ffi { symbols: ["kill", "clonefile"] }
 }

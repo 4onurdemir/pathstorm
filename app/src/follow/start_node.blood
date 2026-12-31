@@ -1,0 +1,104 @@
+/// `follow --init node`. The parts between "// <name" and "// name>" are written anew for a plan of the reader's own.
+namespace pathstorm.follow
+
+const NODE_CODE: str = r#"/** A small sample: an order is paid once, although the process can die at any moment. Put your own code in its place. */
+import { DatabaseSync } from 'node:sqlite'
+
+export function openShop(file) {
+  const db = new DatabaseSync(file)
+  db.exec("CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'Open')")
+  return db
+}
+/** The customer pays. It is written down first; the worker does the rest. */
+export function ask(db, order) {
+  const asked = db.prepare("UPDATE orders SET state = 'Asked' WHERE id = ? AND state = 'Open'").run(order)
+  return asked.changes === 1 ? 'one moment' : 'on its way'
+}
+/** The worker asks the bank with the number of the order as the key, and then writes down that the order is paid. */
+export async function work(db, bank) {
+  const order = db.prepare("SELECT id FROM orders WHERE state = 'Asked'").get()
+  if (!order) return
+  await bank.charge({ key: order.id, amount: 100 })
+  db.prepare("UPDATE orders SET state = 'Paid' WHERE id = ?").run(order.id)
+}
+"#
+
+const NODE_DRIVER: str = r#"/**
+ * Lets `pathstorm follow` play plan.json on the real code. Change the parts marked CHANGE; the rest is the talk with the tool.
+ * The code knows nothing of this: what it calls outside is handed to it, and the stand-in for that decides where the code stands still.
+ * The tool does the killing. Never let anything here repair or guess: what is said has to come from the code and from the store.
+ */
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
+
+const tmp = process.env.PATHSTORM_TMP
+/** Your code, from the folder the tool starts us in. The same driver has to run other versions of it, too. */
+const load = (file) => import(pathToFileURL(resolve(file)).href)
+// A new line first: the project may have printed half a line before.
+const say = (reply) => process.stdout.write(`\n${JSON.stringify(reply)}\n`)
+/** Set by a stop inside a step: says where we are and never comes back. The tool kills this process then. */
+let standStill = null
+
+// CHANGE: load your code, open its store in the folder tmp, and put stand-ins in the place of everything outside.
+// <world
+import { DatabaseSync } from 'node:sqlite'
+const { openShop, ask, work } = await load('pay.mjs')
+let db
+function open(fresh) {
+  db?.close()
+  db = openShop(join(tmp, 'shop.db'))
+  if (fresh) db.exec("INSERT INTO orders (id) VALUES ('order-1')")
+}
+/** The keys the bank took money for stand in a file, for a bank does not forget when our process dies. */
+const bankFile = join(tmp, 'bank'), taken = () => (existsSync(bankFile) ? readFileSync(bankFile, 'utf8').trim().split('\n') : [])
+let asked = null
+const bank = {
+  async charge({ key }) {
+    asked = { with_key: Boolean(key) }
+    if (!key || !taken().includes(key)) appendFileSync(bankFile, `${key}\n`)
+    // The bank has the money, and our code does not know it yet.
+    await standStill?.()
+  },
+}
+// world>
+
+// CHANGE: one line for each step of the plan. It calls the real code and says what came out, with the names of the plan.
+const steps = {
+// <steps
+  CustomerPays: () => ({ 'one moment': 'OneMoment', 'on its way': 'OnItsWay' })[ask(db, 'order-1')],
+  WorkerRuns: async () => { asked = null; await work(db, bank); return asked ? { name: 'BankAsked', parts: asked } : 'Nothing' },
+// steps>
+}
+
+// CHANGE: every fact and note of the plan, read from the store and the stand-ins, over a connection of its own.
+function status() {
+// <status
+  const look = new DatabaseSync(join(tmp, 'shop.db'), { readOnly: true }), { state } = look.prepare("SELECT state FROM orders WHERE id = 'order-1'").get(), times = taken().length
+  look.close()
+  return { facts: { order: state, bank: times ? 'Taken' : 'Nothing' }, notes: { taken: ['Never', 'Once', 'Twice'][times] ?? `${times} times` } }
+// status>
+}
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, do: what, step, stop } = JSON.parse(line), hold = () => { say({ id, stopped: stop }); return new Promise(() => {}) }
+  try {
+    // For "start" the tool has emptied tmp. For "resume" tmp holds what the dead process has left: open it and change nothing.
+    if (what !== 'step') { standStill = null; await open(what === 'start'); say({ id, status: await status() }); continue }
+    standStill = stop === 'after-answer' ? hold : null
+    const answer = await steps[step]()
+    // All is written, and nobody has heard an answer yet.
+    if (stop === 'after-write') await hold()
+    say({ id, answer, status: await status() })
+  } catch (e) { say({ id, error: String(e?.message ?? e) }) }
+}
+"#
+
+const NODE_WORLD: str = r#"// const { pay } = await load('src/pay.mjs')
+async function open(fresh) {
+  // fresh: an empty store at the start of the plan. Not fresh: what a dead process has left; open it as your program does when it starts.
+  throw new Error('open() is not written yet')
+}
+// const bank = { async charge(order) { /* write down in tmp that it happened */ await standStill?.() } }
+"#

@@ -1,0 +1,62 @@
+/// `follow --init`: a driver and its settings to start from. Beside the plan of `plan --init` it runs as it is, on a small sample. For a plan
+/// of the reader's own it has a place for each of its steps, facts and notes, and says "not written yet" until they are filled.
+namespace pathstorm.follow
+
+@derive(Copy, Eq)
+pub enum Speech { Node, Php, Python }
+pub fn Speech.of(name: str) -> Option<Speech> { match name { "node" => .Some(.Node), "php" => .Some(.Php), "python" => .Some(.Python), _ => .None } }
+
+/// The name of the sample plan: only its driver is complete.
+const SAMPLE: str = "paying-for-an-order"
+
+/// The files to write: name and content. `settings`: the name of the settings file. The plan is "plan.json" beside them.
+pub fn start_files(speech: Speech, plan: pathstorm.plan.PlanFile, settings: str) -> Vec<(str, str)> {
+    let (driver, code, command) = match speech {
+        .Node => ("driver.mjs", "pay.mjs", "node --disable-warning=ExperimentalWarning driver.mjs")
+        .Php => ("driver.php", "pay.php", "php driver.php")
+        .Python => ("driver.py", "pay.py", "python3 driver.py")
+    }
+    let whole = match speech { .Node => NODE_DRIVER, .Php => PHP_DRIVER, .Python => PYTHON_DRIVER }
+    let sample = plan.name == SAMPLE
+    let mark = if speech == .Python { "#" } else { "//" }
+    for (name, own) in [("world", match speech { .Node => NODE_WORLD, .Php => PHP_WORLD, .Python => PYTHON_WORLD }), ("steps", steps_text(speech, plan)), ("status", status_text(speech, plan))] {
+        whole = put_between(whole, "$mark <$name\n", "$mark $name>\n", if sample { Option<str>.None } else { .Some(own.clone()) })
+    }
+    let files: Vec<(str, str)> = [(driver, whole)]
+    if sample { files.push((code.clone(), match speech { .Node => NODE_CODE, .Php => PHP_CODE, .Python => PYTHON_CODE })) }
+    let names = if sample { std.json.encode(code) } else { "\"CHANGE: the files of your code that do the work\"" }
+    files.push((settings.clone(), "{\n  \"plan\": \"plan.json\",\n  \"command\": ${std.json.encode(command)},\n  \"code\": [$names],\n  \"timeoutSeconds\": 20\n}\n"))
+    files
+}
+/// Takes the two marks out, and puts `own` between them if there is one.
+priv fn put_between(text: str, from: str, to: str, own: Option<str>) -> str {
+    let a = text.find(from) ?? 0
+    let b = text.find(to) ?? 0
+    let inside = if own is .Some(o) { o.clone() } else { text[a + from.len()..b].clone() }
+    "${text[0..a]}$inside${text[b + to.len()..text.len()]}"
+}
+priv fn steps_text(speech: Speech, plan: pathstorm.plan.PlanFile) -> str {
+    let out = ""
+    for s in plan.steps {
+        // The first answer means that nothing happens; any step may give it.
+        let answers = [a.clone() for a in s.answers]
+        answers.push(if plan.answers.is_empty() { "Nothing" } else { plan.answers[0].name.clone() })
+        let hint = "answers: ${std.text.join(answers, ", ")}"
+        let name = std.json.encode(s.name)
+        out.push(match speech {
+            .Node => "  $name: () => { throw new Error('${s.name} is not written yet') }, // $hint\n"
+            .Php => "    $name => fn () => throw new Exception('${s.name} is not written yet'), // $hint\n"
+            .Python => "    $name: lambda: not_yet(${std.json.encode(s.name)}),  # $hint\n"
+        })
+    }
+    out
+}
+priv fn slots_text(slots: Vec<pathstorm.plan.Slot>) -> str { std.text.join(["${std.json.encode(s.name)}: ${std.text.join([v.json() for v in s.values], " | ")}" for s in slots], ", ") }
+priv fn status_text(speech: Speech, plan: pathstorm.plan.PlanFile) -> str {
+    let hint = "facts: { ${slots_text(plan.facts)} }, notes: { ${slots_text(plan.notes)} }"
+    match speech {
+        .Node => "  // $hint\n  throw new Error('status() is not written yet')\n"
+        .Php => "    // $hint\n    throw new Exception('$$status is not written yet');\n"
+        .Python => "    # $hint\n    not_yet(\"status\")\n"
+    }
+}

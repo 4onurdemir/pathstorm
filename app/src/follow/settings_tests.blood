@@ -1,10 +1,10 @@
 namespace pathstorm.follow
 
 /// What is wrong with this settings file, one mistake per line.
-fn mistakes_in(dir: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { mistakes_from("$dir/follow.json", text, dir)? }
-fn mistakes_from(file: str, text: str, root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+fn mistakes_in(dir: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { mistakes_from("$dir/follow.json", text)? }
+fn mistakes_from(file: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.write_text(file, text)?
-    try { let _ = read_follow(file, root)?; "" } catch { BadFollow { mistakes } => std.text.join(mistakes, "\n") }
+    try { let _ = read_follow(file)?; "" } catch { BadFollow { mistakes } => std.text.join(mistakes, "\n") }
 }
 
 test "the settings of the example are read as they are" {
@@ -14,7 +14,7 @@ test "the settings of the example are read as they are" {
         defer std.r#test.TempDir.close(move tmp)?
         lay_out(tmp.path(), Given {})?
         copy_entry("$root/follow.json", "${tmp.path()}/follow.json")?
-        let s = read_follow("${tmp.path()}/follow.json", tmp.path())?
+        let s = read_follow("${tmp.path()}/follow.json")?
         assert s == FollowSettings { plan: "plan.json", command: "node --disable-warning=ExperimentalWarning driver.mjs", code: ["code/pay.mjs"], broken: .Some(Broken { code: "code-broken", carry: ["driver.mjs"] }) }
         assert files_in(s.command, tmp.path()) == ["driver.mjs"]
     }
@@ -38,7 +38,7 @@ test "all mistakes are named at once" {
         for part in ["plan: a text", "command: a text", "code: a list of files"] { assert empty.contains(part) }
         assert mistakes_in(tmp.path(), "{")?.contains("is not valid JSON")
         assert mistakes_in(tmp.path(), "[]")?.contains("an object is needed")
-        assert (try read_follow("${tmp.path()}/other.json", tmp.path())).is_err()
+        assert (try read_follow("${tmp.path()}/other.json")).is_err()
     }
 }
 
@@ -61,8 +61,10 @@ test "the plan is found from the folder of the settings, everything else from th
         let deep = "${tmp.path()}/tests/follow"
         std.sys.Fs.make_dir_all(deep)?
         let text = "{\"plan\": \"../../plan.json\", \"command\": \"node 'driver.mjs'\", \"code\": [\"code/pay.mjs\"]}"
-        assert mistakes_from("$deep/follow.json", text, tmp.path())? == ""
-        assert mistakes_from("$deep/follow.json", text, deep)?.contains("command: none of its words")
+        assert mistakes_from("$deep/follow.json", text.replace("{", "{\"root\": \"../..\", "))? == ""
+        assert read_follow("$deep/follow.json")?.home("$deep/follow.json") == std.sys.Fs.resolve(tmp.path())?
+        assert mistakes_from("$deep/follow.json", text)?.contains("If the project is another folder, name it as \"root\"")
+        assert mistakes_from("$deep/follow.json", text.replace("{", "{\"root\": \"nowhere\", "))?.contains("root: there is no folder nowhere")
         // The help is a file that would be read, if the project were there.
         assert !mistakes_in(tmp.path(), FOLLOW_HELP)?.contains("unknown")
     }

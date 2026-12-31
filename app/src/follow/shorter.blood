@@ -17,11 +17,10 @@ priv fn exits_of(routes: Vec<pathstorm.plan.Route>) -> Map<str, Vec<(u64, u64)>>
     }
     exits
 }
-/// The shortest way over moves of these routes to the last of `turns`, and that one. `.None`: it is not shorter.
-priv fn shorter(routes: Vec<pathstorm.plan.Route>, id: str, turns: Vec<pathstorm.plan.Turn>) -> Option<pathstorm.plan.Route> {
+/// The shortest way over moves of these routes to the last of `turns`, and that one. `.None`: it is not shorter. `exits`: from `exits_of`.
+priv fn shorter(routes: Vec<pathstorm.plan.Route>, exits: Map<str, Vec<(u64, u64)>>, id: str, turns: Vec<pathstorm.plan.Turn>) -> Option<pathstorm.plan.Route> {
     let last = turns[turns.len() - 1]
     let goal = place_of(last.from)
-    let exits = exits_of(routes)
     // Each situation with the one before it and the move between them, in the order they are met.
     let start = place_of(turns[0].from)
     let queue: Vec<str> = [start.clone()]
@@ -38,5 +37,5 @@ priv fn shorter(routes: Vec<pathstorm.plan.Route>, id: str, turns: Vec<pathstorm
     let way: Vec<pathstorm.plan.Turn> = [last.clone()]
     let at = goal.clone()
     while before.lookup(at) is .Some(step) { way.insert(0, routes[step.1].turns[step.2].clone()) ?? (); at = step.0.clone() }
-    if at == start && way.len() < turns.len() { .Some(pathstorm.plan.Route { id: "$id-short", turns: way }) } else { .None }
+    if at == start && way.len() < turns.len() { .Some(pathstorm.plan.Route { id: id.clone(), turns: way }) } else { .None }
 }

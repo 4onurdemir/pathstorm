@@ -34,6 +34,16 @@ pub enum Doubt {
     ChangedMeanwhile { files: str }
     Stale { word: str, files: str }
     Output { text: str }
+    Only { ways: u64, of: u64 }
+    /// `code` holds a file that the exam does not need.
+    PassesWithout { file: str }
+    NoLineMissed { tried: u64 }
+    /// A promise speaks of something that is not compared.
+    PromiseUnseen { promise: str, names: str }
+    TooMuchToCopy { files: u64, megabytes: u64 }
+    NoCopy { why: str }
+    NotTheSameInCopy
+    CopyFails { en: str, tr: str }
 }
 
 pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
@@ -67,6 +77,14 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .NotRed(code) => both_ways("The code that is known to be wrong ($code) was not told apart from the plan, so a good result says nothing.", "Hatalı olduğu bilinen kodda ($code) hiçbir fark görülmedi; bu yüzden iyi bir sonuç da bir şey göstermez.")
         .ChangedMeanwhile(files) => both_ways("These files changed while the exam was running: $files", "Sınav sürerken şu dosyalar değişti: $files")
         .Stale { word, files } => both_ways("An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
+        .Only { ways, of } => both_ways("Only $ways of $of ways were played, as asked.", "İstendiği gibi $of yolun yalnız $ways tanesi denendi.")
+        .PassesWithout(file) => both_ways("This exam also passes when the content of $file is deleted, so it does not test that code.", "Bu sınav $file dosyasının içi silinince de geçiyor, yani o kodu denemiyor.")
+        .NoLineMissed(tried) => both_ways("$tried lines of the code were taken out one at a time, and the exam missed none of them. So it may run the code and not look at what it did. If it does look, show it with a wrong version of the code (\"broken\" in the settings).", "Kodun $tried satırı tek tek çıkarıldı, sınav hiçbirinin yokluğunu fark etmedi. Yani kodu çalıştırıp ne yaptığına bakmıyor olabilir. Bakıyorsa bunu hatalı bir sürümle gösterin (ayarlarda \"broken\").")
+        .PromiseUnseen { promise, names } => both_ways("$promise speaks of $names, which is not compared. So the code can break this promise unseen.", "$promise sözü $names hakkında, ama bu karşılaştırılmıyor. Kod bu sözü kimse görmeden bozabilir.")
+        .TooMuchToCopy { files, megabytes } => if megabytes == 0 { both_ways("the project has more than $files files, too many to copy", "projede $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("the project has $megabytes MB in $files files, too much to copy", "projede $files dosyada $megabytes MB var, kopyalamak için çok") }
+        .NoCopy(why) => both_ways("the copy could not be made ($why)", "kopya yapılamadı ($why)")
+        .NotTheSameInCopy => both_ways("the exam already differs in an unchanged copy, so the project cannot be moved", "sınav değiştirilmemiş kopyada bile farklı çıkıyor, yani proje başka yerde çalışmıyor")
+        .CopyFails { en, tr } => both_ways("Not shown whether the exam needs the code: $en", "Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: $tr")
         .Output(text) => both_ways("Last output of the driver: $text", "Sürücünün son çıktısı: $text")
     }
 }

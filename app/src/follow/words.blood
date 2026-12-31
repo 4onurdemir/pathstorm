@@ -67,19 +67,47 @@ priv fn differences_text(r: FollowResult, lang: pathstorm.plan.Lang, mut out: Ve
     if more > FEW { out.push(pick(lang, "- and ${more - FEW} more", "- ve ${more - FEW} tane daha")) }
     out.push("")
 }
-priv fn reasons_text(title: str, none: str, given: Vec<Reason>, mut out: Vec<str>) {
-    if given.is_empty() { out.push("$title: $none."); return }
+priv fn reasons_text(title: str, none: str, given: Map<str, str>, mut out: Vec<str>) {
+    if given.len() == 0 { out.push("$title: $none."); return }
     out.push("$title:")
-    for r in given { out.push("- ${r.name}: ${r.why}") }
+    for name in given.keys_view() { out.push("- $name: ${given.lookup(name) ?? ""}") }
 }
-priv fn red_text(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
-    let ask = pick(lang, "Can this exam find a mistake?", "Bu sınav hata bulabiliyor mu?")
-    let told = match r.can_turn_red {
-        .Some(true) => pick(lang, "Yes: on the code that is known to be wrong it found one.", "Evet: hatalı olduğu bilinen kodda buldu.")
-        .Some(false) => pick(lang, "Not shown: on the code that is known to be wrong it found none.", "Gösterilemedi: hatalı olduğu bilinen kodda hiçbir şey bulmadı.")
-        .None => pick(lang, "Not shown: no code that is known to be wrong was given (\"broken\" in the settings).", "Gösterilmedi: hatalı olduğu bilinen bir kod verilmedi (ayarlarda \"broken\").")
+/// What was seen of the exam itself: does it need the code, and can it find a mistake? Empty if nobody looked.
+pub fn proof_lines(r: FollowResult, lang: pathstorm.plan.Lang) -> Vec<str> {
+    let out: Vec<str> = []
+    let needed = [f.file.clone() for f in r.without_code if f.shown == .Noticed]
+    if !needed.is_empty() {
+        let files = std.text.join(needed, ", ")
+        out.push(pick(lang, "Does this exam need the code? Yes: in a copy of the project it noticed when the content of $files was deleted.", "Bu sınav koda bakıyor mu? Evet: projenin kopyasında $files dosyasının içi silinince fark etti."))
     }
-    "$ask $told"
+    let said: Vec<str> = []
+    for f in r.without_code { if f.shown == .NotShown && f.why is .Some(why) { note(mut said, why.text(lang)) } }
+    out.append_cloned(said)
+    if r.played == 0 || !r.only.is_empty() { return out }
+    let ask = pick(lang, "Can this exam find a mistake?", "Bu sınav hata bulabiliyor mu?")
+    let none = pick(lang, "No code that is known to be wrong was given (\"broken\" in the settings).", "Hatalı olduğu bilinen bir kod verilmedi (ayarlarda \"broken\").")
+    let line = r.line_out
+    let told = match r.can_turn_red {
+        .Some(true) => {
+            let what = if r.red_by is .Some(d) { " (${what_of(d, lang)} = ${d.expected} / ${d.got})" } else { "" }
+            pick(lang, "Yes: on the code that is known to be wrong it found one$what.", "Evet: hatalı olduğu bilinen kodda buldu$what.")
+        }
+        .Some(false) => pick(lang, "Not shown: on the code that is known to be wrong it found none.", "Gösterilemedi: hatalı olduğu bilinen kodda hiçbir şey bulmadı.")
+        .None => match line.shown {
+            .Noticed => pick(lang, "A small one, yes: with line ${line.line} of ${line.file} taken out it turned red. $none", "Küçük bir hatayı buldu: ${line.file} dosyasının ${line.line}. satırı çıkarılınca kaldı. $none")
+            .NotShown if line.tried > 0 => pick(lang, "Not shown: ${line.tried} lines of the code were taken out one at a time, and it missed none of them before the time was up. $none", "Gösterilemedi: kodun ${line.tried} satırı tek tek çıkarıldı, süre dolana kadar hiçbirini fark etmedi. $none")
+            _ => pick(lang, "Not shown. $none", "Gösterilmedi. $none")
+        }
+    }
+    out.push("$ask $told")
+    out
+}
+/// What this exam cannot see, whatever its result is.
+pub fn blind_lines(r: FollowResult, lang: pathstorm.plan.Lang) -> Vec<str> {
+    let out = [pick(lang, "This exam never tries two things at the very same moment, nor anything the plan does not speak of. It believes what the driver says it has read, so read the driver, too.", "Bu sınav iki işi tam aynı anda hiç denemez; planın sözünü etmediği şeylere de bakmaz. Sürücünün \"okudum\" dediğine inanır; bu yüzden sürücüyü de okuyun.")]
+    let n = r.unseen_stops
+    if n == 0 { return [out[0].clone()] }
+    [out[0].clone(), pick(lang, "In $n moves the process is killed inside a step at a point where nothing has changed yet for the plan. Whether the driver stood at the right place there cannot be seen.", "$n harekette süreç, plan için henüz hiçbir şey değişmemişken adımın ortasında öldürülüyor. Sürücünün orada doğru yerde durup durmadığı görülemez.")]
 }
 
 pub fn follow_text(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
@@ -95,9 +123,10 @@ pub fn follow_text(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
     out.push("${pick(lang, "Tried: ${r.played} of ${r.moves} moves.", "Denenen: ${r.moves} hareketin ${r.played} tanesi.")} $kills")
     reasons_text(pick(lang, "Not tried", "Denenmeyen"), pick(lang, "no move was left out by the settings", "ayarlarda dışarıda bırakılan hareket yok"), r.not_played, mut out)
     reasons_text(pick(lang, "Not compared", "Karşılaştırılmayan"), pick(lang, "every fact, note and answer of the plan was compared", "plandaki bütün olgular, notlar ve cevaplar karşılaştırıldı"), r.not_compared, mut out)
-    out.push(pick(lang, "This exam never tries two things at the very same moment, nor anything the plan does not speak of.", "Bu sınav iki işi tam aynı anda hiç denemez; planın sözünü etmediği şeylere de bakmaz."))
-    if r.played > 0 { out.push(red_text(r, lang)) }
-    let files = [r.stamps[i].file.clone() for i in 0..std.num.min(r.stamps.len(), FILES)]
+    for l in blind_lines(r, lang) { out.push(l.clone()) }
+    for l in proof_lines(r, lang) { out.push(l.clone()) }
+    let names = r.stamps.keys_view()
+    let files = [names[i].clone() for i in 0..std.num.min(names.len(), FILES)]
     let rest = if r.stamps.len() > FILES { ", +${r.stamps.len() - FILES}" } else { "" }
     if !files.is_empty() { out.push("${pick(lang, "Counts only as long as these files stay as they are:", "Yalnız şu dosyalar böyle kaldıkça geçerli:")} ${std.text.join(files, ", ")}$rest") }
     std.text.join(out, "\n")

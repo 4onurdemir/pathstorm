@@ -9,6 +9,11 @@ pub layer Interrupt.Signals(w: view std.sys.SignalWatcher): Interrupt needs { st
     fn asked() -> bool { (std.sys.Signals.try_recv(w) ?? .None).is_some() }
 }
 
+/// What the exam is doing, for somebody who waits. One line at a time.
+pub service Progress { fn say(what: pathstorm.plan.Sentence) }
+pub layer Progress.None: Progress { fn say(_what: pathstorm.plan.Sentence) {} }
+pub layer Progress.Lines(lang: view pathstorm.plan.Lang): Progress needs { std.sys.Stdio } { fn say(what: pathstorm.plan.Sentence) { std.sys.Stdio.eprintln(what.text(lang)) } }
+
 const MS: u64 = 1_000_000
 /// How long a process may take to be gone after a kill.
 const GONE_MS: u64 = 2000

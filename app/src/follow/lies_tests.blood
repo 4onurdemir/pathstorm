@@ -2,7 +2,7 @@
 namespace pathstorm.follow
 
 /// `word`: `.None` if it may be the one or the other, but never `Same`. `says`: what is told about it.
-fn must_fail(g: Given, word: Option<FollowWord>, says: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Groups, Interrupt, std.test.Asserts } fails { BadFollow, Interrupted, std.sys.IoError } {
+fn must_fail(g: Given, word: Option<FollowWord>, says: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Groups, Clones, Interrupt, std.test.Asserts } fails { BadFollow, Interrupted, std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("lie")?
     defer std.r#test.TempDir.close(move tmp)?
     let r = play_all(tmp.path(), g)?
@@ -12,7 +12,7 @@ fn must_fail(g: Given, word: Option<FollowWord>, says: str) needs { std.sys.Fs, 
 }
 
 test "the mirror, which all lies below are made from, would pass: so it is the lie that is found" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), liar("mirror"))?
@@ -21,7 +21,7 @@ test "the mirror, which all lies below are made from, would pass: so it is the l
     }
 }
 test "printing between the lines does not disturb" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), liar("chatty"))?
@@ -29,35 +29,35 @@ test "printing between the lines does not disturb" {
     }
 }
 test "a mirror that never calls the code is found out by the code that is known to be wrong" {
-    provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { code: "code/pay.mjs", broken: "{\"code\": \"code-broken\", \"carry\": [\"liar.mjs\"]}", ..liar("mirror") }, .Some(.Unknown), "(code-broken) was not told apart")? }
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { code: "code/pay.mjs", broken: "{\"code\": \"code-broken\", \"carry\": [\"liar.mjs\"]}", ..liar("mirror") }, .Some(.Unknown), "(code-broken) was not told apart")? }
 }
-test "a driver that always reports the start and that nothing happened" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("all-constant"), .Some(.Differs), "\"record\" was None in every reply")? } }
-test "a driver that gives the answers of the plan and always the same status" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("constant"), .Some(.Unknown), "\"record\" was None in every reply although the plan changes it")? } }
-test "a driver that says that it is not written yet" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("not-done"), .Some(.Unknown), "reported an error at \"start\": not implemented")? } }
-test "a driver that does nothing and leaves the answer out" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("skips-steps"), .Some(.Unknown), "did not say what the answer to \"Charges\" was")? } }
-test "a driver that never replies" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("silent") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }
-test "a driver that does the whole step when it should stand still" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("ignores-stop"), .Some(.Unknown), "asked to stand still inside \"Asks:after-write\" and did not say")? } }
-test "a driver that stands still somewhere else" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("says-the-other-stop"), .Some(.Unknown), "asked to stand still inside")? } }
-test "a driver that says that it stands still but has not begun" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("stops-before"), .Some(.Differs), "")? } }
-test "a driver that says that it stands still and goes on in silence" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("goes-on"), .None, "and then went on")? } }
-test "a driver that says that it stands still and then answers" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("goes-on-aloud"), .None, "and then went on")? } }
-test "a driver that ends by itself before it can be killed" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("leaves-by-itself"), .Some(.Unknown), "ended by itself at \"Asks:after-write\" (exit 0)")? } }
-test "a driver with a child that outlives the kill" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("leaves-a-child"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
-test "a driver with a process that nobody owns and that outlives the kill" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("leaves-a-daemon"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
-test "a driver with an unmarked process that outlives the kill and holds the output" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("leaves-an-orphan"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (not known which")? } }
-test "a driver that leaves a note out of the status" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("lacks-a-note"), .Some(.Unknown), "status at \"start\" lacks what the plan has: taken")? } }
-test "a driver that reports something that the plan does not have" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("knows-more"), .Some(.Unknown), "has what the plan does not know: colour")? } }
-test "a driver that says anything" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("random"), .None, "")? } }
-test "a driver that keeps something from way to way" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("forgets-to-start"), .Some(.Unknown), "does not begin where the plan begins: record should be None and is Paid")? } }
-test "a driver that is wrong in another way each time" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("wanders"), .Some(.Unknown), "gave something else the second time: Asks, Charges")? } }
-test "a kill that would only reach a program on this side is not taken for a death" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(liar("mirror docker exec"), .Some(.Unknown), "goes through \"docker\"")? } }
+test "a driver that always reports the start and that nothing happened" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("all-constant"), .Some(.Differs), "\"record\" was None in every reply")? } }
+test "a driver that gives the answers of the plan and always the same status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("constant"), .Some(.Unknown), "\"record\" was None in every reply although the plan changes it")? } }
+test "a driver that says that it is not written yet" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("not-done"), .Some(.Unknown), "reported an error at \"start\": not implemented")? } }
+test "a driver that does nothing and leaves the answer out" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("skips-steps"), .Some(.Unknown), "did not say what the answer to \"Charges\" was")? } }
+test "a driver that never replies" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("silent") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }
+test "a driver that does the whole step when it should stand still" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("ignores-stop"), .Some(.Unknown), "asked to stand still inside \"Asks:after-write\" and did not say")? } }
+test "a driver that stands still somewhere else" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("says-the-other-stop"), .Some(.Unknown), "asked to stand still inside")? } }
+test "a driver that says that it stands still but has not begun" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("stops-before"), .Some(.Differs), "")? } }
+test "a driver that says that it stands still and goes on in silence" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("goes-on"), .None, "and then went on")? } }
+test "a driver that says that it stands still and then answers" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("goes-on-aloud"), .None, "and then went on")? } }
+test "a driver that ends by itself before it can be killed" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-by-itself"), .Some(.Unknown), "ended by itself at \"Asks:after-write\" (exit 0)")? } }
+test "a driver with a child that outlives the kill" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-a-child"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
+test "a driver with a process that nobody owns and that outlives the kill" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-a-daemon"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
+test "a driver with an unmarked process that outlives the kill and holds the output" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-an-orphan"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (not known which")? } }
+test "a driver that leaves a note out of the status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("lacks-a-note"), .Some(.Unknown), "status at \"start\" lacks what the plan has: taken")? } }
+test "a driver that reports something that the plan does not have" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("knows-more"), .Some(.Unknown), "has what the plan does not know: colour")? } }
+test "a driver that says anything" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("random"), .None, "")? } }
+test "a driver that keeps something from way to way" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("forgets-to-start"), .Some(.Unknown), "does not begin where the plan begins: record should be None and is Paid")? } }
+test "a driver that is wrong in another way each time" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("wanders"), .Some(.Unknown), "gave something else the second time: Asks, Charges")? } }
+test "a kill that would only reach a program on this side is not taken for a death" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("mirror docker exec"), .Some(.Unknown), "goes through \"docker\"")? } }
 
 test "when nothing that changes is compared, right answers are not enough" {
     let why = "\"is not looked at here\""
-    provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { more: "\"notCompared\": {\"record\": $why, \"taken\": $why}, ", ..liar("constant") }, .Some(.Unknown), "Nothing was compared that changes in the plan")? }
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { more: "\"notCompared\": {\"record\": $why, \"taken\": $why}, ", ..liar("constant") }, .Some(.Unknown), "Nothing was compared that changes in the plan")? }
 }
 test "what is left out by the settings is named, and then the answer is not SAME" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         let r = play_all(tmp.path(), Given { more: "\"notPlayed\": {\"Charges:after-answer\": \"cannot be stopped there yet\"}, ", ..liar("mirror") })?
@@ -67,7 +67,7 @@ test "what is left out by the settings is named, and then the answer is not SAME
     }
 }
 test "names that the plan does not have are refused" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         let given = Given { more: "\"notPlayed\": {\"Chargse\": \"is written wrongly here\"}, \"notCompared\": {\"token\": \"is not in the plan\"}, ", ..liar("mirror") }
@@ -76,7 +76,7 @@ test "names that the plan does not have are refused" {
     }
 }
 test "a driver that is gone before it is killed: its end is no kill" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("lie")?
         defer std.r#test.TempDir.close(move tmp)?
         lay_out(tmp.path(), liar("leaves-when-idle"))?
@@ -86,4 +86,4 @@ test "a driver that is gone before it is killed: its end is no kill" {
         assert r.word == .Unknown && r.kills == 0 && doubts_text(r).contains("The process could not be killed at \"Dies\"")
     }
 }
-test "a driver that closes its output and stays" { provide { std.sys.Host, Groups, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("shuts-up") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }
+test "a driver that closes its output and stays" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("shuts-up") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }

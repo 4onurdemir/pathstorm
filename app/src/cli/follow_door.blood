@@ -1,0 +1,102 @@
+/// Connects `follow` to the command surface.
+namespace pathstorm.cli
+
+fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.Lang) -> Outcome
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Signals, pathstorm.follow.Groups, pathstorm.follow.Clones } {
+    let settings = try { pathstorm.follow.read_follow(file)? } catch { pathstorm.follow.BadFollow { mistakes } => { return bad_plan(file, mistakes, lang) } }
+    let plan_file = settings.plan_file(file)
+    try {
+        let plan = pathstorm.plan.read_plan(plan_file)?
+        let result = pathstorm.plan.explore_plan(plan, folder_of(plan_file), pathstorm.plan.Limits {})?
+        let routes = pathstorm.plan.routes_of(plan, pathstorm.plan.Limits {})?
+        let last = last_result(project, "follow", file)
+        let earlier = if last is .Some(l) { follow_in(l.result) } else { Option<pathstorm.page.FollowShown>.None }
+        let wish = pathstorm.follow.Wish { only: only.clone(), earlier: if earlier is .Some(e) { .Some(e.result.clone()) } else { .None } }
+        let r = provide { pathstorm.follow.Progress.Lines(lang) } { pathstorm.follow.follow(plan, result, routes, settings, file, wish)? }
+        let text = pathstorm.follow.follow_text(r, lang)
+        // The moves above can be the short way to the same place; the way itself has the name.
+        if r.word == .Differs { let id = r.differences[0].route; text.push(lang.say("\n\nTo play only this again: pathstorm follow $file --only $id", "\n\nYalnız bunu yeniden oynatmak için: pathstorm follow $file --only $id")) }
+        let words = words_of(plan, folder_of(plan_file))
+        Outcome { code: match r.word { .Same => OK, .Differs => FOUND, .Unknown => UNSURE }, text, json: std.json.encode(pathstorm.page.FollowShown { name: plan.name.clone(), sentences: plan.said(words), result: r }) }
+    } catch {
+        pathstorm.plan.BadPlan { mistakes } => bad_plan(plan_file, mistakes, lang)
+        pathstorm.follow.BadFollow { mistakes } => bad_plan(file, mistakes, lang)
+        // No JSON object: there is no result to keep.
+        pathstorm.follow.Interrupted {} => Outcome { code: UNSURE, text: lang.say("Stopped. There is no result, and nothing was left behind.", "Durduruldu. Sonuç yok, geride bir şey kalmadı."), json: "null" }
+        std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${kind.message()}" }
+    }
+}
+
+/// `.None`: another version wrote it.
+fn follow_in(result: std.json.Value) -> Option<pathstorm.page.FollowShown> { (try std.json.decode<pathstorm.page.FollowShown>(result.encode())).ok() }
+
+/// A result of `follow` as it may be shown today: with one of its files changed it says so, and nothing else. Other results stay as they are.
+fn of_today(move stored: Stored) -> Stored needs { std.sys.Fs } {
+    if stored.kind != "follow" { return stored }
+    let .Some(shown) = follow_in(stored.result) else { return stored }
+    if stored.path.is_empty() { shown.result.doubts.push(pathstorm.plan.Sentence { en: "This comes from a loose file, so nobody has looked whether the code has changed since then.", tr: "Bu sonuç tek başına bir dosyadan geldi; o günden beri kod değişmiş mi, kimse bakmadı." }) }
+    else { shown.result = shown.result.today(stored.path) }
+    let json = std.json.Value.parse(std.json.encode(shown)) ?? .Null
+    Stored { result: json, ..move stored }
+}
+
+/// Is the last kept result still about the files of today?
+fn follow_status(file: str, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    let again = "pathstorm follow $file"
+    let .Some(last) = last_result(project, "follow", file) else {
+        return Outcome { code: UNSURE, text: lang.say("$file was never tried here. Run: $again", "$file burada hiç denenmedi. Çalıştır: $again"), json: "{\"fresh\":false}" }
+    }
+    let stale: Vec<str> = if follow_in(last.result) is .Some(shown) { shown.result.stale(file) } else { [file.clone()] }
+    let json = Writing.new()
+    json.raw("fresh", if stale.is_empty() { "true" } else { "false" })
+    json.text("result", last.id)
+    json.text("word", if stale.is_empty() { text_in(last.result, "word") } else { "UNKNOWN" })
+    json.texts("changed", stale)
+    if stale.is_empty() {
+        let code = if last.code == 0 { OK } else if last.code == 1 { FOUND } else { UNSURE }
+        return Outcome { code, text: lang.say("The last result (${last.id}, ${text_in(last.result, "word")}) is about these files as they stand now.", "Son sonuç (${last.id}, ${text_in(last.result, "word")}) dosyaların bugünkü haline ait."), json: json.done() }
+    }
+    let files = std.text.join(stale, ", ")
+    Outcome { code: UNSURE, text: lang.say("Changed or gone since ${last.id}: $files. That result counts no more. Run: $again", "${last.id} sonucundan sonra değişen ya da silinen: $files. O sonuç artık geçersiz. Çalıştır: $again"), json: json.done() }
+}
+
+/// Writes the driver, its settings and, if there is no plan yet, the small plan of `plan --init` with sample code that fits it.
+fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+    let .Some(speech) = pathstorm.follow.Speech.of(language) else { return Outcome { code: USAGE, text: "--init: node, php, python" } }
+    let settings = if file.is_empty() { "follow.json" } else { file.clone() }
+    let folder = folder_of(settings)
+    let plan_file = std.path.join(folder, "plan.json")
+    let written: Vec<str> = []
+    if !there(plan_file) {
+        let made = plan_init(plan_file, lang)
+        if made.code != OK { return made }
+        for p in list_in(std.json.Value.parse(made.json) ?? .Null, "files") { written.push(plain(p)) }
+    }
+    let plan = try { pathstorm.plan.read_plan(plan_file)? } catch { pathstorm.plan.BadPlan { mistakes } => { return bad_plan(plan_file, mistakes, lang) } }
+    let files = pathstorm.follow.start_files(speech, plan, std.path.file_name(settings) ?? "follow.json")
+    for f in files {
+        let path = std.path.join(folder, f.0)
+        if there(path) { return Outcome { code: USAGE, text: lang.say("$path is there already. Nothing was written over.", "$path zaten var. Üstüne yazılmadı.") } }
+    }
+    for f in files {
+        let path = std.path.join(folder, f.0)
+        try { std.sys.write_text(path, f.1)? } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+        written.push(path)
+    }
+    let json = Writing.new()
+    json.texts("files", written)
+    let own = files.len() == 2
+    let list = std.text.join(written, "\n  ")
+    let text = if own {
+        lang.say(
+            "Written:\n  $list\n\nThe driver has a place for every step, fact and note of ${plan.name}. Fill the parts marked CHANGE, name the files of your code in \"code\", then run:\n  pathstorm follow $settings\nA version of the code that is known to be wrong (\"broken\": {\"code\": \"HEAD~1\"}) shows that the exam can find a mistake.",
+            "Yazıldı:\n  $list\n\nSürücüde ${plan.name} planının her adımı, olgusu ve notu için bir yer var. CHANGE yazan bölümleri doldur, kodunun dosyalarını \"code\" içine yaz, sonra çalıştır:\n  pathstorm follow $settings\nHatalı olduğu bilinen bir sürüm (\"broken\": {\"code\": \"HEAD~1\"}) sınavın hata bulabildiğini gösterir."
+        )
+    } else {
+        lang.say(
+            "Written:\n  $list\n\nIt runs as it is, on a small sample:\n  pathstorm follow $settings\nNext: put your plan and your code in the place of the sample, and change the parts of the driver marked CHANGE.",
+            "Yazıldı:\n  $list\n\nKüçük bir örnekle olduğu gibi çalışır:\n  pathstorm follow $settings\nSırada: örneğin yerine kendi planını ve kodunu koy, sürücüde CHANGE yazan bölümleri değiştir."
+        )
+    }
+    Outcome { code: OK, text, json: json.done() }
+}

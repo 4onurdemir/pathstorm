@@ -2,14 +2,14 @@
 /// there, and the process dies in every place where it can.
 namespace pathstorm.follow
 
-fn example_exam(dir: str) -> FollowResult needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { pathstorm.plan.BadPlan, BadFollow, Interrupted, std.sys.IoError } {
+fn example_exam(dir: str) -> FollowResult needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups, Clones } fails { pathstorm.plan.BadPlan, BadFollow, Interrupted, std.sys.IoError } {
     let plan = pathstorm.plan.read_plan("$dir/plan.json")?
     let result = pathstorm.plan.explore_plan(plan, dir, pathstorm.plan.Limits {})?
-    follow_quietly(plan, result, pathstorm.plan.routes_of(plan, pathstorm.plan.Limits {})?, read_follow("$dir/follow.json", dir)?, "$dir/follow.json", dir)?
+    provide { Progress.None } { follow_quietly(plan, result, pathstorm.plan.routes_of(plan, pathstorm.plan.Limits {})?, read_follow("$dir/follow.json")?, "$dir/follow.json", Wish {})? }
 }
 
 test "examples/pay-once: the code is the same as the plan in every move" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         copy_entry(std.sys.Fs.resolve("../examples/pay-once")?, tmp.path())?
@@ -19,7 +19,7 @@ test "examples/pay-once: the code is the same as the plan in every move" {
     }
 }
 test "examples/pay-once: the wrong code takes the money twice, and the way to it is short" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         copy_entry(std.sys.Fs.resolve("../examples/pay-once")?, tmp.path())?

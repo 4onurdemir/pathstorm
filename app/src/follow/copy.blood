@@ -1,0 +1,51 @@
+/// A copy of the project in a folder of ours. The user's project is only read.
+namespace pathstorm.follow
+
+/// Copies one file or a whole folder without its content: both share it until one of them changes (APFS).
+pub extern service Clones {
+    @target(os = "macos")
+    fn clone(from: std.ffi.CStr, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "clonefile"
+}
+/// More is not copied. A real copy also costs its bytes.
+const MOST_FILES: u64 = 150000
+const MOST_BYTES: u64 = 1_500_000_000
+/// Neither history nor our own results are code.
+const LEFT_BEHIND: str = ".git .pathstorm"
+
+priv struct Size { priv files: u64, priv bytes: u64 }
+priv fn measure(path: str, mut size: Size) needs { std.sys.Fs } {
+    if size.files > MOST_FILES { return }
+    for e in std.sys.Fs.list(path) ?? [] {
+        if e.kind == .Dir { measure("$path/${e.name}", mut size) }
+        else { size.files += 1; if (try std.sys.Fs.stat("$path/${e.name}")) is .Ok(s) { size.bytes += s.len } }
+    }
+}
+
+/// `.Some`: why there is no copy.
+priv fn copy_project(home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { std.sys.IoError } {
+    let names = [e.name.clone() for e in std.sys.Fs.list(home)? if !LEFT_BEHIND.split(" ").contains(e.name)]
+    let size = Size { files: 0, bytes: 0 }
+    measure(home, mut size)
+    if size.files > MOST_FILES { return .Some(.TooMuchToCopy { files: MOST_FILES, megabytes: 0 }) }
+    std.sys.Fs.make_dir_all(target)?
+    let rest = [n.clone() for n in names if !cloned("$home/$n", "$target/$n")]
+    if rest.is_empty() { return .None }
+    if size.bytes > MOST_BYTES { return .Some(.TooMuchToCopy { files: size.files, megabytes: size.bytes / 1_000_000 }) }
+    for n in rest { copy_with_system("$home/$n", target)? }
+    .None
+}
+priv fn cloned(from: str, to: str) -> bool needs { Clones } {
+    // 1: links stay links.
+    if std.os.target() is .MacOs {
+        provide { std.mem.Arena } { try { let _ = Clones.clone(std.ffi.CStr.from_str(from)?, std.ffi.CStr.from_str(to)?, 1)?; true } catch { std.os.Errno { .. } | std.Malformed { .. } => false } }
+    } else { false }
+}
+/// `cp` shares the content where the system can. What it cannot copy (a socket) is no code; whether the copy is good is seen when the driver runs in it.
+priv fn copy_with_system(from: str, into: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if std.os.target() is .Windows { copy_entry(from, "$into/${std.path.file_name(from) ?? ""}")?; return }
+    let cmd = std.sys.command("cp")
+    for a in if std.os.target() is .Linux { ["-R", "--reflink=auto", "--", from.clone(), "$into/"] } else { ["-c", "-R", "--", from.clone(), "$into/"] } { std.sys.arg(mut cmd, a) }
+    let ran = std.sys.run_bytes(cmd, 0)?
+    // A `cp` without such an option.
+    if !(ran.status is .Code(0)) && !(std.sys.Fs.exists("$into/${std.path.file_name(from) ?? ""}")?) { copy_entry(from, "$into/${std.path.file_name(from) ?? ""}")? }
+}

@@ -1,6 +1,10 @@
 /// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.ts.
 namespace pathstorm.page
 
+/// A result of `follow` with the words of the plan it is about.
+@derive(Eq, std.Json)
+pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
+
 fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     let word = std.text.upper(pathstorm.cli.text_in(r, "word"))
     let sentences = said_in(r)
@@ -31,15 +35,18 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
         sheet.untried.push(lang.say("not played: $what. Reason: ${m.1}", "oynatılmadı: $what. Nedeni: ${m.1}"))
     }
     for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${m.0}, because ${m.1}", "karşılaştırılmadı: ${m.0}, nedeni: ${m.1}")) }
-    let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
-    if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
-    if red == .Some(false) { sheet.untried.push(lang.say("The code that is known to be wrong passed as well, so this exam does not see the mistake.", "Hatalı olduğu bilinen kod da geçti, yani bu sınav o hatayı görmüyor.")) }
+    let typed = try std.json.decode<pathstorm.follow.FollowResult>(r.encode())
+    if typed is .Ok(t) {
+        let proof = pathstorm.follow.proof_lines(t, lang)
+        if !proof.is_empty() { sheet.blocks.push(.List { title: lang.say("What this exam can see", "Bu sınav neyi görebiliyor"), items: proof }) }
+        for l in pathstorm.follow.blind_lines(t, lang) { sheet.untried.push(l.clone()) }
+    }
     sheet.assumed = sentences_in(r, "assumed", lang)
     sheet
 }
 
 fn follow_word(word: str, lang: pathstorm.plan.Lang) -> str {
-    match word { "SAME" => lang.say("SAME", "AYNI"), "DIFFERS" => lang.say("DIFFERS", "FARKLI"), _ => lang.say("UNKNOWN", "BİLMİYORUM") }
+    match word { "SAME" => lang.say("SAME", "AYNI"), "DIFFERS" => lang.say("DIFFERS", "AYRILIYOR"), _ => lang.say("UNKNOWN", "BİLMİYORUM") }
 }
 
 fn follow_said(word: str, lang: pathstorm.plan.Lang) -> str {

@@ -11,7 +11,7 @@ pub const FOLLOW_HELP: str = """
   "timeoutSeconds": 20
 }
 """
-const TOP: str = "plan, command, code, notCompared, notPlayed, broken, timeoutSeconds"
+const TOP: str = "plan, root, command, code, notCompared, notPlayed, broken, timeoutSeconds"
 
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } { is_kind(path, .File) }
 priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { is_kind(path, .Dir) }
@@ -77,8 +77,14 @@ priv fn unknown_in(v: std.json.Value, known: str, before: str, mut bad: Vec<str>
     for key in keys_of(v) { if !known.split(", ").contains(key) { bad.push("$before$key: unknown; possible: $known") } }
 }
 
-/// Names all mistakes at once. `root`: the folder of the project. Only the plan is looked for from the folder of the file.
-pub fn read_follow(file: str, root: str) -> FollowSettings needs { std.sys.Fs } fails { BadFollow } {
+/// The folder of the project. `file`: the settings file.
+pub fn FollowSettings.home(s: FollowSettings, file: str) -> str needs { std.sys.Fs } { below(folder_of_file(file), s.root) }
+/// Where the plan is.
+pub fn FollowSettings.plan_file(s: FollowSettings, file: str) -> str needs { std.sys.Fs } { below(folder_of_file(file), s.plan) }
+priv fn folder_of_file(file: str) -> str needs { std.sys.Fs } { std.path.parent(std.sys.Fs.resolve(file) ?? file.clone()) ?? "." }
+
+/// Names all mistakes at once.
+pub fn read_follow(file: str) -> FollowSettings needs { std.sys.Fs } fails { BadFollow } {
     let text = try { std.sys.Fs.read_text(file)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail BadFollow { mistakes: ["$file cannot be read"] } }
     let v = try { std.json.Value.parse(text)? } catch { std.json.Bad { at, .. } => fail BadFollow { mistakes: ["$file is not valid JSON, at character $at"] } }
     if !v.is_object() { fail BadFollow { mistakes: ["$file: an object is needed"] } }
@@ -87,9 +93,12 @@ pub fn read_follow(file: str, root: str) -> FollowSettings needs { std.sys.Fs } 
     let plan = text_of(v.get_view("plan"), "plan", mut bad)
     let command = text_of(v.get_view("command"), "command", mut bad)
     let code = texts_of(v.get_view("code"), "code", mut bad)
-    let folder = std.path.parent(file) ?? "."
+    let folder = folder_of_file(file)
+    let own_root = if v.get_view("root").is_none() { "." } else { text_of(v.get_view("root"), "root", mut bad) }
+    let root = below(folder, own_root)
+    if !is_dir(root) { bad.push("root: there is no folder $own_root") }
     if !plan.is_empty() && !is_file(below(folder, plan)) { bad.push("plan: there is no file $plan in the folder of the settings") }
-    if !command.is_empty() && files_in(command, root).is_empty() { bad.push("command: none of its words is a file in $root. Name the file of the driver, so that a change of it is noticed") }
+    if !command.is_empty() && files_in(command, root).is_empty() { bad.push("command: none of its words is a file in $root. Name the file of the driver, so that a change of it is noticed. If the project is another folder, name it as \"root\"") }
     if code.is_empty() { bad.push("code: at least one file is needed") }
     for f in code {
         if outside(root, below(root, f)) { bad.push("code: $f is outside the project") }
@@ -101,7 +110,7 @@ pub fn read_follow(file: str, root: str) -> FollowSettings needs { std.sys.Fs } 
     let timeout_seconds = match v.get_view("timeoutSeconds") { .None => 20, .Some(n) => n.as_u64() ?? 0 }
     if timeout_seconds == 0 { bad.push("timeoutSeconds: a whole number above 0 is needed") }
     if !bad.is_empty() { fail BadFollow { mistakes: bad } }
-    FollowSettings { plan, command, code, not_compared, not_played, broken, timeout_seconds }
+    FollowSettings { plan, root: own_root, command, code, not_compared, not_played, broken, timeout_seconds }
 }
 
 priv fn broken_of(v: Option<view std.json.Value>, root: str, code: Vec<str>, mut bad: Vec<str>) -> Option<Broken> needs { std.sys.Fs } {

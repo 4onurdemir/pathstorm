@@ -7,7 +7,7 @@ fn works() -> Vec<str> needs { std.sys.Fs, std.sys.Env } { [e.name.clone() for e
 fn processes(dir: str) -> str needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } { shell("/", "ps -axww -o command= | grep -F '$dir' | grep -v -e grep -e 'ps -ax' || true")? }
 
 test "a driver with a server of its own leaves no process, no port and no folder" {
-    provide { std.sys.Host, Groups, Interrupt.Never } {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("left")?
         defer std.r#test.TempDir.close(move tmp)?
         let dir = tmp.path().clone()
@@ -24,14 +24,14 @@ test "a driver with a server of its own leaves no process, no port and no folder
 }
 
 test "Ctrl+C ends the exam with nothing left" {
-    provide { std.sys.Host, Groups } {
+    provide { std.sys.Host, Groups, Clones } {
         let tmp = std.r#test.TempDir.with_prefix("left")?
         defer std.r#test.TempDir.close(move tmp)?
         let dir = tmp.path().clone()
         lay_out(dir, Given { seconds: 60, ..liar("interrupts $dir") })?
         let file = "$dir/follow.json"
         let began = std.sys.Clock.now()
-        let how = try { let r = follow(pay_plan(), plan_result(.Holds), pay_ways(), read_follow(file, dir)?, file, dir)?; word_text(r.word, .En) } catch { Interrupted {} => "interrupted", _ => ? }
+        let how = try { let r = provide { Progress.None } { follow(pay_plan(), plan_result(.Holds), pay_ways(), read_follow(file)?, file, Wish {})? }; word_text(r.word, .En) } catch { Interrupted {} => "interrupted", _ => ? }
         assert how == "interrupted" && std.sys.Clock.now() - began < 20_000 * MS
         assert processes(dir)? == "" && works().is_empty()
     }
