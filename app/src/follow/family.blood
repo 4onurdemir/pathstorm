@@ -1,0 +1,75 @@
+/// Which processes belong to a driver, also those that left its process group, and signals for them.
+namespace pathstorm.follow
+
+/// The driver gets this variable with a random value, and what it starts inherits it.
+pub const MARK: str = "PATHSTORM_FOLLOW"
+const SIGKILL: i32 = 9
+
+/// The one call that std does not offer: a signal for a whole process group.
+pub extern service Groups {
+    @target(os = "linux", os = "macos")
+    fn signal(pid: i32, sig: i32) -> i32 fails { std.os.Errno } = "kill"
+}
+
+/// Ends the group that `pid` leads, all at once.
+priv fn kill_group(pid: u64) needs { Groups } {
+    if std.os.target() is .Linux | .MacOs { let _ = Groups.signal(-pid.to_i32(), SIGKILL) ?? 0 }
+}
+/// Anything that is left of the group, a process that nobody has asked about yet included.
+priv fn group_is_there(pid: u64) -> bool needs { Groups } {
+    if std.os.target() is .Linux | .MacOs { try { let _ = Groups.signal(-pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH } }
+    else { false }
+}
+priv fn is_alive(pid: u64) -> bool needs { std.sys.Process } {
+    try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+}
+
+@derive(Copy)
+priv struct Row { pid: u64, parent: u64, marked: bool }
+
+/// The driver, all that descends from it, and all that carries its mark. On other systems than Linux and macOS nothing is known.
+priv fn family_of(pid: u64, mark: str) -> Vec<u64> needs { std.sys.Fs, std.sys.Process } {
+    let all = match std.os.target() { .Linux => linux_rows("$MARK=$mark"), .MacOs => ps_rows("$MARK=$mark"), _ => [] }
+    let ours: Vec<u64> = [pid]
+    let before = 0
+    while before != ours.len() {
+        before = ours.len()
+        for p in all { if !ours.contains(p.pid) && (p.marked || ours.contains(p.parent)) { ours.push(p.pid) } }
+    }
+    ours
+}
+priv fn linux_rows(mark: str) -> Vec<Row> needs { std.sys.Fs } {
+    let rows: Vec<Row> = []
+    for e in std.sys.Fs.list("/proc") ?? [] {
+        let pid = std.num.parse_u64(e.name) ?? 0
+        let stat = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${e.name}/stat") ?? [])
+        if pid == 0 || stat.is_empty() { continue }
+        // The name of the program stands in brackets and can hold anything.
+        let rest = stat.split(")")
+        let fields = rest[rest.len() - 1].trim().split(" ")
+        let marked = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${e.name}/environ") ?? []).split("\0").contains(mark)
+        rows.push(Row { pid, parent: if fields.len() > 1 { std.num.parse_u64(fields[1]) ?? 0 } else { 0 }, marked })
+    }
+    rows
+}
+/// `-E` adds the environment to the command, for the programs of this user.
+priv fn ps_rows(mark: str) -> Vec<Row> needs { std.sys.Process } {
+    let cmd = std.sys.command("ps")
+    for a in ["-xEww", "-o", "pid=,ppid=,command="] { std.sys.arg(mut cmd, a) }
+    let out = try { std.sys.run_bytes(cmd, 0)?.stdout } catch { std.sys.IoError { .. } => [] }
+    let rows: Vec<Row> = []
+    for line in std.text.from_utf8_lossy(out).lines() {
+        let words = line.split_whitespace()
+        if words.len() > 2 { rows.push(Row { pid: std.num.parse_u64(words[0]) ?? 0, parent: std.num.parse_u64(words[1]) ?? 0, marked: words.contains(mark) }) }
+    }
+    rows
+}
+/// Only the name: arguments and environment can hold secrets, and this ends up in a result.
+priv fn program_of(pid: u64) -> str needs { std.sys.Fs, std.sys.Process } {
+    let name = if std.os.target() is .Linux { std.sys.Fs.read_text("/proc/$pid/comm") ?? "" } else {
+        let cmd = std.sys.command("ps")
+        for a in ["-o", "comm=", "-p", "$pid"] { std.sys.arg(mut cmd, a) }
+        try { std.sys.Process.run_status(cmd)?.stdout } catch { std.sys.IoError { .. } => "?" }
+    }
+    "${std.path.file_name(name.trim()) ?? "?"} $pid"
+}

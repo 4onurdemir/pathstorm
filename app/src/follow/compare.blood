@@ -1,0 +1,102 @@
+/// Holds what the driver says against what the plan says.
+namespace pathstorm.follow
+
+pub fn show(v: pathstorm.plan.Value) -> str { match v { .Text(s) => s.clone(), .Flag(b) => "$b", .Number(n) => "$n" } }
+/// Text without quotes, everything else as it stands in the reply.
+priv fn show_told(v: std.json.Value) -> str { v.as_str() ?? v.encode() }
+priv fn same(v: pathstorm.plan.Value, told: std.json.Value) -> bool {
+    match v {
+        .Text(s) => match told { .Str(t) => s == t, _ => false },
+        .Flag(b) => match told { .Bool(t) => b == t, _ => false },
+        // Some languages write 1.0 for 1.
+        .Number(n) => told.is_number() && match told.as_i64() { .Some(t) => n == t, .None => (told.as_f64() ?? 0.5) == n.to_f64() },
+    }
+}
+/// The plan's value and the driver's for people. 1 and "1" are not the same, and must not look the same.
+priv fn both(v: pathstorm.plan.Value, told: std.json.Value) -> (str, str) {
+    let (a, b) = (show(v), show_told(told))
+    if a != b { return (a, b) }
+    (match v { .Text(s) => std.json.encode(s), _ => a }, told.encode())
+}
+
+/// One fact or note as the driver told it.
+priv struct Told { priv name: str, priv value: std.json.Value }
+priv struct Off { priv what: str, priv expected: str, priv got: str }
+/// The values that one fact or note had so far: by the plan, and by the driver.
+priv struct Seen { priv name: str, priv wanted: Vec<str>, priv got: Vec<str> }
+
+/// Which facts and notes are compared, and what was seen of each.
+pub struct Fields { priv skipped: Vec<Reason>, priv seen: Vec<Seen> }
+
+priv fn names_of(all: Vec<pathstorm.plan.Slot>) -> Vec<str> { [s.name.clone() for s in all] }
+priv fn is_named(all: Vec<Reason>, name: str) -> bool { all.any { r => r.name == name } }
+priv fn note(mut all: Vec<str>, value: str) { if !all.contains(value) { all.push(value.clone()) } }
+
+pub fn Fields.new(plan: pathstorm.plan.PlanFile, skipped: Vec<Reason>) -> Fields {
+    let names = names_of(plan.facts)
+    names.append_cloned(names_of(plan.notes))
+    Fields { skipped: skipped.clone(), seen: [Seen { name: n.clone(), wanted: [], got: [] } for n in names if !is_named(skipped, n)] }
+}
+/// What the plan changes on the ways so far, and the driver never does.
+pub fn Fields.constant(f: Fields) -> Vec<(str, str)> { [(s.name.clone(), s.got[0].clone()) for s in f.seen if s.got.len() == 1 && s.wanted.len() > 1] }
+/// Does the plan change anything here that is compared?
+pub fn Fields.compares(f: Fields, turns: Vec<pathstorm.plan.Turn>) -> bool {
+    turns.any { t => f.seen.any { s => value_at(t.from, s.name) != value_at(t.to, s.name) } }
+}
+priv fn value_at(s: pathstorm.plan.Situation, name: str) -> Option<pathstorm.plan.Value> {
+    let fact = pathstorm.plan.value_in(s.facts, name)
+    if fact.is_some() { fact } else { pathstorm.plan.value_in(s.notes, name) }
+}
+
+/// All facts and notes that are compared, or trouble: a status with a gap is no status.
+priv fn status_of(mut f: Fields, plan: pathstorm.plan.PlanFile, reply: std.json.Value, at: str) -> Vec<Told> fails { Trouble } {
+    let .Some(status) = reply.get_view("status") else { fail Trouble { doubt: .NoStatus(at.clone()) } }
+    if !status.is_object() { fail Trouble { doubt: .NoStatus(at.clone()) } }
+    let told: Vec<Told> = []
+    let lacks: Vec<str> = []
+    let strange = [k.clone() for k in keys_of(status) if k != "facts" && k != "notes"]
+    for (part, known) in [("facts", names_of(plan.facts)), ("notes", names_of(plan.notes))] {
+        let given = if status.get_view(part) is .Some(g) { g.to_owned() } else { std.json.Value.Null }
+        for name in known {
+            if is_named(f.skipped, name) { continue }
+            if given.get_view(name) is .Some(v) && !v.is_null() { told.push(Told { name: name.clone(), value: v.to_owned() }) } else { lacks.push(name.clone()) }
+        }
+        for name in keys_of(given) { if !known.contains(name) { strange.push(name.clone()) } }
+    }
+    if !lacks.is_empty() { fail Trouble { doubt: .Missing { at: at.clone(), names: std.text.join(lacks, ", ") } } }
+    if !strange.is_empty() { fail Trouble { doubt: .UnknownField { at: at.clone(), names: std.text.join(strange, ", ") } } }
+    for t in told { for s in mut f.seen { if s.name == t.name { note(mut s.got, show_told(t.value)) } } }
+    told
+}
+priv fn status_differs(mut f: Fields, expected: pathstorm.plan.Situation, told: Vec<Told>) -> Vec<Off> {
+    let off: Vec<Off> = []
+    for t in told {
+        let .Some(v) = value_at(expected, t.name) else { continue }
+        for s in mut f.seen { if s.name == t.name { note(mut s.wanted, show(v)) } }
+        if !same(v, t.value) { let (a, b) = both(v, t.value); off.push(Off { what: t.name.clone(), expected: a, got: b }) }
+    }
+    off
+}
+
+/// Compares the answer of a step. An answer that the driver leaves out, or parts the plan does not have, are trouble.
+priv fn answer_differs(f: Fields, plan: pathstorm.plan.PlanFile, expected: pathstorm.plan.Answer, reply: std.json.Value, step: str) -> Vec<Off> fails { Trouble } {
+    let said = if reply.get_view("answer") is .Some(a) { a.to_owned() } else { std.json.Value.Null }
+    let name = said.as_str() ?? (if said.get_view("name") is .Some(n) { n.as_str() ?? "" } else { "" })
+    let parts = if said.get_view("parts") is .Some(p) { p.to_owned() } else { std.json.Value.Null }
+    if name.is_empty() || !(parts.is_null() || parts.is_object()) { fail Trouble { doubt: .NoAnswer(step.clone()) } }
+    let known = [names_of(a.parts) for a in plan.answers if a.name == name]
+    if !known.is_empty() {
+        let wrong = [k.clone() for k in known[0] if parts.get_view(k).is_none() && !is_named(f.skipped, "$name.$k")]
+        for k in keys_of(parts) { if !known[0].contains(k) { wrong.push(k.clone()) } }
+        if !wrong.is_empty() { fail Trouble { doubt: .AnswerParts { answer: name, names: std.text.join(wrong, ", ") } } }
+    }
+    if is_named(f.skipped, expected.name) { return [] }
+    if name != expected.name { return [Off { what: "answer", expected: expected.name.clone(), got: name }] }
+    let off: Vec<Off> = []
+    for p in expected.parts {
+        if is_named(f.skipped, "$name.${p.name}") { continue }
+        let .Some(told) = parts.get_view(p.name) else { continue }
+        if !same(p.value, told) { let (a, b) = both(p.value, told); off.push(Off { what: "$name.${p.name}", expected: a, got: b }) }
+    }
+    off
+}

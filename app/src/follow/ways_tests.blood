@@ -1,0 +1,90 @@
+/// For the tests of `follow`: the pay-once plan with its ways, worked out by hand so that nothing is needed from src/plan, and the
+/// example as a project of its own.
+namespace pathstorm.follow
+
+priv fn text(s: str) -> pathstorm.plan.Value { .Text(s.clone()) }
+priv fn at(record: str, taken: i64) -> pathstorm.plan.Situation { pathstorm.plan.Situation { facts: [pathstorm.plan.Has { name: "record", value: text(record) }], notes: [pathstorm.plan.Has { name: "taken", value: .Number(taken) }] } }
+priv fn here(number: str, line: u64) -> pathstorm.plan.Source { pathstorm.plan.Source { number: number.clone(), line } }
+
+/// What `follow` looks at in a plan. Its rules are not needed here.
+fn pay_plan() -> pathstorm.plan.PlanFile {
+    pathstorm.plan.PlanFile {
+        name: "pay-once", doc: "plan.md"
+        facts: [pathstorm.plan.Slot { name: "record", values: [text("None"), text("Open"), text("Paid")], start: text("None") }]
+        notes: [pathstorm.plan.Slot { name: "taken", values: [.Number(0), .Number(1), .Number(2)], start: .Number(0) }]
+        answers: [pathstorm.plan.AnswerType { name: n.clone(), parts: [] } for n in ["Nothing", "Accepted", "Known", "Charged"]]
+        dies: .Forgets([])
+        steps: [pathstorm.plan.Step { name: "Asks", by: .Others, answers: [], source: here("AC1", 3) }, pathstorm.plan.Step { name: "Charges", by: .Product, answers: [], source: here("AC3", 5) }]
+        flows: [], others: [], lines: [], promises: [], cases: []
+    }
+}
+fn plan_result(word: pathstorm.plan.Word) -> pathstorm.plan.PlanResult { pathstorm.plan.PlanResult { word, findings: [], doubts: [], assumed: [], situations: 4, unforbidden: [], stamp: "x" } }
+
+priv fn turn(step: str, stop: Option<pathstorm.plan.Stop>, from: pathstorm.plan.Situation, answer: str, to: pathstorm.plan.Situation, source: pathstorm.plan.Source) -> pathstorm.plan.Turn {
+    pathstorm.plan.Turn { move_: pathstorm.plan.Move { step: step.clone(), stop }, from: from.clone(), answer: pathstorm.plan.Answer { name: answer.clone(), parts: [] }, to: to.clone(), sources: [source.clone()] }
+}
+/// All that can happen in a situation.
+priv fn turns_from(record: str, taken: i64) -> Vec<pathstorm.plan.Turn> {
+    let s = at(record, taken)
+    let turns: Vec<pathstorm.plan.Turn> = []
+    if record == "None" {
+        turns.push(turn("Asks", .None, s, "Accepted", at("Open", taken), here("AC1", 3)))
+        turns.push(turn("Asks", .Some(.AfterWrite), s, "Nothing", at("Open", taken), here("AC1", 3)))
+    } else { turns.push(turn("Asks", .None, s, "Known", s, here("AC2", 4))) }
+    if record == "Open" {
+        turns.push(turn("Charges", .None, s, "Charged", at("Paid", 1), here("AC3", 5)))
+        turns.push(turn("Charges", .Some(.AfterAnswer), s, "Charged", at("Open", 1), here("AC3", 5)))
+    } else { turns.push(turn("Charges", .None, s, "Nothing", s, here("AC4", 6))) }
+    turns.push(turn(pathstorm.plan.DIES, .None, s, "Nothing", s, here("P1", 7)))
+    turns
+}
+/// One way for each of the 15 moves: how one gets there, and then the move. Moves that are met on the way to others need no way of their own.
+fn pay_ways() -> pathstorm.plan.Routes {
+    let asks = turns_from("None", 0)[0].clone()
+    let stopped = turns_from("Open", 0)[2].clone()
+    let charged = turns_from("Open", 0)[1].clone()
+    let ways: Vec<Vec<pathstorm.plan.Turn>> = []
+    for t in turns_from("None", 0) { if t != asks { ways.push([t.clone()]) } }
+    for t in turns_from("Open", 0) { if t != stopped && t != charged { ways.push([asks.clone(), t.clone()]) } }
+    for t in turns_from("Open", 1) { ways.push([asks.clone(), stopped.clone(), t.clone()]) }
+    for t in turns_from("Paid", 1) { ways.push([asks.clone(), charged.clone(), t.clone()]) }
+    pathstorm.plan.Routes { routes: [pathstorm.plan.Route { id: "r${i + 1}", turns: ways[i].clone() } for i in 0..ways.len()], moves: 15, cut: false }
+}
+
+/// The parts of a settings file that the tests change.
+struct Given {
+    command: str = "node --disable-warning=ExperimentalWarning driver.mjs"
+    code: str = "code/pay.mjs"
+    /// JSON, or nothing.
+    broken: str = "{\"code\": \"code-broken\", \"carry\": [\"driver.mjs\"]}"
+    more: str = ""
+    seconds: u64 = 5
+}
+fn settings_text(g: Given) -> str {
+    let broken = if g.broken.is_empty() { "" } else { "\"broken\": ${g.broken}, " }
+    "{\"plan\": \"plan.json\", \"command\": ${std.json.encode(g.command)}, \"code\": [\"${g.code}\"], $broken${g.more}\"timeoutSeconds\": ${g.seconds}}"
+}
+/// A driver that lies, with nothing that could give it away but the exam itself.
+fn liar(mode: str) -> Given { Given { command: "node liar.mjs $mode", code: "liar.mjs", broken: "" } }
+
+/// The example, the plan of these tests and the lying drivers in `dir`.
+fn lay_out(dir: str, g: Given) needs { std.sys.Fs } fails { std.sys.IoError } {
+    copy_entry(std.sys.Fs.resolve("../examples/pay-once")?, dir)?
+    copy_entry(std.sys.Fs.resolve("src/follow/testdata")?, dir)?
+    std.sys.write_text("$dir/follow.json", settings_text(g))?
+}
+fn run_exam(dir: str, routes: pathstorm.plan.Routes, word: pathstorm.plan.Word) -> FollowResult
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { BadFollow, Interrupted, std.sys.IoError } {
+    let file = "$dir/follow.json"
+    follow_quietly(pay_plan(), plan_result(word), routes, read_follow(file, dir)?, file, dir)?
+}
+/// Lays the example out and plays all ways.
+fn play_all(dir: str, g: Given) -> FollowResult needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { BadFollow, Interrupted, std.sys.IoError } {
+    lay_out(dir, g)?
+    run_exam(dir, pay_ways(), .Holds)?
+}
+fn doubts_text(r: FollowResult) -> str {
+    let lines = [d.say(.En) for d in r.doubts]
+    for d in r.broken_doubts { lines.push("broken: ${d.say(.En)}") }
+    std.text.join(lines, "\n")
+}

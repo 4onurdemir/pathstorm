@@ -1,0 +1,177 @@
+/// "Does the real code do what the plan says?" Plays all ways of the plan on the real code, some of them twice, and says what that is worth.
+///
+/// settings: what the project gives. driver, family: runs and kills its driver. play: one way. compare: the driver against the plan.
+/// broken: the wrong code. store: keeps a result. words: tells it.
+namespace pathstorm.follow
+
+/// So many ways that went well are played again, chosen at random; those that differ all are.
+const AGAIN: u64 = 3
+/// So many ways may end in trouble before the rest is left. Each can cost the whole time limit.
+const TROUBLES: u64 = 3
+/// The kill would end only the program on this side.
+const ELSEWHERE: str = "docker docker-compose podman kubectl ssh sail ddev lando"
+
+/// `solid`: seen twice, and not only a value the driver never changes. `weak`: seen twice, but of a value that was always the same.
+priv struct Exam { priv solid: Vec<Difference>, priv weak: Vec<Difference>, priv doubts: Vec<Doubt>, priv done: Vec<str>, priv kills: u64 }
+
+priv fn add(mut all: Vec<Doubt>, more: Vec<Doubt>) { for d in more { if !all.contains(d) { all.push(d.clone()) } } }
+/// The moves of a way, up to where it differed.
+priv fn way_of(route: pathstorm.plan.Route, played: Played) -> str {
+    let n = if played.differences.is_empty() { route.turns.len() } else { played.differences[0].moves.len() }
+    std.text.join([move_name(route.turns[i].move_) for i in 0..n], ", ")
+}
+priv fn split(fields: Fields, found: Vec<Difference>) -> (Vec<Difference>, Vec<Difference>) {
+    let same = [c.0.clone() for c in fields.constant()]
+    ([d.clone() for d in found if !same.contains(d.what)], [d.clone() for d in found if same.contains(d.what)])
+}
+/// A second time: what happened once may have had another reason.
+priv fn holds_again(mut p: Player, route: pathstorm.plan.Route, first: Played, mut doubts: Vec<Doubt>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let second = p.play(route)?
+    if second.heard == first.heard { return true }
+    add(mut doubts, [.Unstable(way_of(route, first))])
+    add(mut doubts, second.doubts)
+    false
+}
+
+/// `until_red`: one difference that counts is enough.
+priv fn examine(move stage: Stage, routes: Vec<pathstorm.plan.Route>, until_red: bool) -> Exam needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let seed = std.sys.Clock.now() ^ (std.sys.Process.pid().to_u64() << 32)
+    let p = Player.new(move stage, seed)
+    defer Player.close(move p)
+    let doubts: Vec<Doubt> = []
+    let done: Vec<str> = []
+    let found: Vec<Difference> = []
+    let well: Vec<(u64, Played)> = []
+    let troubles: u64 = 0
+    for i in 0..routes.len() {
+        let played = p.play(routes[i])?
+        for k in played.done { note(mut done, k) }
+        add(mut doubts, played.doubts)
+        if !played.differences.is_empty() { if holds_again(mut p, routes[i], played, mut doubts)? { found.append_cloned(played.differences) } }
+        else if played.doubts.is_empty() { well.push((i, played)) }
+        else { troubles += 1 }
+        if until_red { let (solid, weak) = split(p.fields, found); if !solid.is_empty() { return Exam { solid, weak, doubts: [], done, kills: p.kills } } }
+        if troubles == TROUBLES && i + 1 < routes.len() { doubts.push(.GaveUp(TROUBLES)); break }
+    }
+    // In a new process, so that what the first one remembers cannot help.
+    p.rest()
+    let chance = std.rand.seeded(seed)
+    chance.shuffle(mut well)
+    for i in 0..std.num.min(AGAIN, well.len()) { let _ = holds_again(mut p, routes[well[i].0], well[i].1, mut doubts)? }
+    for c in p.fields.constant() { doubts.push(.Constant { name: c.0.clone(), value: c.1.clone() }) }
+    let (solid, weak) = split(p.fields, found)
+    Exam { solid, weak, doubts, done, kills: p.kills }
+}
+
+/// The same difference is met on many ways. Once is enough, and the shortest way comes first.
+priv fn shortest(all: Vec<Difference>) -> Vec<Difference> {
+    let kept: Vec<Difference> = []
+    for d in all { if !kept.any({ k => k.moves == d.moves && k.what == d.what && k.got == d.got }) { kept.push(d.clone()) } }
+    kept.sort_by { a, b => a.moves.len().cmp(b.moves.len()) }
+    kept
+}
+
+priv fn check_names(plan: pathstorm.plan.PlanFile, settings: FollowSettings) fails { BadFollow } {
+    let steps = [s.name.clone() for s in plan.steps]
+    steps.push(pathstorm.plan.DIES.clone())
+    let known = names_of(plan.facts)
+    known.append_cloned(names_of(plan.notes))
+    for a in plan.answers { known.push(a.name.clone()); for part in a.parts { known.push("${a.name}.${part.name}") } }
+    let bad = ["notCompared.${r.name}: the plan has no such fact, note or answer; it has: ${std.text.join(known, ", ")}" for r in settings.not_compared if !known.contains(r.name)]
+    for r in settings.not_played {
+        if !steps.any({ s => r.name == s || r.name == "$s:after-answer" || r.name == "$s:after-write" }) { bad.push("notPlayed.${r.name}: the plan has no such move; steps: ${std.text.join(steps, ", ")}, each also with :after-answer or :after-write") }
+    }
+    if !bad.is_empty() { fail BadFollow { mistakes: bad } }
+}
+
+/// How many moves there are, and what is to be said about those that nobody made.
+priv fn unplayed(routes: pathstorm.plan.Routes, done: Vec<str>) -> (u64, Vec<Doubt>) {
+    let all: Vec<str> = []
+    let rest: Vec<str> = []
+    for r in routes.routes { for t in r.turns {
+        let key = key_of(t)
+        if all.contains(key) { continue }
+        if !done.contains(key) {
+            let has = ["${h.name}=${show(h.value)}" for h in t.from.facts]
+            for h in t.from.notes { has.push("${h.name}=${show(h.value)}") }
+            rest.push("${move_name(t.move_)} (${std.text.join(has, " ")})")
+        }
+        all.push(key)
+    } }
+    let of = std.num.max(routes.moves, all.len())
+    let doubts: Vec<Doubt> = []
+    if routes.moves > all.len() { doubts.push(.WaysTooShort { moves: routes.moves, held: all.len() }) }
+    if !rest.is_empty() {
+        let which = std.text.join(rest.slice(0, std.num.min(rest.len(), 5)), ", ")
+        doubts.push(.NotAllPlayed { missing: rest.len(), of, which: if rest.len() > 5 { "$which, +${rest.len() - 5}" } else { which } })
+    }
+    (of, doubts)
+}
+
+/// `file`: the settings file. `root`: the folder of the project, where the command runs.
+/// Ctrl+C and its kind end the exam with `Interrupted`, after everything is cleaned up.
+pub fn follow(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.PlanResult, routes: pathstorm.plan.Routes, settings: FollowSettings, file: str, root: str) -> FollowResult
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Signals, Groups } fails { BadFollow, Interrupted, std.sys.IoError } {
+    let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer std.sys.Signals.close(move watcher)?
+    provide { Interrupt.Signals(watcher) } { follow_quietly(plan, result, routes, settings, file, root)? }
+}
+/// The same for a caller with its own way to be interrupted.
+pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.PlanResult, routes: pathstorm.plan.Routes, settings: FollowSettings, file: str, root: str) -> FollowResult
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { BadFollow, Interrupted, std.sys.IoError } {
+    check_names(plan, settings)?
+    let home = std.sys.Fs.resolve(root)?
+    let at = std.sys.Fs.resolve(file)?
+    let stamps = stamps_of(home, at, settings, plan)
+    let ways = [r.clone() for r in routes.routes if !r.turns.is_empty()]
+    let out = FollowResult {
+        word: .Unknown, played: 0, moves: routes.moves, kills: 0, not_compared: settings.not_compared.clone(), not_played: settings.not_played.clone(),
+        can_turn_red: if settings.broken.is_some() { .Some(false) } else { .None }, stamps: stamps.clone()
+    }
+    if result.word != .Holds { out.doubts.push(.PlanNotSettled(plan_word(result.word))); return out }
+    if ways.is_empty() { out.doubts.push(.NoMoves); return out }
+
+    let work = new_folder()?
+    defer remove_quiet(work)
+    let wrong = if settings.broken is .Some(b) { place_broken(home, b, work)? } else { "" }
+    let exam = examine(Stage { folder: home.clone(), tmp: "$work/tmp", plan: plan.clone(), settings: settings.clone() }, ways, false)?
+    let (moves, left) = unplayed(routes, exam.done)
+    let turns: Vec<pathstorm.plan.Turn> = []
+    for w in ways { turns.append_cloned(w.turns) }
+    if routes.cut { out.doubts.push(.Cut) }
+    add(mut out.doubts, exam.doubts)
+    add(mut out.doubts, left)
+    if !Fields.new(plan, settings.not_compared).compares(turns) { out.doubts.push(.NothingCompared) }
+    let kills = turns.any { t => (t.move_.stop.is_some() || t.move_.step == pathstorm.plan.DIES) && !is_left_out(t.move_, settings.not_played) }
+    if kills && elsewhere(settings.command) is .Some(program) { out.doubts.push(.Elsewhere(program)) }
+
+    if settings.broken is .Some(b) {
+        let red = examine(Stage { folder: wrong, tmp: "$work/broken-tmp", plan: plan.clone(), settings: settings.clone() }, ways, true)?
+        out.can_turn_red = .Some(!red.solid.is_empty())
+        if red.solid.is_empty() { out.doubts.push(.NotRed(b.code.clone())); out.broken_doubts = red.doubts.slice(0, std.num.min(red.doubts.len(), 2)) }
+    }
+    let changed = changed_between(stamps, stamps_of(home, at, settings, plan))
+    if !changed.is_empty() { out.doubts.push(.ChangedMeanwhile(std.text.join(changed, ", "))) }
+
+    out.word = if !exam.solid.is_empty() { .Differs } else if !out.doubts.is_empty() { .Unknown } else { .Same }
+    out.differences = shortest(exam.solid)
+    out.differences.append_move(shortest(exam.weak))
+    out.played = exam.done.len()
+    out.moves = moves
+    out.kills = exam.kills
+    out
+}
+priv fn plan_word(w: pathstorm.plan.Word) -> str { match w { .Breaks => "BREAKS", .Hole => "HOLE", .Disagree => "DISAGREE", .NeverEnds => "NEVER ENDS", .Unsure => "UNSURE", .Holds => "HOLDS" } }
+priv fn elsewhere(command: str) -> Option<str> {
+    let words = words_of(command)
+    for i in 1..words.len() { let name = std.path.file_name(words[i - 1]) ?? ""; if ELSEWHERE.split(" ").contains(name) { return .Some(name) } }
+    .None
+}
+/// An empty folder for this exam alone.
+priv fn new_folder() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let place = std.sys.Fs.resolve(std.sys.Env.var("TMPDIR") ?? std.sys.Env.var("TEMP") ?? "/tmp")?
+    let folder = "$place/follow-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    std.sys.Fs.create_dir_mode(folder, 448)?
+    folder
+}
+priv fn remove_quiet(folder: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(folder) ?? () }

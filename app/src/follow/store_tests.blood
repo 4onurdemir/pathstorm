@@ -1,0 +1,78 @@
+/// A result belongs to the files it was made with. When one of them changes it is no longer a result.
+namespace pathstorm.follow
+
+/// Saves a SAME as an exam would, and returns its file.
+fn saved(dir: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, BadFollow } {
+    lay_out(dir, Given {})?
+    let file = "$dir/follow.json"
+    let result = FollowResult {
+        word: .Same, played: 15, moves: 15, kills: 9, can_turn_red: .Some(true), stamps: stamps_of(dir, file, read_follow(file, dir)?, pay_plan())
+        // Not in a real SAME; here to see that everything survives the file.
+        differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }, pathstorm.plan.Move { step: "Dies", stop: .None }], what: "taken", expected: "1", got: "2", sources: [here("AC3", 5)] }]
+        doubts: [.Late { at: "start", seconds: 3 }, .Cut]
+    }
+    save_follow("$dir/.pathstorm", "pay-once", file, result)?
+}
+
+test "a saved result comes back as it was while nothing has changed" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let at = saved(dir)?
+        assert at == "$dir/.pathstorm/plans/pay-once.json" && staleness(at) == .Some([])
+        let .Some(kept) = load_follow(at) else { assert false; return }
+        assert kept.result == kept.record.result && kept.result.word == .Same && kept.record.settings == "follow.json"
+        assert move_name(kept.result.differences[0].moves[0]) == "Charges:after-answer" && kept.result.differences[0].moves[1].stop.is_none() && kept.result.differences[0].sources == [here("AC3", 5)]
+        assert kept.result.doubts == [.Late { at: "start", seconds: 3 }, .Cut]
+        assert std.text.join([s.file.clone() for s in kept.result.stamps], " ") == "plan.json plan.md follow.json driver.mjs code/pay.mjs"
+        assert std.sys.Fs.read_text("$dir/.pathstorm/plans/.gitignore")? == "*\n"
+    }
+}
+
+test "when the plan, its words, the settings, the driver or the code changes or goes, the old SAME is not shown any more" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let at = saved(dir)?
+        for file in ["plan.json", "plan.md", "follow.json", "driver.mjs", "code/pay.mjs"] {
+            let was = std.sys.Fs.read_text("$dir/$file")?
+            std.sys.write_text("$dir/$file", "$was\n")?
+            assert staleness(at) == .Some([Stale { file: file.clone(), change: .Changed }])
+            let .Some(kept) = load_follow(at) else { assert false; return }
+            assert kept.result.word == .Unknown && kept.result.differences.is_empty()
+            assert follow_text(kept.result, .En).contains("An earlier result (SAME) no longer counts, because these files have changed or are gone: $file\n")
+            assert follow_text(kept.result, .Tr).starts_with("BİLMİYORUM") && !follow_text(kept.result, .Tr).contains("AYNI (denenen")
+            std.sys.Fs.remove("$dir/$file")?
+            assert staleness(at) == .Some([Stale { file: file.clone(), change: .Gone }])
+            std.sys.write_text("$dir/$file", was)?
+            assert staleness(at) == .Some([])
+        }
+    }
+}
+
+test "a result without stamps, half a file and no file are no result" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let at = saved(dir)?
+        let .Some(kept) = load_follow(at) else { assert false; return }
+        kept.record.result.stamps = []
+        std.sys.write_text(at, std.json.encode(kept.record))?
+        assert load_follow(at).is_none() && staleness(at).is_none()
+        std.sys.write_text(at, "{\"schema\": 1")?
+        assert load_follow(at).is_none() && load_follow("$dir/none.json").is_none()
+        assert file_name_of("Ödeme: bir/kez ") == "Ödeme--bir-kez" && file_name_of("../..") == "plan"
+    }
+}
+
+test "a file that changes while the exam runs makes its result unknown" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("edits-the-plan"))?
+        assert r.word == .Unknown && r.doubts == [.ChangedMeanwhile("plan.md")]
+    }
+}

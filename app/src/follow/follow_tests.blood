@@ -1,0 +1,147 @@
+/// The plan played on real code: a good one, a wrong one, and the same in three languages. Every kill is a real one.
+namespace pathstorm.follow
+
+test "good code is the same in every move, and the exam was able to turn red" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), Given {})?
+        assert doubts_text(r) == ""
+        assert r.word == .Same && r.played == 15 && r.moves == 15 && r.can_turn_red == .Some(true) && r.kills >= 9
+        let en = follow_text(r, .En)
+        assert en.starts_with("SAME, in 15 of 15 moves") && en.contains("\nNot tried: no move") && en.contains("never tries two things at the very same moment")
+        assert en.contains("Yes: on the code that is known to be wrong it found one") && !en.contains("correct")
+        let tr = follow_text(r, .Tr)
+        assert tr.starts_with("AYNI (denenen 15 hareketin 15'inde)") && tr.contains("\nKarşılaştırılmayan: ") && !tr.contains("kod doğru")
+    }
+}
+
+test "wrong code differs: the shortest way, with a real kill in it, what the plan says and what the code did" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given { broken: "" })?
+        copy_entry("${tmp.path()}/code-broken/code/pay.mjs", "${tmp.path()}/code/pay.mjs")?
+        let r = run_exam(tmp.path(), pay_ways(), .Holds)?
+        assert r.word == .Differs && r.kills > 0
+        // The other ways go on.
+        assert r.played == 15
+        let first = r.differences[0].clone()
+        assert std.text.join([move_name(m) for m in first.moves], " ") == "Asks Charges:after-answer Charges"
+        assert first.what == "taken" && first.expected == "1" && first.got == "2" && first.sources == [here("AC3", 5)]
+        let en = follow_text(r, .En)
+        assert en.starts_with("DIFFERS: ") && en.contains("\n  1. Asks\n  2. Charges: killed in the middle, ") && en.contains("The plan says: taken = 1 (AC3, line 5)\n  The code did:  taken = 2\n")
+        assert en.contains("Not shown: no code that is known to be wrong was given")
+        let tr = follow_text(r, .Tr)
+        assert tr.starts_with("AYRILIYOR: ") && tr.contains("Planın dediği: taken = 1 (AC3, satır 5)\n  Kodun yaptığı: taken = 2\n")
+    }
+}
+
+test "code that is wrong without any death differs as well" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given { broken: "" })?
+        change("${tmp.path()}/code/pay.mjs", "if (added.changes === 0) return 'known'", "")?
+        let r = run_exam(tmp.path(), pay_ways(), .Holds)?
+        assert r.word == .Differs && r.differences[0].what == "answer"
+        assert std.text.join([move_name(m) for m in r.differences[0].moves], " ") == "Asks Asks"
+    }
+}
+/// The text has to be there: else the test would test nothing.
+fn change(file: str, from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(file)?
+    if !text.contains(from) { fail std.sys.io(.NotFound, "$from in $file") }
+    std.sys.write_text(file, text.replace(from, to))?
+}
+
+test "a wrong code that turns out to be fine: the exam cannot turn red, so nothing is known" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given {})?
+        copy_entry("${tmp.path()}/code/pay.mjs", "${tmp.path()}/code-broken/code/pay.mjs")?
+        let r = run_exam(tmp.path(), pay_ways(), .Holds)?
+        assert r.word == .Unknown && r.can_turn_red == .Some(false) && r.doubts == [.NotRed("code-broken")]
+        assert follow_text(r, .Tr).starts_with("BİLMİYORUM: ") && follow_text(r, .Tr).contains("Hatalı olduğu bilinen kodda (code-broken) hiçbir fark görülmedi")
+    }
+}
+
+test "a wrong code on which the driver does not even run is not a red" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), Given { broken: "{\"code\": \"code-broken\"}" })?
+        assert r.word == .Unknown && r.can_turn_red == .Some(false)
+        assert doubts_text(r).contains("broken: The driver ended by itself at \"start\" (exit 1).")
+    }
+}
+
+test "the wrong code can be a commit: it is unpacked elsewhere, and the repository stays as it was" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        lay_out(dir, Given { broken: "{\"code\": \"HEAD\", \"carry\": [\"driver.mjs\"]}" })?
+        let good = std.sys.Fs.read_text("$dir/code/pay.mjs")?
+        copy_entry("$dir/code-broken/code/pay.mjs", "$dir/code/pay.mjs")?
+        let _ = shell(dir, "git init -q && git add . && git -c user.name=t -c user.email=t@example.com commit -qm wrong")?
+        std.sys.write_text("$dir/code/pay.mjs", good)?
+        let look = "git status --porcelain; git worktree list; git branch -a"
+        let before = shell(dir, look)?
+        let r = run_exam(dir, pay_ways(), .Holds)?
+        assert doubts_text(r) == ""
+        assert r.word == .Same && r.can_turn_red == .Some(true)
+        assert before.contains("code/pay.mjs") && shell(dir, look)? == before
+        std.sys.write_text("$dir/follow.json", settings_text(Given { broken: "{\"code\": \"no-such-commit\"}" }))?
+        let refused = try { let _ = run_exam(dir, pay_ways(), .Holds)?; "" } catch { BadFollow { mistakes } => mistakes[0].clone(), _ => ? }
+        assert refused.contains("\"no-such-commit\" is neither a folder nor a commit")
+    }
+}
+fn shell(dir: str, script: str) -> str needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.shell_command(script)
+    std.sys.in_dir(mut cmd, dir)
+    std.sys.Process.run_status(cmd)?.stdout
+}
+
+/// `wrong`: how its bank forgets the key.
+fn pattern_runs(dir: str, program: str, file: str, key: str, wrong: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { BadFollow, Interrupted, std.sys.IoError, std.Malformed } {
+    lay_out(dir, Given { command: "$program $file", code: file.clone(), broken: "{\"code\": \"code-broken\"}" })?
+    for to in ["$dir/$file", "$dir/code-broken/$file"] { copy_entry("skeletons/$file", to)? }
+    change("$dir/code-broken/$file", key, wrong)?
+    let r = run_exam(dir, pay_ways(), .Holds)?
+    assert doubts_text(r) == ""
+    assert r.word == .Same && r.can_turn_red == .Some(true) && r.kills >= 9
+}
+test "the pattern for PHP runs as it is, and turns red when its bank forgets the key" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        pattern_runs(tmp.path(), "php", "driver.php", "if (!in_array($$key, $$this->keys(), true)) ", "")?
+    }
+}
+test "the pattern for Python runs as it is, and turns red when its bank forgets the key" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        pattern_runs(tmp.path(), "python3", "driver.py", "if key not in self.keys():", "if True:")?
+    }
+}
+
+test "a plan that does not hold, a list that was cut, an empty list, a list with a gap: nothing is known" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given { broken: "" })?
+        let bad = run_exam(tmp.path(), pay_ways(), .Breaks)?
+        assert bad.word == .Unknown && bad.played == 0 && bad.doubts == [.PlanNotSettled("BREAKS")]
+        let cut = run_exam(tmp.path(), pathstorm.plan.Routes { cut: true, ..pay_ways() }, .Holds)?
+        assert cut.word == .Unknown && cut.doubts == [.Cut]
+        for moves in [0u64, 15] {
+            let none = run_exam(tmp.path(), pathstorm.plan.Routes { routes: [], moves, cut: false }, .Holds)?
+            assert none.word == .Unknown && none.doubts == [.NoMoves]
+        }
+        let gap = run_exam(tmp.path(), pathstorm.plan.Routes { routes: pay_ways().routes.slice(3, 5), ..pay_ways() }, .Holds)?
+        assert gap.word == .Unknown && gap.doubts == [.WaysTooShort { moves: 15, held: 3 }]
+    }
+}

@@ -4,7 +4,7 @@
  */
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -30,15 +30,22 @@ function told(s) {
   return status(s)
 }
 
-if (mode === 'serves') createServer().listen(0, '127.0.0.1', function () { appendFileSync('ports', `${this.address().port}\n`) })
+if (mode === 'serves') {
+  const { port } = await new Promise((r) => { const s = createServer((c) => c.end()).listen(0, '127.0.0.1', () => r(s.address())) })
+  await new Promise((r) => connect(port, '127.0.0.1', r))
+  appendFileSync('ports', `${port}\n`); appendFileSync('seen', `${process.env.PATHSTORM_TMP}\n`)
+}
+if (mode === 'edits-the-plan') appendFileSync('plan.md', '- AC9: something new\n')
+// Ctrl+C at the tool, in the middle of a question.
+if (mode === 'interrupts') process.kill(process.ppid, 'SIGINT')
 if (mode === 'leaves-a-child') spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).unref()
 // Nobody's child any more: known only by the mark it has inherited, or by the output it still holds open.
 if (mode === 'leaves-a-daemon') spawn('/bin/sh', ['-c', `"${process.execPath}" -e 'setTimeout(() => {}, 20000)' & exit 0`], { detached: true, stdio: 'ignore' })
-if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 20 & exit 0'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] })
+if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 3 & exit 0'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] })
 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, do: what, step, stop } = JSON.parse(line)
-  if (mode === 'silent') continue
+  if (mode === 'silent' || mode === 'interrupts') continue
   if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
   if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
   if (what !== 'step') { if (what === 'start') { starts++; save(START) } say({ id, status: told(load()) }); continue }

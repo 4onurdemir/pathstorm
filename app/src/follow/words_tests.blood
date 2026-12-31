@@ -1,0 +1,19 @@
+namespace pathstorm.follow
+
+test "the Turkish ending follows the number" {
+    let all = [in_of(n) for n in [0u64, 1, 2, 3, 6, 9, 10, 15, 20, 40, 60, 100, 1000]]
+    assert std.text.join(all, " ") == "0'ında 1'inde 2'sinde 3'ünde 6'sında 9'unda 10'unda 15'inde 20'sinde 40'ında 60'ında 100'ünde 1000'inde"
+}
+
+test "values that only look alike are told apart" {
+    assert both(.Number(1), .Str("1")) == ("1", "\"1\"") && both(.Text("1"), std.json.Value.from_i64(1)) == ("\"1\"", "1") && both(.Text("a"), .Null) == ("a", "null")
+    assert same(.Number(1), std.json.Value.parse("1.0")?) && !same(.Number(1), std.json.Value.parse("1.5")?) && !same(.Number(1), .Str("1")) && !same(.Flag(true), .Str("true"))
+}
+
+test "differences beyond the first few are counted, and a run without a kill says so" {
+    let differs = [Difference { route: "r$n", moves: [pathstorm.plan.Move { step: "Asks", stop: .None } for _ in 0..n], what: "taken", expected: "1", got: "2", sources: [] } for n in 1..9u64]
+    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: [] }, .En)
+    assert text.contains("It shows after 1 step:\n  1. Asks\n  The plan says: taken = 1\n  The code did:  taken = 2")
+    assert text.contains("Further differences (plan / code): 7\n") && text.contains("- Asks, then Asks: taken = 1 / 2\n") && text.contains("- and 2 more")
+    assert text.contains("Tried: 8 of 9 moves. No process was killed, so this says nothing about dying halfway.")
+}

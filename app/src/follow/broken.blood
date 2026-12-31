@@ -1,0 +1,56 @@
+/// Code that is known to be wrong, in a folder of its own. The user's project is only read.
+namespace pathstorm.follow
+
+priv fn bad_broken(what: str) -> BadFollow { BadFollow { mistakes: ["broken.$what"] } }
+
+/// `work`: an empty place of ours. Returns the folder with the wrong code and what is carried over it.
+priv fn place_broken(root: str, broken: Broken, work: str) -> str needs { std.sys.Fs, std.sys.Process } fails { BadFollow, std.sys.IoError } {
+    let folder = below(root, broken.code)
+    let target = "$work/broken"
+    if is_dir(folder) {
+        let from = std.sys.Fs.resolve(folder)?
+        if from == std.sys.Fs.resolve(root)? { fail bad_broken("code: this is the project itself") }
+        if !outside(from, target) { fail bad_broken("code: the copy would land inside the code it copies") }
+        copy_entry(from, target)?
+    } else { unpack(root, broken.code, target)? }
+    for c in broken.carry {
+        let to = below(target, c)
+        std.sys.Fs.make_dir_all(std.path.parent(to) ?? target)?
+        // Writing through a link would change files outside the copy.
+        if outside(std.sys.Fs.resolve(target)?, std.sys.Fs.resolve(std.path.parent(to) ?? target)?) { fail bad_broken("carry: $c goes through a link out of the copy") }
+        // What is not there yet cannot be removed.
+        std.sys.Fs.remove_tree(to) ?? ()
+        std.sys.Fs.remove(to) ?? ()
+        copy_entry(std.sys.Fs.resolve(below(root, c))?, to)?
+    }
+    target
+}
+/// A commit is unpacked, not checked out: no branch, index or list of worktrees of the user changes.
+priv fn unpack(root: str, commit: str, target: str) needs { std.sys.Fs, std.sys.Process } fails { BadFollow, std.sys.IoError } {
+    if commit.starts_with("-") { fail bad_broken("code: \"$commit\" is no commit") }
+    let tar = "$target.tar"
+    std.sys.Fs.make_dir_all(target)?
+    must_run("git", commit, ["-C", root.clone(), "archive", "--format=tar", "--output=$tar", commit.clone()])?
+    must_run("tar", commit, ["-xf", tar.clone(), "-C", target.clone()])?
+    std.sys.Fs.remove(tar)?
+}
+priv fn must_run(program: str, commit: str, args: Vec<str>) needs { std.sys.Process } fails { BadFollow, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let ran = std.sys.run_bytes(cmd, 0)?
+    if ran.status is .Code(0) { return }
+    let said = std.text.from_utf8_lossy(ran.stderr).trim().lines()
+    fail bad_broken("code: \"$commit\" is neither a folder nor a commit that can be read here: ${if said.is_empty() { "$program failed" } else { said[said.len() - 1].clone() }}")
+}
+/// Links inside stay links, or installed packages no longer find their files. Sockets and pipes are no code.
+priv fn copy_entry(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match std.sys.Fs.stat(from)?.kind {
+        .File => { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? }
+        .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(from)?, to)?
+        .Dir => {
+            std.sys.Fs.make_dir_all(to)?
+            for e in std.sys.Fs.list(from)? { if e.name != ".git" { copy_entry("$from/${e.name}", "$to/${e.name}")? } }
+        }
+        .Other => {}
+    }
+}
