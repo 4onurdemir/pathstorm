@@ -78,6 +78,8 @@ export const COMMANDS: Record<string, Command> = {
       level: text('step|pair|triple', 'cover every step (default), every two or every three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
       count: text('<n>', 'only the n most valuable ones', 'yalnız en değerli n tanesi'),
       format: text('table|csv|gherkin|json', 'default: table; json is one scenario per line', 'verilmezse table; json her satırda bir senaryo yazar'),
+      ideas: text('<file.jsonl>', 'try these ideas on the map as well, one per line: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}', 'bu fikirleri de haritada sına, her satırda bir tane: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}'),
+      top: text('<n>', 'how many lines to show first (default: 10)', 'en başta kaç satır gösterilsin (verilmezse 10)'),
     }, mcp: { slow: true, readOnly: true }, run: c.scenarios,
   },
   bind: {

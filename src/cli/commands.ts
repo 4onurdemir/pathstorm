@@ -7,7 +7,7 @@ import { loadRun, type Context, type FullRun, type Words } from '../report/run.t
 import { reportText, shortText } from '../report/text.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
-import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Variant } from '../scenarios/index.ts'
+import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Variant } from '../scenarios/index.ts'
 import { parseTransitions } from '../bind/transitions.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
@@ -195,21 +195,32 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
   }
   const level = one('level', LEVELS, 'step'), format = one('format', FORMATS, 'table'), count = args.count === undefined ? undefined : Number(args.count)
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
-  const { id, map } = await load(s, args)
+  const topCount = args.top === undefined ? 10 : Number(args.top)
+  if (!(Number.isInteger(topCount) && topCount > 0)) throw new Stop(s.t.wholeNumber('--top'))
+  const { id, map } = await load(s, args), file = str(args.ideas)
+  let ideas: Idea[] | undefined
+  if (file !== undefined) {
+    const path = resolve(ctx.cwd, file)
+    if (!existsSync(path)) throw new Stop(s.t.noIdeas(path))
+    try { ideas = parseIdeas(readFileSync(path, 'utf8'), map.doc) } catch (e) { if (e instanceof BadIdeas) throw new Stop(`${path}\n${e.message}`); throw e }
+  }
   // An example that ships with the tool was explored without an ok; its unchanged map needs none here either.
   if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
-  const w = scenarioWords[s.lang], set = await withFrozen(map, async (dir) => {
+  const w = scenarioWords[s.lang], { set, merged } = await withFrozen(map, async (dir) => {
     const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
     for (const guard of [...map.doc.safeguards.filter((g) => !g.planned), ...map.doc.assumptions]) {
       // A looser map can be too large, or show too little. That is said in the result and does not end the command.
       try { without.push({ id: guard.id, map: parseTransitions(await s.engine.exportTransitions(dir, { off: [guard.id] })) }) } catch (e) { without.push({ id: guard.id, reason: (e as Error).message }) }
     }
-    return makeScenarios(full, map.doc, w, { level, count, without })
+    // With ideas the limit is for the merged list.
+    const set = makeScenarios(full, map.doc, w, { level, without, ...(ideas ? {} : { count }) })
+    return { set, merged: ideas && mergeIdeas(ideas, set, full, map.doc, w, without, count) }
   })
-  const list = formatScenarios(set, map.doc, w, format), about = coverageText(set, map.doc, w)
+  const list = merged ? formatEntries(merged, map.doc, w, format) : formatScenarios(set, map.doc, w, format), about = merged ? mergedText(merged, map.doc, w) : coverageText(set, map.doc, w)
+  const top = topRows(merged?.entries ?? set.scenarios.map(entryOf), map.doc, w, topCount)
   // A file for another program holds the scenarios only; what is not covered is said beside it.
   if (format !== 'table') for (const line of about) ctx.log(line)
-  return { code: EXIT.ok, text: format === 'table' ? [list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, ...set } }
+  return { code: EXIT.ok, text: format === 'table' ? [topText(top, w), '', list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, top, ...(merged ?? set) } }
 }
 
 async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Promise<FullRun> {
