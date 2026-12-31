@@ -25,7 +25,7 @@ const atLeast = (have: string, want: number[]) => {
 }
 
 const ask = (command: string, args: string[]) => {
-  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] })
+  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 10_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   return r.status === 0 ? r.stdout.trim() : null
 }
 export async function lookAround(root: string, engine: () => Promise<boolean>, mysqld: () => string | null): Promise<Machine> {
@@ -35,7 +35,7 @@ export async function lookAround(root: string, engine: () => Promise<boolean>, m
     platform: platform(), arch: arch(), node: process.versions.node,
     macos: mac ? ask('sw_vers', ['-productVersion']) : null, translated: mac && arch() === 'x64' && ask('sysctl', ['-n', 'sysctl.proc_translated']) === '1',
     glibc: header?.glibcVersionRuntime ?? null,
-    clang: /version (\d[\d.]*)/.exec(ask('clang', ['--version']) ?? '')?.[1] ?? null,
+    clang: /version (\d[\d.]*)/.exec(ask(process.env.BLOOD_CC ?? 'clang', ['--version']) ?? '')?.[1] ?? null,
     linuxTool: linux ? ['apt-get', 'dnf', 'pacman', 'zypper', 'apk'].find((t) => ['/usr/bin', '/bin', '/sbin', '/usr/sbin'].some((d) => existsSync(join(d, t)))) ?? null : null,
     wsl: linux && /microsoft/i.test(release()),
     engine: await engine(), ui: existsSync(join(root, 'dist/ui/index.html')), skill: existsSync(join(root, 'skills', product.bin, 'SKILL.md')), mysqld: mysqld(),
@@ -64,17 +64,19 @@ export function diagnose(m: Machine, lang: Lang): Check[] {
     const ok = cpu && m.glibc !== null && atLeast(m.glibc, GLIBC)
     add('system', ok, !cpu ? say(`Linux on ${m.arch}: there is no engine for it`, `${m.arch} üzerinde Linux: motorun bu sürümü yok`) : m.glibc === null ? say('Linux without glibc (musl, for example Alpine): there is no engine for it', 'glibc olmayan Linux (musl, örneğin Alpine): motorun bu sürümü yok') : `Linux ${m.arch}, glibc ${m.glibc}`,
       m.glibc === null || !cpu ? say('Use a distribution with glibc, for example the container image node:22-bookworm', 'glibc kullanan bir dağıtım seç, örneğin node:22-bookworm imajı') : say(`glibc ${GLIBC.join('.')} or newer is needed: use a newer release of your distribution`, `glibc ${GLIBC.join('.')} ya da yenisi gerekli: dağıtımının daha yeni bir sürümünü kullan`))
-    if (ok) add('untested', true, say(`Not tested on Linux yet${m.wsl ? ', nor in WSL' : ''}: trust it only after "${bin} selftest"`, `Linux${m.wsl ? ' ve WSL' : ''} üzerinde henüz denenmedi: "${bin} selftest" geçmeden güvenme`), undefined, false)
+    // Tested in CI on x64 only.
+    const where = m.wsl ? 'WSL' : m.arch === 'arm64' ? 'Linux arm64' : null
+    if (ok && where) add('untested', true, say(`Not tested on ${where} yet: trust it only after "${bin} selftest"`, `${where} üzerinde henüz denenmedi: "${bin} selftest" geçmeden güvenme`), undefined, false)
   } else if (m.platform === 'win32' && m.arch === 'x64') {
     add('system', true, 'Windows x64')
-    add('untested', true, say(`Not tested on Windows yet: trust it only after "${bin} selftest"`, `Windows üzerinde henüz denenmedi: "${bin} selftest" geçmeden güvenme`), undefined, false)
+    add('untested', true, say(`Windows is experimental: maps are tested there, comparing with running code is not. Run "${bin} selftest" first`, `Windows deneysel: haritalar orada deneniyor, çalışan kodla karşılaştırma denenmedi. Önce "${bin} selftest" çalıştır`), undefined, false)
   } else {
     add('system', false, say(`${m.platform} ${m.arch} is not supported: there is no engine for it`, `${m.platform} ${m.arch} desteklenmiyor: motorun bu sürümü yok`), say('Use macOS on Apple silicon or Linux with glibc', 'Apple silicon macOS ya da glibc kullanan bir Linux kullan'))
   }
 
-  const clangOk = m.clang !== null && (m.platform !== 'linux' || atLeast(m.clang, CLANG_LINUX))
+  const clangOk = m.clang !== null && (m.platform === 'darwin' || atLeast(m.clang, CLANG_LINUX))
   add('clang', clangOk, m.clang ? `clang ${m.clang}` : say('clang is missing', 'clang yok'),
-    m.platform === 'darwin' ? 'xcode-select --install' : m.platform === 'win32' ? 'winget install LLVM.LLVM' : INSTALL_CLANG[m.linuxTool ?? ''] ?? say(`Install clang ${CLANG_LINUX[0]} or newer with your package manager`, `Paket yöneticinle clang ${CLANG_LINUX[0]} ya da yenisini kur`))
+    m.platform === 'darwin' ? 'xcode-select --install' : m.platform === 'win32' ? say('winget install LLVM.LLVM, and the Visual Studio Build Tools with the C++ workload and a Windows SDK', 'winget install LLVM.LLVM, bir de C++ iş yükü ve Windows SDK ile Visual Studio Build Tools') : INSTALL_CLANG[m.linuxTool ?? ''] ?? say(`Install clang ${CLANG_LINUX[0]} or newer with your package manager`, `Paket yöneticinle clang ${CLANG_LINUX[0]} ya da yenisini kur`))
   add('engine', m.engine, m.engine ? `Blood ${product.engineVersion}` : say(`the engine (Blood ${product.engineVersion}) is not installed`, `motor (Blood ${product.engineVersion}) kurulu değil`), `${bin} doctor --install`)
   add('skill', m.skill, m.skill ? say('skill for the agents', 'ajan talimatı') : say('the skill is missing from the package', 'pakette ajan talimatı yok'), say('Install the package again', 'Paketi yeniden kur'))
   add('ui', m.ui, m.ui ? say('interface', 'arayüz') : say('the interface is not built', 'arayüz derlenmemiş'), 'npm run build:ui', false)

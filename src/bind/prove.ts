@@ -53,7 +53,8 @@ export function copySource(source: Source, target: string): void {
   if (!/^[\w][\w./~^@{}-]*$/.test(source.ref)) throw new CannotCompare(`not a usable commit name: ${source.ref}`)
   mkdirSync(target)
   const tar = execFileSync('git', ['-C', source.repo, 'archive', '--format=tar', source.ref], { maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] })
-  execFileSync('tar', ['-xf', '-', '-C', target], { input: tar })
+  // On Windows the first tar on the path may be one that takes "C:" for another computer.
+  execFileSync(process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', '-', '-C', target], { input: tar })
 }
 
 function carryOver(carry: Record<string, string>, target: string) {

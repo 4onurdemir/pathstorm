@@ -17,8 +17,8 @@ git --version
 |---|---|
 | `Darwin arm64` | Run `sw_vers -productVersion`. 15 or newer: go on. Older: stop and say so |
 | `Darwin x86_64` | Stop: Intel Macs are not supported. If `sysctl -n sysctl.proc_translated` prints `1`, this is an Apple silicon Mac running a translated terminal; ask the user to open a normal one |
-| `Linux x86_64` or `Linux aarch64` | Run `ldd --version`. It must say glibc 2.27 or newer; musl (Alpine) is not supported. Tell the user before you go on: "Linux has not been tested yet" |
-| Windows (`uname` missing, or it prints `MINGW` or `MSYS`) | x64 only. Tell the user: "Windows has not been tested, and the engine calls its Windows version experimental." Go on only if they still want it. If it fails, do not repair it by experiment; report the error |
+| `Linux x86_64` or `Linux aarch64` | Run `ldd --version`. It must say glibc 2.27 or newer; musl (Alpine) is not supported. On `aarch64`, tell the user before you go on: "Linux on arm64 has not been tested yet" |
+| Windows (`uname` missing, or it prints `MINGW` or `MSYS`) | x64 only. Tell the user: "Windows is experimental: maps are tested there, comparing with running code is not." Go on only if they still want it. If it fails, do not repair it by experiment; report the error |
 
 Missing or too old:
 

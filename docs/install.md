@@ -13,7 +13,7 @@ Back to the [README](../README.md). The easiest way is to ask your coding agent;
 
 To play overlapping requests against real code you also need MySQL 8.4 on your computer (the `mysqld` program). The tool starts its own temporary server and does not use your existing databases.
 
-**Linux** (x64 or arm64, glibc 2.27 or newer, clang 16 or newer) is a target. An engine exists for it, but we have not tested the tool there. **Windows** 10 and 11 (x64) are a target too. The engine has a Windows package, which its makers call experimental, and we have never run it. Linux inside WSL2 may work; nobody has tried that either. **Intel Macs and Alpine Linux** are not supported.
+**Linux** x64 (glibc 2.27 or newer, clang 16 or newer) is tested automatically on Ubuntu 24.04. For arm64 an engine exists, but we have not tested it. **Windows** x64 is experimental: maps are tested automatically on Windows Server 2025, comparing with running code is not, and the makers of the engine call its Windows package experimental. It needs clang 16 or newer with the Visual Studio Build Tools (C++ workload and Windows SDK). Linux inside WSL2 may work; nobody has tried that. **Intel Macs and Alpine Linux** are not supported.
 
 ## Install
 

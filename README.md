@@ -105,8 +105,9 @@ We have not published measurements yet. When we do, they will include the bugs i
 | System | State |
 |---|---|
 | Mac with Apple silicon, macOS 15 or newer | Works; this is where it is developed |
-| Linux, x64 and arm64, glibc 2.27 or newer | Planned. The parts exist, but we have not tested it yet |
-| Windows 10 and 11, x64 | Planned. We have not tested it yet, and the engine's makers call their Windows version experimental |
+| Linux x64, glibc 2.27 or newer | Tested automatically on Ubuntu 24.04 |
+| Linux arm64, glibc 2.27 or newer | An engine exists, but we have not tested it |
+| Windows, x64 | Experimental. Maps are tested automatically on Windows Server 2025. Comparing with running code is not tested there, and the engine's makers call their Windows version experimental |
 | Mac with an Intel processor, Alpine Linux | Not supported |
 
 You need Node.js 22.18 or newer and clang. The map can describe code in any language. Comparing it with running code is ready for PHP, Python and TypeScript, and overlapping requests are tested with MySQL 8.4 only. PostgreSQL is not supported yet. [Details](docs/binding.md)

@@ -23,7 +23,7 @@ export class DriverProcess {
 
   constructor(spec: DriverCommand, env: Record<string, string> = {}) {
     this.spec = spec
-    this.child = spawn(spec.command[0]!, spec.command.slice(1), { cwd: spec.cwd, env: { ...process.env, ...spec.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
+    this.child = spawn(spec.command[0]!, spec.command.slice(1), { cwd: spec.cwd, windowsHide: true, env: { ...process.env, ...spec.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
     live.add(this.child)
     const note = (text: string) => { this.output = (this.output + text).slice(-8000) }
     this.child.stderr!.on('data', (d) => note(String(d)))

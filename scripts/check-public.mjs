@@ -12,13 +12,14 @@
 import { execFileSync } from 'node:child_process'
 import { lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { answerOf, npm } from './npm.mjs'
 
 const root = join(import.meta.dirname, '..')
 const MAX_BYTES = 5 * 1000 * 1000
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, ...options })
 
 /** Reserved for documentation (RFC 2606), or an address that is not a mailbox. */
-const ALLOWED_EMAILS = [/@(?:[\w-]+\.)*example\.(?:com|net|org)$/i, /\.(?:example|test|invalid|localhost)$/i, /^git@github\.com$/i, /@users\.noreply\.github\.com$/i]
+const ALLOWED_EMAILS = [/@(?:[\w-]+\.)*example\.(?:com|net|org)$/i, /\.(?:example|test|invalid|localhost)$/i, /^git@github\.com$/i, /^support@github\.com$/ /* the sign-off of Dependabot */, /@users\.noreply\.github\.com$/i]
 /** Notices of bundled third-party work must stay complete, addresses included. */
 const THIRD_PARTY_NOTICE = /\.LICENSE\.txt$/
 /** Stand-ins used in documentation, and the home folder of a CI runner. */
@@ -88,7 +89,7 @@ function checkFile(path) {
 }
 
 function packedFiles() {
-  const answer = JSON.parse(run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { shell: process.platform === 'win32' }))
+  const answer = answerOf(run(...npm(['pack', '--dry-run', '--json', '--ignore-scripts'])))
   return (Array.isArray(answer) ? answer[0] : Object.values(answer)[0]).files.map((f) => f.path.replaceAll('\\', '/'))
 }
 

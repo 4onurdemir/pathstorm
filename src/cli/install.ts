@@ -1,7 +1,7 @@
 /** `setup`, `doctor`, `selftest`, `blood` and `open`: everything about this computer rather than a map. */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cacheRoot } from '../engine/cache.ts'
@@ -17,6 +17,7 @@ import { look, manifestUrl, switchTo, tryWith } from '../setup/update.ts'
 import { launcher, planSetup, planUndo, reminderFiles, REMINDER, stateDir, type Change } from '../setup/setup.ts'
 import { product } from '../product.ts'
 import type { Args, Ctx, Outcome } from './commands.ts'
+import { moveOver } from '../engine/move.ts'
 import { EXIT, Project, Stop } from './project.ts'
 import { chosenLanguage, forgetLanguage, frameLang, languageCode, languageName, projectSettings, userLanguage, userSettings, writeLanguage } from './language.ts'
 import { pickLang, texts } from './text.ts'
@@ -168,7 +169,7 @@ export function documentsFolder(): string {
   try {
     mkdirSync(join(half, 'kit'))
     for (const [from, to] of parts) copyFileSync(from, join(half, to))
-    try { renameSync(half, dir) } catch (e) { if (!existsSync(dir)) throw e }
+    try { moveOver(half, dir) } catch (e) { if (!existsSync(dir)) throw e }
   } finally { rmSync(half, { recursive: true, force: true }) }
   return dir
 }
@@ -177,7 +178,7 @@ export async function blood(ctx: Ctx, args: Args): Promise<Outcome> {
   const words = (args.words as string[] | undefined) ?? []
   if (!BLOOD_DOCS.includes(words[0] ?? '')) throw new Stop(`usage: ${product.bin} blood ${BLOOD_DOCS.join('|')} ..., for example: ${product.bin} blood guide list`)
   const engine = await (await ctx.tools.engine()).ensureEngine({ log: ctx.log })
-  const r = spawnSync(engine.blood, words, { cwd: documentsFolder(), env: engine.env, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 26 })
+  const r = spawnSync(engine.blood, words, { cwd: documentsFolder(), env: engine.env, encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 1 << 26 })
   if (r.error) throw new Stop(r.error.message, EXIT.missing)
   return { code: r.status === 0 ? EXIT.ok : EXIT.usage, text: (r.stdout + r.stderr).trimEnd(), data: { command: words, output: r.stdout, errors: r.stderr } }
 }
@@ -218,7 +219,7 @@ export async function openPage(ctx: Ctx, args: Args): Promise<Outcome> {
     const how = quiet ? 'none' : await openWindow(running.url, { profileDir: join(cacheRoot(), 'window'), env: ctx.env })
     return { code: EXIT.ok, text: [t.opened(running.url, how === 'window' ? t.inWindow : how === 'tab' ? t.inTab : t.notOpened), t.serverEnds].join('\n'), data: { url: running.url, opened: how, early } }
   }
-  const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', language], { cwd: project.root, env: ctx.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [mainScript, 'open', ...(runId ? [runId] : []), '--foreground', '--json', '--lang', language], { cwd: project.root, env: ctx.env, detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   const url = await new Promise<string>((done, fail) => {
     let text = '', errors = ''
     child.stdout.on('data', (d) => { text += d; const end = text.indexOf('\n'); if (end > 0) try { done((JSON.parse(text.slice(0, end)) as { url: string }).url) } catch { fail(new Stop(text.trim())) } })

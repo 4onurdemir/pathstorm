@@ -2,13 +2,15 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { posix, win32 } from 'node:path'
 
 export type How = 'window' | 'tab' | 'none'
 export type Launch = (command: string, args: string[]) => Promise<boolean>
 
 /** Chrome, Edge, Brave and Chromium all know --app (a window without address bar) and --user-data-dir. */
 export function browsersOf(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home = homedir()): string[] {
+  // The paths of the asked system, whatever system this runs on.
+  const { join, delimiter } = platform === 'win32' ? win32 : posix
   if (platform === 'darwin') {
     const apps = [['Google Chrome', 'Google Chrome'], ['Microsoft Edge', 'Microsoft Edge'], ['Brave Browser', 'Brave Browser'], ['Chromium', 'Chromium']]
     return apps.flatMap(([app, bin]) => ['/Applications', join(home, 'Applications')].map((dir) => join(dir, `${app}.app/Contents/MacOS/${bin}`)))

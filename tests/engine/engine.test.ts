@@ -11,7 +11,7 @@ import { archiveFor, ensureEngine, EngineMissing, unpackCommands } from '../../s
 import { currentEngine, engineFile } from '../../src/engine/version.ts'
 import { doc, source, tempDir, writeMap } from './helpers.ts'
 
-const root = new URL('../../', import.meta.url).pathname
+const root = join(import.meta.dirname, '../..')
 
 test('the template is ready to run', async () => {
   const report = await checkMap(join(root, 'engine/template'))

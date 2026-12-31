@@ -105,8 +105,9 @@ Henüz yayımladığımız bir ölçüm yok. Yayımladığımızda kaçırdığ�
 | Sistem | Durum |
 |---|---|
 | Apple Silicon işlemcili Mac, macOS 15 ve üstü | Çalışıyor, geliştirme burada yapılıyor |
-| Linux, x64 ve arm64, glibc 2.27 ve üstü | Hedefte. Parçaları hazır ama henüz denemedik |
-| Windows 10 ve 11, x64 | Hedefte. Henüz denemedik, motoru yapanlar da Windows sürümüne deneysel diyor |
+| Linux x64, glibc 2.27 ve üstü | Ubuntu 24.04 üzerinde otomatik deneniyor |
+| Linux arm64, glibc 2.27 ve üstü | Motoru var ama denemedik |
+| Windows, x64 | Deneysel. Haritalar Windows Server 2025 üzerinde otomatik deneniyor. Çalışan kodla karşılaştırma orada denenmedi, motoru yapanlar da Windows sürümüne deneysel diyor |
 | Intel işlemcili Mac, Alpine Linux | Desteklenmiyor |
 
 Node.js 22.18 ya da üstü ve clang gerekir. Harita her dildeki kodu anlatabilir. Çalışan kodla karşılaştırma PHP, Python ve TypeScript için hazır. Çakışan istekler yalnız MySQL 8.4 ile denendi, PostgreSQL henüz desteklenmiyor. [Ayrıntı](binding.md) (İngilizce)
