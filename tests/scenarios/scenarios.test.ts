@@ -111,14 +111,16 @@ function readCsv(text: string): string[][] {
 
 test('every format holds every scenario, whatever stands in the labels', () => {
   const { map, doc: plain } = maps.get('double-charge')!, doc = structuredClone(plain)
-  doc.steps[0]!.label = '=ask "now", a|b\nnext'
+  // A step that stays in the list; the first ones are told in one sentence.
+  const shown = makeScenarios(map, plain, words, { level: 'pair' }).scenarios[0]!.steps.at(-1)!.step
+  doc.steps.find((s) => s.id === shown)!.label = '=ask "now", a|b\nnext'
   for (const lang of ['en', 'tr'] as const) {
     const w = scenarioWords[lang], set = makeScenarios(map, doc, w, { level: 'pair' }), n = set.scenarios.length, out = Object.fromEntries(FORMATS.map((f) => [f, formatScenarios(set, doc, w, f)]))
     assert.deepEqual(out.json!.split('\n').map((l) => JSON.parse(l)), set.scenarios)
     const csv = readCsv(out.csv!)
-    assert.deepEqual([csv.length, [...new Set(csv.map((r) => r.length))]], [n + 1, [5]])
+    assert.deepEqual([csv.length, [...new Set(csv.map((r) => r.length))]], [n + 1, [6]])
     assert.match(csv[1]![2]!, /ask "now", a\|b next/)
-    assert.deepEqual([out.table!.split('\n').length, [...new Set(out.table!.split('\n').map((l) => l.match(/(?<!\\)\|/g)!.length))]], [n + 2, [6]])
+    assert.deepEqual([out.table!.split('\n').length, [...new Set(out.table!.split('\n').map((l) => l.match(/(?<!\\)\|/g)!.length))]], [n + 2, [7]])
     const lines = out.gherkin!.split('\n'), keyword = new RegExp(`^(# language: ${lang}|${w.feature}: .+|  # .+|  @(high|medium|low)|  ${w.scenario}: S\\d+ .+|    (${[w.given, w.when, w.thenWord, w.and].join('|')}) .+|)$`)
     for (const l of lines) assert.match(l, keyword)
     assert.equal(lines.filter((l) => l.startsWith(`  ${w.scenario}:`)).length, n)
@@ -189,7 +191,7 @@ for (const dir of guarded) {
     const stopped = await play([], refusals)
     for (const r of refusals) assert.deepEqual([stopped.replays.get(r.key)!.played, stopped.replays.get(r.key)!.full], [r.steps.length - 1, null], r.key)
     // A refused step is never left to look as if it had to happen.
-    for (const s of mine) for (const [i, x] of s.steps.entries()) if (x.result === 'refused') assert.ok(s.expected.at(-1)!.text.includes(`${i + 1}. ${x.text}`))
+    for (const s of mine) for (const [i, x] of s.steps.entries()) if (x.result === 'refused') assert.ok(s.expected.at(-1)!.text.includes(`"${x.text}"`))
   })
 }
 

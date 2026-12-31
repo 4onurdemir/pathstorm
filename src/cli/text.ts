@@ -97,6 +97,7 @@ const en = {
   // scenarios
   oneOf: (flag: string, all: string) => `${flag} must be one of: ${all}`,
   wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
+  noIdeas: (file: string) => `There is no file with ideas at ${file}`,
 
   // bind, prove
   noRunForMap: (id: string) => `There is no finished run of map "${id}" as it is now. Explore it first.`,
@@ -222,6 +223,7 @@ const tr: Text = {
 
   oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
+  noIdeas: (file) => `Fikir dosyası bulunamadı: ${file}`,
 
   noRunForMap: (id) => `"${id}" haritasının şu anki haliyle bitmiş bir denemesi yok. Önce explore çalıştır.`,
   needConfig: (file, doc) => `${file} yok. İçine ne yazılacağı ${doc} dosyasında.`,
