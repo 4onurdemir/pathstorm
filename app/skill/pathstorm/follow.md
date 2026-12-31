@@ -1,0 +1,31 @@
+# Writing the driver for follow
+
+The driver lets the tool play the steps of the plan on the real code. The tool compares and kills; the driver only does and looks.
+
+```sh
+pathstorm follow --init node      # or php, python: driver and follow.json
+pathstorm follow follow.json --only r1
+pathstorm follow follow.json
+```
+
+`follow.json`: `plan`, `command` (starts the driver), `code` (the files that do the work), and if there is one `broken` (code that is known to be wrong: the exam must turn red on it).
+
+One JSON object per line. The tool writes, the driver answers with the same `id`:
+
+| `do` | The driver | Answers |
+|---|---|---|
+| `start` | empties its throwaway store, goes to the start of the plan | `status` |
+| `step` | does this step with the real code | `answer`, `status` |
+| `step` with `stop` | goes only so far, then holds still for ever | `stopped` |
+| `resume` | is a new process after a death: opens the store as it is, repairs nothing | `status` |
+
+`status` is `{ "facts": {...}, "notes": {...} }`, with every name of the plan.
+
+- **Call the real code.** The driver must not know the plan. If it works out what should happen, it proves nothing. The tool takes the code away for a moment and expects the exam to fail.
+- **Read `status` from where the truth is**: the database with a connection of its own, the files, the stand-in of the bank. Never from a variable the driver set itself.
+- **Stand-ins only for what is outside** (bank, mail, other companies). They keep what they know in a file under `PATHSTORM_TMP`, because a bank does not forget when your process dies.
+- **How to stop halfway without touching the code:** the code calls the stand-in, and the stand-in does not come back. `after-answer`: it did its work, and the code has not heard of it yet. `after-write`: the write is done, the call has not gone out.
+- **Two at once:** let one call wait inside the stand-in while the next one begins.
+- **Never the real database, the real mail or the real payment service.** A throwaway schema or a file.
+- If a step of the plan has no place in the code, one of them is wrong. Do not invent an answer.
+- `notCompared` and `notPlayed` need a reason and stay visible in the result; with `notPlayed` the word is never SAME.
