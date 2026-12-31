@@ -14,8 +14,6 @@
     "dist",
     "engine",
     "skills",
-    "docs/authoring.md",
-    "docs/binding.md",
     "examples/*/map*.json",
     "examples/*/map.blood",
     "examples/*/words*.json",

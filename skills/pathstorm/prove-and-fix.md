@@ -21,7 +21,7 @@ The first two confirm the bug. The third confirms the fix.
 
 - **Keep the old code before you change it.** `prove` needs both versions. If the old code is not exactly what the last commit holds, or there is no repository, copy the folder to a place outside the project first. Do not commit for this.
 - You can run `prove` before the fix exists. It then makes only the first two runs count. Run it again with the fix, on the run in which the bug was found (`--run <run>`).
-- The settings go into `prove.<finding>.json` next to the map; [docs/binding.md](../../docs/binding.md) and `prove --help` describe them.
+- The settings go into `prove.<finding>.json` next to the map; [docs/binding.md](docs/binding.md) and `prove --help` describe them.
 - Red counts only if the rule was seen to break. A compile error, a missing function, a failed setup or a timeout is not evidence.
 - The second run is red as well: it is an ordinary bug. Fix it, and report it as such.
 - Results change between repeats: report "unstable", not "confirmed".
@@ -35,7 +35,7 @@ If the tool cannot run this project's code, a repeatable failing test in the pro
 
 1. List every place that touches the same data. A fix in one door leaves the others open.
 2. Put the fix on the map as a planned safeguard. If it uses data the map does not have, add that data first; otherwise the fix was not tried.
-   If the fix changes the order of steps, mark a step that exists only today with `"only": "before"` and one that comes with the fix with `"only": "after"`. If normal use then runs in another order, write it as `allowedAfter` next to `allowed`. [docs/authoring.md](../../docs/authoring.md) shows how.
+   If the fix changes the order of steps, mark a step that exists only today with `"only": "before"` and one that comes with the fix with `"only": "after"`. If normal use then runs in another order, write it as `allowedAfter` next to `allowed`. [docs/authoring.md](docs/authoring.md) shows how.
 3. Explore with all rules, above all "work does not get stuck". A new lock can stop everything.
 4. Read the list of what the fix now allows and now refuses. Explain each line. If the fix skips work, ask what happens to that work.
 5. Write the code. Then change the map to the code you **wrote**, not the one you planned, and compare again.

@@ -1,5 +1,6 @@
 /** Every sentence of the commands, in English and Turkish. The report has its own list. */
 import { product } from '../product.ts'
+import { guideTo } from './tools.ts'
 
 export type Lang = 'en' | 'tr'
 const bin = product.bin
@@ -89,7 +90,7 @@ const en = {
   heavyWords: (words: string) => `Question, not an error. "stakes" is "low", but the rules speak of: ${words}. If a mistake can cost money, lose data, open access or cannot be undone, write "high".`,
 
   // new, check
-  made: (dir: string) => `The template is in ${dir}. Replace the example with your own map, then run "${bin} check".`,
+  made: (dir: string) => `The template is in ${dir}. Replace the example with your own map, then run "${bin} check". ${guideTo('authoring')} describes both files.`,
   exists: (id: string) => `map "${id}" exists already`,
   checkOk: 'The map compiles, and every rule tells its allowed example from its forbidden one. No bug was looked for.',
   checkBad: 'The map is not ready:',
@@ -139,7 +140,7 @@ const en = {
   briefOnly: '--rule goes with the brief form only',
 
   // tests
-  testsNeedStepped: (file: string) => `${file} needs "stepped" and "database": they say where a request can be held. docs/binding.md explains both.`,
+  testsNeedStepped: (file: string) => `${file} needs "stepped" and "database": they say where a request can be held. ${guideTo('binding')} explains both.`,
   testsReading: 'Reading the map in every form it can have. This can take a minute.',
   testsNoSettings: 'There is no usable "stepped" in the settings, so which steps are one request is taken from the actors of the map.',
   testsNext: (id: string) => `Write the test the way this project tests, then: ${bin} testcheck ${id} --scenario <id> --command "<its command>" --fixed <folder|commit>`,
@@ -265,7 +266,7 @@ const tr: Text = {
   draftWasHigh: (id) => `Başlamadı: "${id}" haritasına daha önce "high" denmişti. Şimdi "low" yazmak kullanıcının "tamam"ının yerini tutmaz. "${bin} propose ${id}" çalıştır, mesajı göster ve cevabını bekle.`,
   draftCannot: (run, id) => `${run} bir taslak: koda bağlanamaz, kanıtlanamaz, kapatılamaz. "${bin} propose ${id}" çalıştır, kullanıcıyı bekle, approve et, sonra --draft olmadan yeniden explore çalıştır.`,
   heavyWords: (words) => `Soru, hata değil. "stakes" "low" yazılmış, ama kurallarda şunlar geçiyor: ${words}. Bir hata para kaybettirebiliyor, veri silebiliyor, erişim açabiliyor ya da geri alınamıyorsa "high" yaz.`,
-  made: (dir) => `Hazır kalıp ${dir} içinde. Örneği kendi haritanla değiştir, sonra "${bin} check" çalıştır.`,
+  made: (dir) => `Hazır kalıp ${dir} içinde. Örneği kendi haritanla değiştir, sonra "${bin} check" çalıştır. İki dosyayı da ${guideTo('authoring')} anlatır.`,
   exists: (id) => `"${id}" haritası zaten var`,
   checkOk: 'Harita derleniyor ve her kural izinli örneğini yasak örneğinden ayırıyor. Hata aranmadı.',
   checkBad: 'Harita hazır değil:',
@@ -312,7 +313,7 @@ const tr: Text = {
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
   briefOnly: '--rule yalnız kısa biçimle kullanılır',
 
-  testsNeedStepped: (file) => `${file} içinde "stepped" ve "database" gerekli: bir isteğin nerede tutulacağını onlar söyler. İkisini de docs/binding.md anlatır.`,
+  testsNeedStepped: (file) => `${file} içinde "stepped" ve "database" gerekli: bir isteğin nerede tutulacağını onlar söyler. İkisini de ${guideTo('binding')} anlatır.`,
   testsReading: 'Harita, alabileceği her biçimde okunuyor. Bir dakika sürebilir.',
   testsNoSettings: 'Ayarlarda kullanılabilir bir "stepped" yok; hangi adımların tek istek olduğu haritadaki taraflardan çıkarıldı.',
   testsNext: (id) => `Testi bu projenin kendi test düzeniyle yaz, sonra: ${bin} testcheck ${id} --scenario <no> --command "<test komutu>" --fixed <klasör|commit>`,

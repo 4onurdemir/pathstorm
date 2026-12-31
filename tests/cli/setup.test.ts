@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { chmodSync, lstatSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs'
+import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, posix, relative, sep } from 'node:path'
 import { test } from 'node:test'
 import { diagnose, type Machine } from '../../src/setup/doctor.ts'
 import { getRaw, removeAt, setRaw } from '../../src/setup/jsonEdit.ts'
 import { findTable, removeTable, setTable } from '../../src/setup/tomlEdit.ts'
+import { texts } from '../../src/cli/text.ts'
 import { launcher, REMINDER } from '../../src/setup/setup.ts'
 import { skillFiles } from '../../src/setup/skillFiles.ts'
 import { existsSync, join, project, readFileSync, root, tempDir, writeFileSync, type Bench } from './helpers.ts'
@@ -147,6 +148,34 @@ test('the installed skill has no link that leads nowhere', () => {
   for (const [file, body] of ship) if (file.endsWith('.md')) for (const m of body.toString().matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^[a-z]+:|^#/i.test(m[1]!)) continue
     assert.ok(ship.has(posix.join(posix.dirname(file), m[1]!.split('#')[0]!)), `${file}: ${m[1]}`)
+  }
+})
+
+test('every link of the skill stays in its folder, so a copy by hand and a plugin hold what it names', () => {
+  const skill = join(root, 'skills/pathstorm'), own = readdirSync(skill, { recursive: true }).map(String).filter((f) => f.endsWith('.md')), copy = join(tempDir(), 'anywhere')
+  cpSync(skill, copy, { recursive: true })
+  assert.ok(own.length >= 9)
+  for (const file of own) {
+    const text = readFileSync(join(copy, file), 'utf8')
+    for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (/^[a-z]+:|^#/i.test(m[1]!)) continue
+      const to = join(dirname(join(copy, file)), m[1]!.split('#')[0]!)
+      assert.ok(to.startsWith(copy) && existsSync(to), `${file}: ${m[1]}`)
+    }
+    // Named without a link, the place counts from the folder of the skill.
+    for (const m of text.matchAll(/(?<![\w/])docs\/[\w-]+\.md/g)) assert.ok(existsSync(join(copy, m[0])), `${file}: ${m[0]}`)
+  }
+  // What setup installs is the same, file by file.
+  const ship = skillFiles(skill)
+  assert.deepEqual([...ship.keys()].sort(), readdirSync(skill, { recursive: true, withFileTypes: true }).filter((d) => d.isFile() && !d.name.startsWith('.')).map((d) => posix.join(...relative(skill, join(d.parentPath, d.name)).split(sep))).sort())
+})
+
+test('the commands name their guides by a path that can be opened from any project', async () => {
+  const b = project()
+  for (const said of [(await b.cli('new', 'orders')).out, (await b.cli('bind', '--help')).out, texts.en.testsNeedStepped('f'), texts.tr.testsNeedStepped('f'), texts.tr.made('d')]) {
+    const paths = said.match(/(?:[A-Za-z]:)?[\\/][^\n"`]*?(?:authoring|binding)\.md/g) ?? []
+    assert.ok(paths.length > 0, said)
+    for (const p of paths) assert.ok(existsSync(p), p)
   }
 })
 

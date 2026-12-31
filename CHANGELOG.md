@@ -8,6 +8,8 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - A map that still does not fit gives the shortest order for each broken rule, marked `PARTIAL RESULT` (exit code 4 for `scenarios`), and says how to make it smaller. The limit for these commands is 100,000 states instead of 50,000.
 - `open` no longer calls a run unfinished after `report --final` closed the work with bugs nobody has proved. Both now ask the same record, and the final report names those bugs.
 - `pathstorm example` without a name only lists the examples when the folder already holds something. In an empty folder it works as before.
+- The two guides `authoring.md` and `binding.md` live inside the skill's folder now (`skills/pathstorm/docs`), so a copy by hand and a plugin have them too, not only `setup`. Commands name them by their full path.
+- Comparing a step's answer with `==` gets the right advice (`is .No`) instead of a `derive` for a type of the tool.
 
 ## 0.3.0
 

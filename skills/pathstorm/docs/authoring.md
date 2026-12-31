@@ -134,6 +134,7 @@ fn a_pay(mut s: State, w: World) -> kit.Did { door_pay(mut s.a, mut s.paid, w) }
 | `BROKEN_MAP` | Does not compile, crashed, or the two files differ. Not a finding. |
 
 - *never changed the state*: the step's condition is wrong, or the step is really impossible; then write `offReason`.
+- *no impl of `std.Eq` for `kit.Did`*: ask a step's answer with `is`, not with `==`: `if helper(mut s) is .No { return .No }`.
 - *cuts silently*: some step answers `.No` where a bound is full. Answer `.Full("id")`.
 - *the condition never occurred*: the map cannot reach the situation the rule is about.
 - *forbidden example never raises its alarm*: the rule cannot fail as written, or the example takes a way that no variant allows.

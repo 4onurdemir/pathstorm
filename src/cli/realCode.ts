@@ -11,7 +11,7 @@ import type { ReadMap } from '../bind/transitions.ts'
 import { withDatabase as onDatabase } from '../bind/withDatabase.ts'
 import type { Scenario } from '../scenarios/index.ts'
 import { caseOf, runCases, testWords, type CaseResult, type Texts } from '../tests-out/index.ts'
-import type { BindPart, EnginePart, LoadedMap } from './tools.ts'
+import { guideTo, type BindPart, type EnginePart, type LoadedMap } from './tools.ts'
 import type { Lang, Text } from './text.ts'
 
 type Driver = { command: string[]; cwd?: string; env?: Record<string, string>; timeoutMs?: number }
@@ -76,7 +76,7 @@ export async function testRun(p: Project, map: LoadedMap, scenarios: Scenario[],
 }
 /** Everything that can be wrong with the settings is said before the maps are read, which takes a while. */
 export function readTestConfig(p: Project, map: LoadedMap, path: string, t: Text): BindConfig {
-  const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
+  const c = readConfig<BindConfig>(p, path, t, guideTo('binding'))
   requireCommand(c.driver)
   if (!c.stepped || !c.database) throw new Stop(t.testsNeedStepped(path))
   if (c.database !== 'temporary' && c.schema) throw new Stop('"schema" is only run on a temporary server; set "database": "temporary"')
@@ -109,7 +109,7 @@ export type SavedQuick = QuickResult & { mapHash: string; at: string; took: Took
 /** The ways of the findings and the named steps only. Kept apart from binding.json: it never counts as a comparison. */
 export async function quickRun(p: Project, engine: EnginePart, bind: BindPart, map: LoadedMap, run: FullRun, path: string, steps: string[], t: Text, tell: (line: string) => void): Promise<SavedQuick> {
   const from = performance.now(), took: Took = { total: 0 }, time = clock(took)
-  const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
+  const c = readConfig<BindConfig>(p, path, t, guideTo('binding'))
   requireCommand(c.driver)
   if (!c.stepped) throw new Stop(t.quickNeedsStepped)
   checkedStepped(bind, map, c.stepped, path)
@@ -139,7 +139,7 @@ function bugPathsOf(run: FullRun): Record<string, string[]> {
 
 export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, map: LoadedMap, run: FullRun, path: string, t: Text, tell: (line: string) => void = () => {}): Promise<SavedBinding & { took: Took }> {
   const from = performance.now(), took: Took = { total: 0 }, time = clock(took)
-  const c = readConfig<BindConfig>(p, path, t, 'docs/binding.md')
+  const c = readConfig<BindConfig>(p, path, t, guideTo('binding'))
   requireCommand(c.driver)
   const driver = { ...c.driver, cwd: at(p, c.driver.cwd ?? '.') }
   const transitions = await withFrozen(map, (dir) => engine.exportTransitions(dir, { fixes: c.fixes ?? [] }))
@@ -217,7 +217,7 @@ function compareRace(bind: BindPart, transitions: string | readonly string[], c:
 }
 
 export async function proveFinding(p: Project, bind: BindPart, run: FullRun, finding: Finding, path: string, t: Text): Promise<SavedProof> {
-  const c = readConfig<ProveConfig>(p, path, t, 'docs/binding.md')
+  const c = readConfig<ProveConfig>(p, path, t, guideTo('binding'))
   requireCommand(c.driver)
   if (!c.race?.rule) throw new Stop('race.rule is missing')
   if (c.race.rule.id !== finding.ruleId) throw new Stop(t.otherRule(c.race.rule.id, finding.ruleId))

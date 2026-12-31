@@ -115,7 +115,7 @@ We have not published measurements yet. When we do, they will include the bugs i
 | Windows, x64 | Experimental. Maps are tested automatically on Windows Server 2025. Comparing with running code is not tested there, and the engine's makers call their Windows version experimental |
 | Mac with an Intel processor, Alpine Linux | Not supported |
 
-You need Node.js 22.18 or newer and clang. The map can describe code in any language. Comparing it with running code is ready for PHP, Python and TypeScript, and overlapping requests are tested with MySQL 8.4 only. PostgreSQL is not supported yet. [Details](docs/binding.md)
+You need Node.js 22.18 or newer and clang. The map can describe code in any language. Comparing it with running code is ready for PHP, Python and TypeScript, and overlapping requests are tested with MySQL 8.4 only. PostgreSQL is not supported yet. [Details](skills/pathstorm/docs/binding.md)
 
 ## Privacy
 
@@ -123,7 +123,7 @@ Pathstorm has no account and no telemetry, and it does not use the network while
 
 ## More
 
-[How it works](docs/how-it-works.md) · [Install](docs/install.md) · [What it cannot catch](docs/what-it-cannot-catch.md) · [Comparing with real code](docs/binding.md) · [For agents](docs/for-agents.md) · [The agent's instructions](skills/pathstorm/SKILL.md)
+[How it works](docs/how-it-works.md) · [Install](docs/install.md) · [What it cannot catch](docs/what-it-cannot-catch.md) · [Comparing with real code](skills/pathstorm/docs/binding.md) · [For agents](docs/for-agents.md) · [The agent's instructions](skills/pathstorm/SKILL.md)
 
 The exploring is done by the `verify` part of [Blood](https://github.com/anomalyco/blood), pinned to one version.
 

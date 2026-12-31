@@ -126,7 +126,7 @@ test('"only" and allowedAfter cannot hide anything', async () => {
 
 test('the guide says when ";" is needed, and the compiler agrees', async () => {
   const line = 'if s.paid >= 3 { return .No }; s.paid += 1'
-  const guide = readFileSync(join(root, 'docs/authoring.md'), 'utf8')
+  const guide = readFileSync(join(root, 'skills/pathstorm/docs/authoring.md'), 'utf8')
   assert.match(guide, /need `;` between them/)
   const pay = (body: string) => source({ pay: `    if s.paid >= 1 && w.once { return .No }\n    ${body}\n    .Yes` })
   assert.equal((await explore(doc(), pay(line), { tables: false })).explorations[0].verdict, 'NO_BUG_PATH')
@@ -134,6 +134,6 @@ test('the guide says when ";" is needed, and the compiler agrees', async () => {
 })
 
 test('no page for authors names a fixed engine version', () => {
-  const pages = [join(root, 'docs/authoring.md'), ...readdirSync(join(root, 'skills/pathstorm')).filter((f) => f.endsWith('.md')).map((f) => join(root, 'skills/pathstorm', f))]
+  const pages = [join(root, 'skills/pathstorm/docs/authoring.md'), ...readdirSync(join(root, 'skills/pathstorm')).filter((f) => f.endsWith('.md')).map((f) => join(root, 'skills/pathstorm', f))]
   for (const page of pages) assert.doesNotMatch(readFileSync(page, 'utf8'), /\bv?0\.0\.\d+\b/, page)
 })

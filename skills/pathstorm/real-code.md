@@ -2,7 +2,7 @@
 
 A clean map says nothing about the code until the two were compared. Do it for clean maps too: a step you forgot raises no alarm by itself.
 
-The full description, with drivers for PHP, Python and TypeScript, is in [docs/binding.md](../../docs/binding.md). The settings go into `bind.json` next to the map. `bind --help` prints an example and the folder with the ready driver loops.
+The full description, with drivers for PHP, Python and TypeScript, is in [docs/binding.md](docs/binding.md). The settings go into `bind.json` next to the map. `bind --help` prints an example and the folder with the ready driver loops.
 
 ## The driver
 
@@ -22,7 +22,7 @@ Then break the driver or the code on purpose once. If the comparison does not no
 - Only on a temporary database and a temporary folder. The tool refuses others. Do not work around the refusal.
 - Outside services are fakes.
 - Use the same kind of database as the project. A race shown or not shown on another one proves nothing. SQLite cannot stand in for a server database.
-- Read [docs/binding.md](../../docs/binding.md) for the databases supported today. If yours is missing, the race cannot be compared. Say so.
+- Read [docs/binding.md](docs/binding.md) for the databases supported today. If yours is missing, the race cannot be compared. Say so.
 - In PHP, two requests of the same session wait for each other. Use two sessions, or the race stays invisible.
 
 ## If the two differ

@@ -4,6 +4,7 @@ import { product } from '../product.ts'
 import * as c from './commands.ts'
 import * as i from './install.ts'
 import { example } from './example.ts'
+import { guideTo } from './tools.ts'
 import { example as answersExample } from './needed.ts'
 import { BIND_HELP, PROVE_HELP } from './realCode.ts'
 import { WORK_HELP } from '../report/work.ts'
@@ -115,7 +116,7 @@ export const COMMANDS: Record<string, Command> = {
       quick: yes('only findings and --steps', 'karşılaştırma değil, hızlı bakış: yalnız bulgular ve --steps; çıkış kodu hiçbir zaman 0 olmaz'),
       steps: text('a,b', 'for --quick', '--quick ile: haritanın değişen adımları'),
     },
-    more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. docs/binding.md explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
+    more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. ${guideTo('binding')} explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
   },
   prove: {
     takes: ['finding'], en: 'Three runs on the real code: old overlapping, old one at a time, fixed overlapping. Reads prove.<finding>.json from the map folder.', tr: 'Gerçek kodda üç koşu: eski kod çakışan, eski kod tek tek, onarımlı kod çakışan. Harita klasöründeki prove.<bulgu>.json dosyasını okur.',

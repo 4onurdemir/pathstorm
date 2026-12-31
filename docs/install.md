@@ -46,7 +46,7 @@ Then **start a new session** in your coding agent. A running session usually doe
 
 Each agent gets two things: the skill (its instructions) and the MCP server, which offers the commands as tools. Claude Code reads the skill from `~/.claude/skills/`, the others from `~/.agents/skills/`.
 
-For another agent, copy [`skills/pathstorm`](../skills/pathstorm) as a whole folder, together with `docs/authoring.md` and `docs/binding.md`, to where that agent reads skills. If it supports MCP, the server is started with `pathstorm mcp`:
+For another agent, copy [`skills/pathstorm`](../skills/pathstorm) as a whole folder to where that agent reads skills. If it supports MCP, the server is started with `pathstorm mcp`:
 
 ```json
 { "mcpServers": { "pathstorm": { "command": "pathstorm", "args": ["mcp"] } } }

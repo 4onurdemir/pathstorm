@@ -38,7 +38,7 @@ There is no AI inside the tool. The agent cannot declare a result by itself.
 
 **5. Every order.** The tool visits every state the map can reach and asks all rules everywhere. For each broken rule you get a shortest path. It then repeats the run with each safeguard switched off, each assumption switched off and each size raised by one, to show what the result depends on.
 
-**6. The real code.** The steps of the map are played against your code in a temporary database, including steps the code should refuse, and with requests held halfway so that they overlap. If map and code differ, the map is corrected and all rules are asked again, or a bug has been found. [More](binding.md)
+**6. The real code.** The steps of the map are played against your code in a temporary database, including steps the code should refuse, and with requests held halfway so that they overlap. If map and code differ, the map is corrected and all rules are asked again, or a bug has been found. [More](../skills/pathstorm/docs/binding.md)
 
 **7. Confirming.** A possible bug becomes a confirmed one when the old code fails with overlapping requests and works with the same requests one at a time. A third run has to show that the fixed code works with the overlap.
 

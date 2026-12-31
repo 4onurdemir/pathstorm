@@ -1,7 +1,7 @@
 namespace map
 
 // Example to replace: a coupon that may be used once, and two requests that arrive at the same time.
-// Keep the seven parts and their names; the tool calls them. Read docs/authoring.md first.
+// Keep the seven parts and their names; the tool calls them. Read docs/authoring.md of the pathstorm skill first.
 
 // 1. THE STATE: what is stored, plus where each actor stands. Small numbers, bools and enums only.
 @derive(Eq, Hash, Copy, Show)

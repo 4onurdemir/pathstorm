@@ -115,7 +115,7 @@ Henüz yayımladığımız bir ölçüm yok. Yayımladığımızda kaçırdığ�
 | Windows, x64 | Deneysel. Haritalar Windows Server 2025 üzerinde otomatik deneniyor. Çalışan kodla karşılaştırma orada denenmedi, motoru yapanlar da Windows sürümüne deneysel diyor |
 | Intel işlemcili Mac, Alpine Linux | Desteklenmiyor |
 
-Node.js 22.18 ya da üstü ve clang gerekir. Harita her dildeki kodu anlatabilir. Çalışan kodla karşılaştırma PHP, Python ve TypeScript için hazır. Çakışan istekler yalnız MySQL 8.4 ile denendi, PostgreSQL henüz desteklenmiyor. [Ayrıntı](binding.md) (İngilizce)
+Node.js 22.18 ya da üstü ve clang gerekir. Harita her dildeki kodu anlatabilir. Çalışan kodla karşılaştırma PHP, Python ve TypeScript için hazır. Çakışan istekler yalnız MySQL 8.4 ile denendi, PostgreSQL henüz desteklenmiyor. [Ayrıntı](../skills/pathstorm/docs/binding.md) (İngilizce)
 
 ## Gizlilik
 
@@ -123,7 +123,7 @@ Pathstorm hesap istemez, kullanım verisi toplamaz ve çalışırken ağa bağla
 
 ## Devamı
 
-[Nasıl çalışır](how-it-works.md) · [Kurulum](install.md) · [Neyi yakalayamaz](what-it-cannot-catch.md) · [Gerçek kodla karşılaştırma](binding.md) · [Ajanlar için](for-agents.md) · [Ajanın talimatı](../skills/pathstorm/SKILL.md)
+[Nasıl çalışır](how-it-works.md) · [Kurulum](install.md) · [Neyi yakalayamaz](what-it-cannot-catch.md) · [Gerçek kodla karşılaştırma](../skills/pathstorm/docs/binding.md) · [Ajanlar için](for-agents.md) · [Ajanın talimatı](../skills/pathstorm/SKILL.md)
 
 Bu sayfalar İngilizce. Yolları deneyen motor [Blood](https://github.com/anomalyco/blood)'un `verify` bölümüdür ve tek bir sürüme sabitlenmiştir.
 

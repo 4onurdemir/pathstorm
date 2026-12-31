@@ -1,12 +1,12 @@
 # Writing the map
 
-A map is two files in `.pathstorm/maps/<id>/`: `map.json` (names, rules, sources, lines) and `map.blood` (the behavior). Copy the template with `new` and change it. Do not start from an empty file. The language and the parts of the file are described in [docs/authoring.md](../../docs/authoring.md); use only what is shown there.
+A map is two files in `.pathstorm/maps/<id>/`: `map.json` (names, rules, sources, lines) and `map.blood` (the behavior). Copy the template with `new` and change it. Do not start from an empty file. The language and the parts of the file are described in [docs/authoring.md](docs/authoring.md); use only what is shown there.
 
 ## Look it up, never guess
 
 The map language is Blood. It is young and changes weekly, so what you remember may be wrong. Never invent a function name, and never carry one over from another language. When you are unsure, look in this order:
 
-1. **[docs/authoring.md](../../docs/authoring.md) and the template.** Most maps need nothing else.
+1. **[docs/authoring.md](docs/authoring.md) and the template.** Most maps need nothing else.
 2. **The guide inside the installed engine.** It matches the version in use and works offline:
 
    ```sh

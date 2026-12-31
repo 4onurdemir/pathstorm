@@ -1,4 +1,5 @@
 /** The seam between the commands and the engine and binding modules. Tests put a fake engine here. */
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Drawn, RunOnDisk, Walk } from '../engine/index.ts'
 import type { ReadMap } from '../bind/transitions.ts'
@@ -40,3 +41,5 @@ export const realTools: Tools = {
 
 /** The package folder; `src/cli` and `dist/cli` sit at the same depth. */
 export const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
+/** A guide of the skill, as a path that can be opened from anywhere: the reader works in another project. */
+export const guideTo = (name: 'authoring' | 'binding') => join(packageRoot, 'skills/pathstorm/docs', `${name}.md`)

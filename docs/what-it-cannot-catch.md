@@ -33,7 +33,7 @@ The tool may name one of these. It does not run them.
 - Ready drivers exist for PHP, Python and TypeScript.
 - The comparison covers the states and values on the map, and only what the driver reads back.
 
-Details: [Comparing with real code](binding.md#what-this-cannot-show)
+Details: [Comparing with real code](../skills/pathstorm/docs/binding.md#what-this-cannot-show)
 
 ## Because an agent writes the map
 
