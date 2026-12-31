@@ -7,10 +7,11 @@ import { loadRun, type Context, type FullRun, type Words } from '../report/run.t
 import { reportText, shortText } from '../report/text.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
-import { BadIdeas, coverageText, entryOf, FORMATS, formatEntries, formatScenarios, LEVELS, makeScenarios, mergedText, mergeIdeas, parseIdeas, scenarioWords, topRows, topText, type Idea, type Level, type Variant } from '../scenarios/index.ts'
+import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Level, type Variant } from '../scenarios/index.ts'
 import { parseTransitions, type TransitionMap } from '../bind/transitions.ts'
 import { makeQuestions, questionsNote, questionsText as openQuestionsText, questionWords } from '../questions/index.ts'
 import { briefText, makeBrief } from '../scenarios/brief.ts'
+import { basisOf, heavyWords, requireDraft } from './draft.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
 import { withLock } from './lock.ts'
@@ -98,7 +99,9 @@ export async function check(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), chosen = requireLanguage(ctx, s.project, s.lang), { id, map } = await load(s, args), { problems, wordless, uncut } = await inspect(s, map, chosen)
   const named = (id: string) => `- ${id}: ${map.doc.steps.find((x) => x.id === id)?.label ?? ''}`
   const words = [...(wordless.length ? [s.t.wordless, ...wordless.map((w) => `- ${w}`)] : []), ...(uncut.uncut.length ? [s.t.uncut, ...uncut.uncut.map(named)] : []), ...(uncut.unmarked.length ? [s.t.unmarkedRepairs, ...uncut.unmarked.map(named)] : [])]
-  const extra = { language: chosen.code, wordless, uncutRepairs: uncut.uncut, unmarkedRepairs: uncut.unmarked, reminder: remind(s.t, chosen) }
+  const heavy = heavyWords(map.doc)
+  if (heavy.length) words.push(s.t.heavyWords(heavy.join(', ')))
+  const extra = { stakes: map.doc.stakes ?? null, heavyWords: heavy, language: chosen.code, wordless, uncutRepairs: uncut.uncut, unmarkedRepairs: uncut.unmarked, reminder: remind(s.t, chosen) }
   // The engine also notes which forbidden example the map can already do. That is a result, and results wait for the "ok".
   return problems.length === 0 ? { code: EXIT.ok, text: [s.t.checkOk, ...words, extra.reminder].join('\n'), data: { ok: true, map: id, mapHash: map.hash, problems, ...extra } }
     : { code: EXIT.broken, text: [s.t.checkBad, ...problems.map((p) => `- ${p}`), ...words, extra.reminder].join('\n'), data: { ok: false, map: id, mapHash: map.hash, problems, ...extra } }
@@ -146,6 +149,7 @@ export function exitOf(list: Exploration[]): number {
 }
 
 const brief = (run: FullRun) => ({
+  ...(run.context?.draft ? { draft: true } : {}),
   runId: run.runId, state: run.state, map: run.mapId, binding: run.result.binding, loosened: run.result.loosened, changed: run.changed, notCovered: run.result.notCovered,
   explorations: run.result.explorations.map(({ variant, verdict, reason, states, edges, depth, rules, stuck, boundsHit, steps }) => ({
     variant, verdict, reason, states, edges, depth, rules: rules.map((r) => ({ id: r.id, outcome: r.outcome, path: r.path?.map((p) => p.step) })), stuck: stuck.count, boundsHit, idleSteps: steps.filter((x) => x.changedState === 0).map((x) => x.id),
@@ -154,15 +158,18 @@ const brief = (run: FullRun) => ({
 })
 
 export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
-  const s = await open(ctx, args), { id, map } = await load(s, args), ok = requireApproval(s.project, id, map, s.t), { approval, changes, askAgain } = ok
-  if (changes.length > 0) ctx.log(s.t.mapChanged(changes.length))
-  else if (s.project.runs().some((r) => readJson<Context>(join(s.project.runDir(r), 'context.json'))?.mapId === id)) ctx.log(s.t.announceOnly)
+  const s = await open(ctx, args), { id, map } = await load(s, args), draft = args.draft === true
+  if (draft) requireDraft(s.project, id, map, s.t)
+  const ok = draft ? null : requireApproval(s.project, id, map, s.t), changes = ok?.changes ?? [], askAgain = ok?.askAgain ?? [], approval = ok?.approval
+  if (draft) ctx.log(s.t.draft)
+  else if (changes.length > 0) ctx.log(s.t.mapChanged(changes.length))
+  else if (s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.mapId === id && !c.draft })) ctx.log(s.t.announceOnly)
   const max = args['max-states'] ?? args.maxStates
   if (max !== undefined && !(Number.isInteger(Number(max)) && Number(max) > 0)) throw new Stop('--max-states must be a whole number above 0')
   const runId = str(args.runId) ?? s.engine.newRunId(), runDir = s.project.runDir(runId)
   keep(s.project, id, map)
   writeJson(join(runDir, 'context.json'), {
-    mapId: id, mapHash: map.hash, approval: { userReply: approval.userReply, at: approval.at, ...(approval.relayedBy ? { relayedBy: approval.relayedBy } : {}) },
+    mapId: id, mapHash: map.hash, ...(approval ? { approval: { userReply: approval.userReply, at: approval.at, ...(approval.relayedBy ? { relayedBy: approval.relayedBy } : {}) } } : { draft: true as const }),
     changes, askAgain: askAgain.map((a) => a.rule),
   } satisfies Context)
   let told = 0
@@ -177,11 +184,12 @@ export async function explore(ctx: Ctx, args: Args): Promise<Outcome> {
     onEvent: (e) => { if (e.t === 'progress' && e.elapsedMs - told > 3000) { told = e.elapsedMs; ctx.log(s.t.exploring(e.states, e.depth, Math.round(e.elapsedMs / 1000))) } },
   }))
   if (result.mapHash !== map.hash) throw new Stop('the engine explored another map than the one that was checked', EXIT.broken)
-  rememberBadPaths(s.project, id, runId, result.explorations.filter((e) => e.variant === 'before').flatMap((e) => e.rules.filter((r) => r.path?.length).map((r) => ({ ruleId: r.id, steps: r.path!.map((p) => p.step) }))))
+  // The stored rules are the ones the user agreed to.
+  if (!draft) rememberBadPaths(s.project, id, runId, result.explorations.filter((e) => e.variant === 'before').flatMap((e) => e.rules.filter((r) => r.path?.length).map((r) => ({ ruleId: r.id, steps: r.path!.map((p) => p.step) }))))
   // Read back from disk, so that what is shown is what a later report will show.
   const run = await loadRun(s.project, s.engine, runId, s.lang)
-  const partial = run.result.explorations.some((e) => e.verdict === 'PARTIAL')
-  return { code: exitOf(run.result.explorations), data: brief(run), text: [shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), '', s.t.runName(runId), nextStep(s.t, id, run)].join('\n') }
+  const heavy = heavyWords(map.doc), partial = run.result.explorations.some((e) => e.verdict === 'PARTIAL')
+  return { code: exitOf(run.result.explorations), data: brief(run), text: [...(draft ? [s.t.draft, ...(heavy.length ? [s.t.heavyWords(heavy.join(', '))] : []), ''] : []), shortText(run, s.lang), ...(partial ? [s.t.partialNote] : []), '', s.t.runName(runId), draft ? s.t.draftNext(id) : nextStep(s.t, id, run)].join('\n') }
 }
 
 /** What the agent does now. The page is not mentioned: it is for the end. */
@@ -198,39 +206,26 @@ export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
     if (!all.includes(v as T)) throw new Stop(s.t.oneOf(`--${name}`, all.join(', ')))
     return v as T
   }
-  const level = one('level', LEVELS, 'step'), format = one('format', ['brief', ...FORMATS], args.ideas === undefined && args.top === undefined ? 'brief' : 'table'), count = args.count === undefined ? undefined : Number(args.count)
+  const level = one('level', LEVELS, 'step'), format = one('format', ['brief', ...FORMATS], 'brief'), count = args.count === undefined ? undefined : Number(args.count)
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
-  const topCount = args.top === undefined ? 10 : Number(args.top)
-  if (!(Number.isInteger(topCount) && topCount > 0)) throw new Stop(s.t.wholeNumber('--top'))
-  const { id, map } = await load(s, args), file = str(args.ideas), rule = str(args.rule)
+  const { id, map } = await load(s, args), rule = str(args.rule)
   if (rule !== undefined && ![...map.doc.rules.map((r) => r.id), 'stuck'].includes(rule)) throw new Stop(s.t.oneOf('--rule', [...map.doc.rules.map((r) => r.id), 'stuck'].join(', ')))
-  if (format === 'brief' ? file !== undefined || args.top !== undefined : rule !== undefined) throw new Stop(s.t.briefOnly)
-  let ideas: Idea[] | undefined
-  if (file !== undefined) {
-    const path = resolve(ctx.cwd, file)
-    if (!existsSync(path)) throw new Stop(s.t.noIdeas(path))
-    try { ideas = parseIdeas(readFileSync(path, 'utf8'), map.doc) } catch (e) { if (e instanceof BadIdeas) throw new Stop(`${path}\n${e.message}`); throw e }
-  }
-  okForScenarios(s, id, map)
-  const w = scenarioWords[s.lang], { set, merged, brief } = await withFrozen(map, async (dir) => {
+  if (format !== 'brief' && rule !== undefined) throw new Stop(s.t.briefOnly)
+  const draft = basisOf(s.project, id, map, s.t) === 'draft', w = scenarioWords[s.lang], about = { map: id, mapHash: map.hash, ...(draft ? { draft } : {}) }
+  const { set, brief } = await withFrozen(map, async (dir) => {
     const { full, without } = await formsOf(s, map, dir)
-    if (format === 'brief') return { brief: makeBrief(full, map.doc, w, without, { level, rule, count }) }
-    // With ideas the limit is for the merged list.
-    const set = makeScenarios(full, map.doc, w, { level, without, ...(ideas ? {} : { count }) })
-    return { set, merged: ideas && mergeIdeas(ideas, set, full, map.doc, w, without, count) }
+    return format === 'brief' ? { brief: makeBrief(full, map.doc, w, without, { level, rule, count }) } : { set: makeScenarios(full, map.doc, w, { level, without, count }) }
   })
-  if (format === 'brief' || !set) return { code: EXIT.ok, text: briefText(brief!, w), data: { map: id, mapHash: map.hash, ...brief } }
-  const list = merged ? formatEntries(merged, map.doc, w, format) : formatScenarios(set, map.doc, w, format), about = merged ? mergedText(merged, map.doc, w) : coverageText(set, map.doc, w)
-  const top = topRows(merged?.entries ?? set.scenarios.map(entryOf), map.doc, w, topCount)
+  if (format === 'brief' || !set) return { code: EXIT.ok, text: withDraft(s, draft, briefText(brief!, w)), data: { ...about, ...brief } }
+  // In every scenario, because a CSV or JSON file leaves this place without the words around it.
+  if (draft) for (const one of set.scenarios) one.why = `${s.t.draftWhy} ${one.why}`
+  const list = formatScenarios(set, map.doc, w, format), covered = coverageText(set, map.doc, w)
   // A file for another program holds the scenarios only; what is not covered is said beside it.
-  if (format !== 'table') for (const line of about) ctx.log(line)
-  return { code: EXIT.ok, text: format === 'table' ? [topText(top, w), '', list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, top, ...(merged ?? set) } }
+  if (format !== 'table') for (const line of [...(draft ? [s.t.draft] : []), ...covered]) ctx.log(line)
+  return { code: EXIT.ok, text: format === 'table' ? withDraft(s, draft, [list, '', ...covered].join('\n')) : list, data: { ...about, ...set } }
 }
+const withDraft = (s: Setup, draft: boolean, text: string) => (draft ? `${s.t.draft}\n\n${text}` : text)
 
-/** An example that ships with the tool was explored without an ok; its unchanged map needs none here either. */
-function okForScenarios(s: Setup, id: string, map: LoadedMap): void {
-  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
-}
 /** The map as it is, and with each protection switched off. */
 async function formsOf(s: Setup, map: LoadedMap, dir: string): Promise<{ full: TransitionMap; without: Variant[] }> {
   const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
@@ -251,7 +246,7 @@ export async function tests(ctx: Ctx, args: Args): Promise<Outcome> {
   if (!LEVELS.includes(level)) throw new Stop(s.t.oneOf('--level', LEVELS.join(', ')))
   if (!(Number.isInteger(top) && top > 0)) throw new Stop(s.t.wholeNumber('--top'))
   const { id, map } = await load(s, args), config = str(args.config) ?? join(map.dir, 'bind.json')
-  okForScenarios(s, id, map)
+  const draft = basisOf(s.project, id, map, s.t) === 'draft', about = { map: id, mapHash: map.hash, ...(draft ? { draft } : {}) }
   let stepped: Stepped | null = null
   try { stepped = readTestConfig(s.project, map, config, s.t).stepped ?? null } catch (e) { if (args.run || args.config !== undefined || !(e instanceof Stop)) throw e; ctx.log(s.t.testsNoSettings) }
   ctx.log(s.t.testsReading)
@@ -267,18 +262,18 @@ export async function tests(ctx: Ctx, args: Args): Promise<Outcome> {
   if (!args.run) {
     const recipes = all.map((x) => recipeOf(x, map.doc, map.hash, full, repaired, stepped, s.lang)), mine = recipes.filter((x) => chosen.some((y) => y.id === x.id))
     writeJson(recipesFile(s, id), { mapHash: map.hash, recipes } satisfies SavedRecipes)
-    return { code: EXIT.ok, text: [recipesText(mine), s.t.testsNext(id)].join('\n\n'), data: { map: id, mapHash: map.hash, recipes: mine, others: all.length - mine.length } }
+    return { code: EXIT.ok, text: withDraft(s, draft, [recipesText(mine), s.t.testsNext(id)].join('\n\n')), data: { ...about, recipes: mine, others: all.length - mine.length } }
   }
   const w = testWords[s.lang], { texts: names, results } = await testRun(s.project, map, chosen, forms, config, s.lang, s.t, (r) => ctx.log(`${r.id}  ${w.outcome[r.outcome]}`)), count = (o: string) => results.filter((r) => r.outcome === o).length
   return {
-    code: count('failed') ? EXIT.found : count('uncertain') + count('not-built') ? EXIT.undecided : EXIT.ok, data: { map: id, mapHash: map.hash, results },
-    text: [...results.map((r) => resultLines(r, names, w).join('\n')), s.t.testsCount(count('passed'), count('failed'), count('uncertain'), count('not-built'), all.length - results.length)].join('\n\n'),
+    code: count('failed') ? EXIT.found : count('uncertain') + count('not-built') ? EXIT.undecided : EXIT.ok, data: { ...about, results },
+    text: [...(draft ? [s.t.draft] : []), ...results.map((r) => resultLines(r, names, w).join('\n')), s.t.testsCount(count('passed'), count('failed'), count('uncertain'), count('not-built'), all.length - results.length)].join('\n\n'),
   }
 }
 
 export async function testcheck(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), { id, map } = await load(s, args), wanted = str(args.scenario), command = str(args.command)
-  okForScenarios(s, id, map)
+  const draft = basisOf(s.project, id, map, s.t) === 'draft'
   if (!wanted) throw new Stop(s.t.needOne('--scenario'))
   if (!command?.trim()) throw new Stop(s.t.needOne('--command'))
   const number = (name: string, or: number) => { const n = args[name] === undefined ? or : Number(args[name]); if (!(Number.isInteger(n) && n > 0)) throw new Stop(s.t.wholeNumber(`--${name}`)); return n }
@@ -291,15 +286,14 @@ export async function testcheck(ctx: Ctx, args: Args): Promise<Outcome> {
     recipe, command, repo: root, old: args.old === undefined ? root : place(String(args.old)), fixed: args.fixed === undefined ? undefined : place(String(args.fixed)),
     carry: Object.fromEntries((words(args.carry) ?? []).map((f) => [f, join(root, f)])), repeats, timeoutMs: seconds * 1000, env: ctx.env, onRun: (side, r) => ctx.log(`${said[side]}: ${said.verdict[r.kind]}`),
   })
-  return { code: c.good ? EXIT.ok : ['green', 'other-reason', 'right-reason'].includes(c.kind) ? EXIT.found : EXIT.undecided, text: checkedText(c, recipe), data: { map: id, mapHash: map.hash, ...c } }
+  return { code: c.good ? EXIT.ok : ['green', 'other-reason', 'right-reason'].includes(c.kind) ? EXIT.found : EXIT.undecided, text: withDraft(s, draft, checkedText(c, recipe)), data: { map: id, mapHash: map.hash, ...(draft ? { draft } : {}), ...c } }
 }
 
 /** Decisions nobody has made yet. They show what can break, so they wait for the ok like the scenarios. */
 export async function openQuestions(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), count = args.count === undefined ? undefined : Number(args.count)
   if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
-  const { id, map } = await load(s, args)
-  okForScenarios(s, id, map)
+  const { id, map } = await load(s, args), draft = basisOf(s.project, id, map, s.t) === 'draft'
   const w = questionWords[s.lang], set = await withFrozen(map, async (dir) => {
     const full = parseTransitions(await s.engine.exportTransitions(dir)), without: Variant[] = []
     for (const a of map.doc.assumptions) {
@@ -310,13 +304,21 @@ export async function openQuestions(ctx: Ctx, args: Args): Promise<Outcome> {
   // The list goes to the user; what it does not hold is said beside it, to the agent.
   const note = questionsNote(set, map.doc, w)
   for (const line of note) ctx.log(line)
-  return { code: EXIT.ok, text: openQuestionsText(set, w), data: { map: id, mapHash: map.hash, ...set, note } }
+  return { code: EXIT.ok, text: withDraft(s, draft, openQuestionsText(set, w)), data: { map: id, mapHash: map.hash, ...(draft ? { draft } : {}), ...set, note } }
+}
+
+/** Everything that ties a run to the real code or ends the work stops here. */
+function noDraft(s: Setup, run: string): void {
+  const c = readJson<Context>(join(s.project.runDir(run), 'context.json'))
+  if (c?.draft) throw new Stop(s.t.draftCannot(run, c.mapId), EXIT.notApproved)
 }
 
 async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Promise<FullRun> {
+  if (wanted) noDraft(s, s.project.existingRun(wanted, 'write', s.t.whichRun))
   const fitting: FullRun[] = []
   for (const runId of wanted ? [s.project.existingRun(wanted, 'write', s.t.whichRun)] : s.project.runs()) {
-    if (readJson<Context>(join(s.project.runDir(runId), 'context.json'))?.mapHash !== map.hash) continue
+    const c = readJson<Context>(join(s.project.runDir(runId), 'context.json'))
+    if (c?.mapHash !== map.hash || c.draft) continue
     const run = await loadRun(s.project, s.engine, runId, s.lang)
     if (run.state === 'finished') fitting.push(run)
   }
@@ -342,6 +344,7 @@ function tieText(run: FullRun, lang: Lang): string {
 
 export async function prove(ctx: Ctx, args: Args): Promise<Outcome> {
   const s = await open(ctx, args), run = await loadRun(s.project, s.engine, s.project.existingRun(str(args.run), 'write', s.t.whichRun), s.lang)
+  noDraft(s, run.runId)
   if (run.state !== 'finished' || !run.mapId) throw new Stop(s.t.noRunForMap(run.mapId ?? '?'), EXIT.missing)
   const finding = run.result.findings.find((f) => f.id === str(args.finding))
   if (!finding) throw new Stop(s.t.noFinding(str(args.finding) ?? '', run.result.findings.map((f) => f.id).join(', ')))
@@ -392,15 +395,16 @@ export async function report(ctx: Ctx, args: Args): Promise<Outcome> {
   }
   const run = await loadRun(s.project, s.engine, runId, s.lang), html = str(args.html)
   if (args.final) {
+    noDraft(s, runId)
     if (run.state !== 'finished' || !run.mapId) throw new Stop(s.t.noRunForMap(run.mapId ?? '?'), EXIT.missing)
     if (run.context?.example) throw new Stop(s.t.exampleNext(runId))
     const missing = missingSentences(run)
     if (missing.length) throw new Stop(s.t.needSentences(missing.map((m) => `- ${m.id}: ${m.fields.join(', ')}`).join('\n')), EXIT.undecided)
-    if (!run.context || !closeWork(s.project, run.mapId, runId, { mapHash: run.result.mapHash, approvedAt: run.context.approval.at })) throw new Stop(s.t.newerOk, EXIT.notApproved)
+    if (!run.context?.approval || !closeWork(s.project, run.mapId, runId, { mapHash: run.result.mapHash, approvedAt: run.context.approval.at })) throw new Stop(s.t.newerOk, EXIT.notApproved)
     ctx.log(s.t.closed)
     ctx.log(s.t.openAtEnd(runId))
   }
   if (html !== undefined) { const file = resolve(ctx.cwd, html); writeFileSync(file, reportHtml(run.result)); return { code: EXIT.ok, text: file, data: { runId, file } } }
-  return { code: exitOf(run.result.explorations), text: reportText(run, s.lang), data: { runId, state: run.state, result: run.result as unknown, changed: run.changed, bound: run.bound, approval: run.context?.approval ?? null } }
+  return { code: exitOf(run.result.explorations), text: reportText(run, s.lang), data: { runId, state: run.state, result: run.result as unknown, changed: run.changed, bound: run.bound, ...(run.context?.draft ? { draft: true } : {}), approval: run.context?.approval ?? null } }
 }
 

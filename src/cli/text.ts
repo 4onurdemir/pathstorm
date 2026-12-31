@@ -76,6 +76,17 @@ const en = {
   notPlain: 'The reply is more than a plain "ok". If the user asked for a change, change the map and propose again before exploring.',
   needReply: `Pass the user's own words: ${bin} approve <map> --reply "<words>"`,
 
+  // drafts
+  draft: 'DRAFT: you wrote the rules, the user has not agreed to them. Nothing here is clean or confirmed.',
+  draftShort: 'a draft, the user has not agreed to the rules',
+  draftWhy: 'Draft, rules not agreed.',
+  draftNext: (id: string) => `Next: use it for your own work, and tell the user: "I wrote the rules, you have not agreed to them." Before you bind, prove, close a report or change behavior nobody asked for: ${bin} propose ${id}, wait, approve, explore again without --draft.`,
+  draftStakes: 'A draft needs "stakes" in map.json. Write "high" if a mistake can cost money, lose data, open access or cannot be undone, otherwise "low". Only "low" may be explored without the user\'s ok.',
+  draftHigh: (id: string) => `Not started: the stakes of map "${id}" are "high", so it needs the user's ok. Run "${bin} propose ${id}", show the message and wait for the answer.`,
+  draftWasHigh: (id: string) => `Not started: map "${id}" was called "high" before. Calling it "low" now does not replace the user's ok. Run "${bin} propose ${id}", show the message and wait for the answer.`,
+  draftCannot: (run: string, id: string) => `Run ${run} is a draft: it cannot be compared, proved or closed. Run "${bin} propose ${id}", wait for the user, approve, and explore again without --draft.`,
+  heavyWords: (words: string) => `Question, not an error. "stakes" is "low", but the rules speak of: ${words}. If a mistake can cost money, lose data, open access or cannot be undone, write "high".`,
+
   // new, check
   made: (dir: string) => `The template is in ${dir}. Replace the example with your own map, then run "${bin} check".`,
   exists: (id: string) => `map "${id}" exists already`,
@@ -97,8 +108,7 @@ const en = {
   // scenarios
   oneOf: (flag: string, all: string) => `${flag} must be one of: ${all}`,
   wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
-  briefOnly: '--rule goes with the brief form, --ideas and --top with the other formats',
-  noIdeas: (file: string) => `There is no file with ideas at ${file}`,
+  briefOnly: '--rule goes with the brief form only',
 
   // tests
   testsNeedStepped: (file: string) => `${file} needs "stepped" and "database": they say where a request can be held. docs/binding.md explains both.`,
@@ -216,6 +226,16 @@ const tr: Text = {
   notPlain: 'Cevap düz bir "tamam"dan fazlası. Kullanıcı değişiklik istediyse denemeden önce haritayı değiştir ve mesajı yeniden göster.',
   needReply: `Kullanıcının kendi sözünü ver: ${bin} approve <harita> --reply "<sözü>"`,
 
+  // drafts
+  draft: 'TASLAK: kuralları sen yazdın, kullanıcı onaylamadı. Buradaki hiçbir şey temiz ya da kanıtlanmış sayılmaz.',
+  draftShort: 'taslak, kuralları kullanıcı onaylamadı',
+  draftWhy: 'Taslak, kurallar onaylanmadı.',
+  draftNext: (id) => `Sıradaki: bunu kendi işinde kullan ve kullanıcıya şunu söyle: "Kuralları ben yazdım, sen onaylamadın." Koda bağlamadan, kanıtlamadan, raporu kapatmadan ya da istenmeyen bir davranışı değiştirmeden önce: ${bin} propose ${id}, bekle, approve, sonra --draft olmadan yeniden explore.`,
+  draftStakes: 'Taslak için map.json içinde "stakes" gerekir. Bir hata para kaybettirebiliyor, veri silebiliyor, erişim açabiliyor ya da geri alınamıyorsa "high", değilse "low" yaz. Kullanıcının "tamam"ı olmadan yalnız "low" denenir.',
+  draftHigh: (id) => `Başlamadı: "${id}" haritasında "stakes" "high", bu yüzden kullanıcının "tamam"ı gerekir. "${bin} propose ${id}" çalıştır, mesajı göster ve cevabını bekle.`,
+  draftWasHigh: (id) => `Başlamadı: "${id}" haritasına daha önce "high" denmişti. Şimdi "low" yazmak kullanıcının "tamam"ının yerini tutmaz. "${bin} propose ${id}" çalıştır, mesajı göster ve cevabını bekle.`,
+  draftCannot: (run, id) => `${run} bir taslak: koda bağlanamaz, kanıtlanamaz, kapatılamaz. "${bin} propose ${id}" çalıştır, kullanıcıyı bekle, approve et, sonra --draft olmadan yeniden explore çalıştır.`,
+  heavyWords: (words) => `Soru, hata değil. "stakes" "low" yazılmış, ama kurallarda şunlar geçiyor: ${words}. Bir hata para kaybettirebiliyor, veri silebiliyor, erişim açabiliyor ya da geri alınamıyorsa "high" yaz.`,
   made: (dir) => `Hazır kalıp ${dir} içinde. Örneği kendi haritanla değiştir, sonra "${bin} check" çalıştır.`,
   exists: (id) => `"${id}" haritası zaten var`,
   checkOk: 'Harita derleniyor ve her kural izinli örneğini yasak örneğinden ayırıyor. Hata aranmadı.',
@@ -234,8 +254,7 @@ const tr: Text = {
 
   oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
   wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
-  briefOnly: '--rule kısa biçimle, --ideas ve --top öteki biçimlerle kullanılır',
-  noIdeas: (file) => `Fikir dosyası bulunamadı: ${file}`,
+  briefOnly: '--rule yalnız kısa biçimle kullanılır',
 
   testsNeedStepped: (file) => `${file} içinde "stepped" ve "database" gerekli: bir isteğin nerede tutulacağını onlar söyler. İkisini de docs/binding.md anlatır.`,
   testsReading: 'Harita, alabileceği her biçimde okunuyor. Bir dakika sürebilir.',

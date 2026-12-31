@@ -190,6 +190,7 @@ async function whyEarly(ctx: Ctx, project: Project, runId: string, lang: 'en' | 
   const t = texts[lang], run = await loadRun(project, await ctx.tools.engine(), runId, lang)
   if (run.state === 'running') return t.stillRuns
   if (run.context?.example) return null
+  if (run.context?.draft) return t.draftShort
   const open = run.result.findings.filter((f) => f.status === 'possible' || f.status === 'unknown').map((f) => f.id)
   if (open.length) return t.stillOpen(open.join(', '))
   return run.mapId && isClosed(project, run.mapId, runId) ? null : t.notClosed

@@ -13,7 +13,7 @@ Three things never change:
 
 1. **You write, the tool judges.** Never announce a result the tool did not give. Never work one out in your head and present it as a run.
 2. **Never say "the code is correct".** Say what was explored, with which sizes and assumptions, and what was not checked.
-3. **No exploring before the user says ok to the map.**
+3. **No exploring before the user says ok to the map.** The one exception is a draft, for a small doubt of your own (section 5).
 
 **One language.** `pathstorm language` names the language the user chose. Everything a person reads is written in it and in no other: labels, rules, harm, field words, assumptions, `willTry`, `notCovered`, the words in the report, your messages about the work. Ids stay English. If none is chosen yet, ask the user, then run `pathstorm language <code>`; never guess.
 
@@ -65,12 +65,12 @@ If two fit, B decides what you deliver, the other one where the map comes from. 
 **B. Scenarios.**
 1. Write the whole list yourself first, from the job as the user told it: orders, values, rights, security, outside services, what people do. Most of it needs no map, and no map can give it to you.
 2. Go through your list and mark where you **doubt** the order: you cannot say for sure how it ends, or what is expected holds only if nothing comes in between. Things that repeat, arrive late, get cut or are tried a second time deserve a second look. No doubt: no map. Send the list.
-3. Skip `needed`. Make one small map for one doubt: a handful of steps, only the data it is about. Do not map the whole job, and do not try to draw the list from the map. Write the design as it stands, without a protection nobody has mentioned. Write down what you expect. Then `new`, `check`, `propose`, **wait**, `approve`, `explore`. No code: refs as in A.
+3. Skip `needed`. Make one small map for one doubt: a handful of steps, only the data it is about. Do not map the whole job, and do not try to draw the list from the map. Write the design as it stands, without a protection nobody has mentioned. Write down what you expect. Then `new`, `check`, and `explore --draft` if section 5 allows it; otherwise `propose`, **wait**, `approve`, `explore`. No code: refs as in A.
 4. `scenarios <map>` answers in short: orders that break a rule, orders that break one if a protection or assumption is missing, moments no rule decides. Hold it against your list:
    - an order you did not have: write it as a scenario of your own, in the user's words;
    - your scenario ends differently, or a shorter order does the same harm: correct yours;
    - it only confirms you: change nothing, and do not make the list longer to show that the tool ran.
-5. The user gets **one** list, in your order, with nothing marked as "from the tool". Say "possible" where only the map shows it, until `bind` and `prove`. Run them if the code exists; change no code unless asked. A moment nobody has decided goes under it as a question (section 7).
+5. The user gets **one** list, in your order, with nothing marked as "from the tool". Say "possible" where only the map shows it, until `bind` and `prove`; both need the ok. Change no code unless asked. A moment nobody has decided goes under it as a question (section 7).
 
 **C. Running system.**
 1. Choose the place where bugs came up before: fixes in the history, the issue list, repeated repairs of the same lines. Ask only if you find no trace.
@@ -81,8 +81,8 @@ If two fit, B decides what you deliver, the other one where the map comes from. 
 **D. One incident.** You know the end and look for the way there.
 1. Collect what the records say: rows, times, logs, what the user saw. Look for a plain cause first (section 1).
 2. Write the **symptom** as a rule that forbids it: "never two charges and one booking". Map the code as it was that day, with every writer of these rows. Do not leave out a step because "that cannot have happened"; make it an assumption with a name.
-3. Skip `needed`; `new`, `check`, `propose`, **wait**, `approve`, `explore`. It stops at one shortest order. `scenarios <map> --rule <symptom> --level pair` gives the other short ones, also those that need an assumption to fail, and what each leaves behind.
-4. Hold every order against the records: does `leaves` fit the rows, and does the order fit the times? Name the record that decides between two orders. If it does not exist, say which log line would have shown it. An order that fits is "possible"; `prove` confirms it.
+3. Skip `needed`; `new`, `check`, then `explore --draft` if section 5 allows it, otherwise `propose`, **wait**, `approve`, `explore`. An incident with money, lost data or access is never a draft. It stops at one shortest order. `scenarios <map> --rule <symptom> --level pair` gives the other short ones, also those that need an assumption to fail, and what each leaves behind.
+4. Hold every order against the records: does `leaves` fit the rows, and does the order fit the times? Name the record that decides between two orders. If it does not exist, say which log line would have shown it. An order that fits is "possible"; only `prove` confirms it, after the ok.
 5. No order gets there: the map lacks a writer or an event, or the cause is not the order. That is an answer too. Say it, and look there.
 
 | Stage | Command | Read when you get there |
@@ -92,7 +92,7 @@ If two fit, B decides what you deliver, the other one where the map comes from. 
 | Write rules and map | `pathstorm new <map>`, then `pathstorm check <map>` | [writing-the-map.md](writing-the-map.md), [faults.md](faults.md), [sizes.md](sizes.md) |
 | One message, then **wait** | `pathstorm propose <map>` | section 5 |
 | Record the user's answer | `pathstorm approve <map> --reply "<words>"` | |
-| Explore every order | `pathstorm explore <map>` | [results.md](results.md) |
+| Explore every order | `pathstorm explore <map>`; a draft with `--draft` | [results.md](results.md), section 5 |
 | The orders in short, for your own work | `pathstorm scenarios <map>` | ways B and D |
 | A test that stays, for a scenario | `pathstorm tests <map> --scenario S1` gives the recipe; you write the test; `pathstorm testcheck <map> --scenario S1 --command "<test command>" --fixed <folder or commit>` judges it | [real-code.md](real-code.md) |
 | Decisions nobody has made | `pathstorm questions <map>` | section 7 |
@@ -139,6 +139,13 @@ Below, commands are written without the program name: `check` means `pathstorm c
 Give every name and value that `show` prints a word in `fields`, or the reader sees `A = Expired`. Run `check` until it is clean; it lists missing words. It does not look for bugs, so say nothing about bugs yet.
 
 ## 5. One message, then wait
+
+**Draft or ok?** `map.json` says what a mistake costs: `"stakes": "high"` for money, lost data, security or access, and anything that cannot be undone; `"low"` for the rest. Not sure: `"high"`. Judge the harm, not the size of the map.
+
+- **Draft**, `explore <map> --draft`: a small map for a doubt of your own, stakes low. No message, no waiting. `scenarios`, `questions` and `tests` then work too.
+- **Ok**, as below: stakes high; or the user asked for the check itself; or you would change behavior nobody asked for because of the map; or you want `bind`, `prove` or `report --final`. A draft never turns into this: `propose`, wait, `approve`, then `explore` again.
+- Whatever you tell the user from a draft carries this sentence, in their language: "I wrote the rules, you have not agreed to them." ("Kuralları ben yazdım, sen onaylamadın.") Never "clean", never "confirmed".
+- Once you have sent the message, the draft is over: wait for the answer. Never lower the stakes or copy the map under another name to get round the ok.
 
 `propose` prints **one** short message. Send it as it is. If it tells you to translate its fixed lines, do that and add nothing. Its lines come from the map: actor labels, rule texts, `willTry`, `assumptions`. If the message reads badly, change those and run `propose` again.
 

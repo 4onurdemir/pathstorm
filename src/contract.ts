@@ -3,6 +3,8 @@ export type Ref = { file: string; line: number }
 
 export type MapDoc = {
   schema: 1; id: string; title: string; goal: string; language: string
+  /** What a mistake costs. `high`: money, lost data, security or access, anything that cannot be undone. Only a `low` map may be explored as a draft. */
+  stakes?: 'low' | 'high'
   actors: { id: string; label: string; kind: 'person' | 'service' | 'job' | 'store' | 'external' }[]
   steps: { id: string; label: string; actor: string; kind: 'normal' | 'fault'; refs: Ref[]; writes?: string[]; offReason?: string; /** The step exists only in the code as it is, or only with the fix. */ only?: 'before' | 'after'
     /** The step belongs to a rescue, an undo or a cleanup. `false`: it only sounds like one. */ repairs?: boolean
@@ -111,6 +113,8 @@ export type Finding = {
 }
 
 export type Result = {
+  /** Extra: explored without the user's ok. Never clean, never confirmed, never final. */
+  draft?: true
   schema: 1; runId: string; /** The engine this run used. */ engine?: { name: 'blood'; version: string }
   map: MapDoc; mapHash: string; startedAt: string; finishedAt: string
   explorations: Exploration[]

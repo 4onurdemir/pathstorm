@@ -69,8 +69,8 @@ export const COMMANDS: Record<string, Command> = {
     }, mcp: {}, run: c.approveMap,
   },
   explore: {
-    takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir.',
-    flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
+    takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok, or --draft for a small doubt of your own.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir; kendi küçük şüphen için --draft yeter.',
+    flags: { draft: yes('without the user\'s ok; only with "stakes": "low" in map.json; never clean, proved or final', 'kullanıcının "tamam"ı olmadan; yalnız map.json içinde "stakes": "low" varsa; sonucu temiz, kanıtlanmış ya da son sayılmaz'), fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
   },
   scenarios: {
     takes: ['map'], en: 'Orders that break a rule, today or without a protection, and moments no rule decides. For the agent. Needs the user\'s ok.', tr: 'Motorun buldukları, ajana: kural bozan sıralar, bir önlem yoksa bozan sıralar, hiçbir kuralın karar vermediği anlar. Kullanıcının "tamam"ı gerekir.',
@@ -79,8 +79,6 @@ export const COMMANDS: Record<string, Command> = {
       count: text('<n>', 'at most so many in each part (default 10), or scenarios in all', 'her bölümde en çok bu kadar (verilmezse 10); öteki biçimlerde yalnız en değerli n senaryo'),
       format: text('brief|table|csv|gherkin|json', 'default: brief; the others write whole scenarios', 'verilmezse brief; ötekiler her sırayı tam bir senaryo olarak yazar, json her satıra bir tane'),
       rule: text('<id>', 'brief form: only orders that break this rule, or "stuck"', 'kısa biçimde: yalnız bu kuralı ya da "stuck" kuralını bozan sıralar'),
-      ideas: text('<file.jsonl>', 'try these ideas on the map as well, one per line: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}', 'bu fikirleri de haritada sına, her satırda bir tane: {"id","title","before"?:"a > b","steps":[{"actor","text","step"?}],"expected":[{"text","from"}],"why","severity"}'),
-      top: text('<n>', 'how many lines to show first (default: 10)', 'en başta kaç satır gösterilsin (verilmezse 10)'),
     }, mcp: { slow: true, readOnly: true }, run: c.scenarios,
   },
   questions: {
@@ -137,8 +135,8 @@ export const COMMANDS: Record<string, Command> = {
 }
 
 const EXITS: Record<Lang, string> = {
-  en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial or undecided, 5 broken map, 6 something is missing here.',
-  tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım ya da kararsız, 5 harita bozuk, 6 burada bir şey eksik.',
+  en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial, undecided, or a draft that found nothing, 5 broken map, 6 something is missing here.',
+  tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım, kararsız ya da bir şey bulmayan taslak, 5 harita bozuk, 6 burada bir şey eksik.',
 }
 export function overview(lang: Lang): string {
   const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length)) + 2

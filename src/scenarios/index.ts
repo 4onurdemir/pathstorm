@@ -130,7 +130,5 @@ function scenarioOf(way: Way, id: string, map: TransitionMap, doc: MapDoc, w: Sc
 
 export { LEVELS, type Level } from './select.ts'
 export type { Variant } from './guards.ts'
-export { coverageText, FORMATS, formatEntries, formatScenarios, mergedText, type Format } from './format.ts'
-export { BadIdeas, entryOf, mergeIdeas, parseIdeas, type Entry, type Idea, type Merged } from './ideas.ts'
-export { topRows, topText, type TopRow } from './top.ts'
+export { coverageText, FORMATS, formatScenarios, type Format } from './format.ts'
 export { scenarioWords, type ScenarioWords } from './words.ts'

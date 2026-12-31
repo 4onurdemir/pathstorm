@@ -69,7 +69,7 @@ export class McpServer {
       const wanted = String(params.protocolVersion)
       return {
         protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: product.bin, title: product.name, version: packageVersion(packageRoot) },
-        instructions: `Model checking for code whose result depends on order: overlap, interruption, repeats. Follow the ${product.bin} skill. Order: needed, new, check, propose, then WAIT for the user, approve with the user's own words, explore, bind, prove, report.`,
+        instructions: `Model checking for code whose result depends on order: overlap, interruption, repeats. Follow the ${product.bin} skill. Order: needed, new, check, propose, then WAIT for the user, approve with the user's own words, explore, bind, prove, report. A doubt of your own with little at stake: explore with draft, no ok needed.`,
       }
     }
     if (method === 'ping') return {}

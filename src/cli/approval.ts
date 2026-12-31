@@ -69,6 +69,8 @@ export type Standing =
 
 const readAsked = (p: Project, id: string): Required<Questions> => ({ open: [], past: [], ...readJson<Questions>(proposedFile(p, id)) })
 const readQuestions = (p: Project, id: string) => readAsked(p, id).open
+/** The user was asked about this map and has not answered. */
+export const openMessages = (p: Project, id: string) => readQuestions(p, id).length > 0
 
 export function standing(p: Project, id: string, map: Snapshot): Standing {
   const approval = readApproval(p, id)

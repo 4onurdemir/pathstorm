@@ -14,11 +14,13 @@ import type { EnginePart } from '../cli/tools.ts'
 import { fixLine, noteText, reasonText } from './reasons.ts'
 
 /** Written when a run starts. */
-export type Context = { mapId: string; mapHash: string; approval: { userReply: string; at: string; relayedBy?: string }; changes: MapChange[]
+export type Context = { mapId: string; mapHash: string; /** Missing for a draft. */ approval?: { userReply: string; at: string; relayedBy?: string }; changes: MapChange[]
   /** Rules that have to be asked in the form the user agreed to. The answers are in agreed.json, written before the run begins. */
   askAgain: MapDoc['rules']
   /** A run of an example that ships with the tool. Nobody had to agree to it. */
-  example?: true }
+  example?: true
+  /** Explored without the user's ok. Stays so for ever: after an ok the map is explored again. */
+  draft?: true }
 export type RaceRow = { name: string; outcome: string; ending?: string; heldAt?: string; fits: boolean | null; reason?: string }
 export type SavedBinding = { mapHash: string; at: string; binding: Binding; outcome: string; reason?: string; difference?: unknown; notes: string[]; races: RaceRow[]; splitWrites?: string[]; tamperCheck?: string }
 export type SavedProof = { mapHash: string; at: string; findingId: string; verdict: string; why: string; proof: NonNullable<Finding['proof']>; fix?: { summary: string; diff: string } }
@@ -55,12 +57,14 @@ export async function loadRun(project: Project, engine: EnginePart, runId: strin
     askedAsAgreed(result, context, readJson<AgreedCheck[]>(join(dir, 'agreed.json')) ?? [], lang)
   }
 
+  const draft = context?.draft === true
+  if (draft) markDraft(result, lang)
   // A binding or proof made for another version of the map says nothing about this one.
-  const saved = readJson<SavedBinding>(join(dir, 'binding.json'))
+  const saved = draft ? null : readJson<SavedBinding>(join(dir, 'binding.json'))
   const bound = saved && saved.mapHash === result.mapHash ? { ...saved, notes: saved.notes.map((n) => noteText(n, lang)), ...(saved.reason ? { reason: noteText(saved.reason, lang) } : {}) } : null
   if (bound) result.binding = bound.binding
   const proofDir = join(dir, 'proofs')
-  const proofs = (existsSync(proofDir) ? readdirSync(proofDir) : []).filter((f) => f.endsWith('.json')).sort()
+  const proofs = (!draft && existsSync(proofDir) ? readdirSync(proofDir) : []).filter((f) => f.endsWith('.json')).sort()
     .map((f) => readJson<SavedProof>(join(proofDir, f))!).filter((p) => p.mapHash === result!.mapHash)
   applyWords(result, readJson<Words>(join(dir, 'words.json')))
   for (const p of proofs) {
@@ -72,6 +76,17 @@ export async function loadRun(project: Project, engine: EnginePart, runId: strin
     if (p.fix) finding.fix = { ...p.fix, newlyAllowed: result.fixDiff?.newlyAllowed ?? [], testedOnMapFirst: triedOnMap(result, finding.ruleId) }
   }
   return { runId, state, startedAt, mapId: context?.mapId ?? null, result, changed, found: disk.found.map((f) => f.ruleId), foundWithFix: disk.foundWithFix.map((f) => f.ruleId), context, bound, proofs }
+}
+
+const DRAFT: Record<Lang, { title: string; clean: string }> = {
+  en: { title: 'DRAFT', clean: 'this is a draft. No order breaks a rule on this map, but the agent wrote the rules and the user has not agreed to them' },
+  tr: { title: 'TASLAK', clean: 'bu bir taslak. Bu haritada hiçbir sıra kural bozmuyor, ama kuralları ajan yazdı, kullanıcı onaylamadı' },
+}
+/** Changed here, so that the text, the page, the exported file and the exit code all say it. */
+function markDraft(result: Result, lang: Lang): void {
+  result.draft = true
+  result.map = { ...result.map, title: `${DRAFT[lang].title}: ${result.map.title}` }
+  for (const e of result.explorations) if (e.verdict === 'NO_BUG_PATH') { e.verdict = 'UNDECIDED'; e.reason = DRAFT[lang].clean }
 }
 
 const AGREED: Record<Lang, { as: string; missing: string; open: (ids: string) => string }> = {

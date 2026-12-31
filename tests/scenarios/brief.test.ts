@@ -40,5 +40,5 @@ test('the command answers in short, and for one rule', async () => {
   assert.equal(all.code, 0)
   assert.match(all.out, /^Orders that break a rule on the map as it is:\n- charged_once: a_asks > [\s\S]*credits charged=2[\s\S]*cancel_checks -> cancelled_is_free: /)
   assert.deepEqual([one.json.breaks, one.json.without.map((o: Order) => o.rule), 'scenarios' in one.json], [[], ['cancelled_is_free'], false])
-  for (const bad of [['--rule', 'nope'], ['--rule', 'stuck', '--format', 'table'], ['--format', 'brief', '--top', '3']]) assert.equal((await b.cli('scenarios', 'double-charge', ...bad)).code, 2)
+  for (const bad of [['--rule', 'nope'], ['--rule', 'stuck', '--format', 'table']]) assert.equal((await b.cli('scenarios', 'double-charge', ...bad)).code, 2)
 })
