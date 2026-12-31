@@ -1,7 +1,7 @@
 /** The value layer. Coverage is checked against a plain count over the full product, which shares no code with the generator. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { combineScenarios, pairwise, parseValueTable, valueTableProblems, type Row, type Scenario, type ValueTable } from './index.ts'
+import { combineScenarios, pairwise, parseValueTable, valueTableProblems, type Row, type Scenario, type ValueTable } from '../../src/values/index.ts'
 
 const cls = (name: string, more: object = {}) => ({ class: name, value: `value ${name}`, valid: true, source: 'form', ...more })
 const messages: ValueTable = {
