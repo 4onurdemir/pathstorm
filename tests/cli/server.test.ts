@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { appendFileSync, chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { request } from 'node:http'
@@ -139,7 +139,13 @@ test('open uses the page that is there already, leads it to the run, and says wh
   t.after(() => { if (old === undefined) delete process.env.PATHSTORM_CACHE; else process.env.PATHSTORM_CACHE = old })
   await agreed(b); await b.cli('explore', 'coupon')
   const s = await serve(t, b), forget = rememberServer(b.dir, s)
-  assert.equal(statSync(join(process.env.PATHSTORM_CACHE, 'servers', readdirSync(join(process.env.PATHSTORM_CACHE, 'servers'))[0]!)).mode & 0o077, 0, 'the token is for this user only')
+  const note = join(process.env.PATHSTORM_CACHE, 'servers', readdirSync(join(process.env.PATHSTORM_CACHE, 'servers'))[0]!)
+  // Windows has no such bits and Node always reports 0o666 there. Who may read a file is in its access list, inherited from the user's folder.
+  if (process.platform === 'win32') {
+    const may = execFileSync('icacls', [note], { encoding: 'utf8' })
+    assert.match(may, /:\(/)
+    assert.doesNotMatch(may, /Everyone:|Authenticated Users:|BUILTIN\\Users:/, 'the token is for this user only')
+  } else assert.equal(statSync(note).mode & 0o077, 0, 'the token is for this user only')
 
   const first = await b.cli('open', 'run-001', '--no-window', '--json')
   assert.deepEqual([first.json.opened, first.json.url], ['none', s.url('run-001')], 'the same server, no second one')
