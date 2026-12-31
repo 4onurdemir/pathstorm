@@ -5,6 +5,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Exploration, Result, RunEvent } from '../../src/contract.ts'
+import { compileMap } from '../../src/engine/compile.ts'
 import { parseTransitions } from '../../src/bind/transitions.ts'
 import { checkMap, exploreMap, exportTransitions, readStamp } from '../../src/engine/explore.ts'
 import { archiveFor, ensureEngine, EngineMissing, unpackCommands } from '../../src/engine/toolchain.ts'
@@ -225,4 +226,18 @@ test('the way told while the run goes on is the way in the result, and the table
   assert.deepEqual(quick.explorations.map((e) => [e.variant, e.verdict, e.states]), whole.explorations.map((e) => [e.variant, e.verdict, e.states]))
   assert.deepEqual(quick.findings.map((f) => [f.id, f.ruleId, f.path.length]), whole.findings.map((f) => [f.id, f.ruleId, f.path.length]))
   assert.deepEqual([quick.safeguardTable, quick.notCovered.at(-1)], [[], 'no tables'])
+})
+
+test('comparing the answer of a step: the message names the form that compiles', async () => {
+  const map = (condition: string) => source({ again: `    if ${condition} { return .No }\n    .Yes`, extra: 'fn helper(mut s: State) -> kit.Did {\n    s.asked += 1\n    .Yes\n}' })
+  for (const wrong of ['helper(mut s) == kit.Did.No', 'helper(mut s) != kit.Did.No']) {
+    const r = await compileMap(map(wrong))
+    assert.ok(!r.ok)
+    assert.match(r.error, /hint: `kit\.Did` is compared with `is`, not with `==`: write `x is \.No`/)
+    assert.doesNotMatch(r.error, /derive/)
+  }
+  for (const right of ['helper(mut s) is .No', '!(helper(mut s) is .No)']) assert.ok((await compileMap(map(right))).ok, right)
+  // A type of the map is still the author's to change.
+  const own = await compileMap(source({ again: '    if mood(s) == Mood.Bad(1) { return .No }\n    s.asked += 1\n    .Yes', extra: 'enum Mood { Good, Bad(u8) }\nfn mood(s: State) -> Mood { if s.shipped { .Bad(1) } else { .Good } }' }))
+  assert.match(own.ok ? '' : own.error, /hint: add `@derive\(std\.Eq\)` on `map\.Mood`|hint: add `@derive\(std\.Eq\)` on `Mood`/)
 })

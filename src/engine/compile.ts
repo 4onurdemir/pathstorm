@@ -51,5 +51,13 @@ export async function compileMap(source: string, version = currentEngine, signal
   }
 }
 
+/** The compiler advises to change the type. A type of the kit is not the map author's to change, so the advice is another one. */
+const HINT = /^(\s*)hint: add `@derive\([\w., ]+\)` on `kit\.(\w+)`.*$/
+function ownHint(line: string): string {
+  const [, space, type] = HINT.exec(line) ?? []
+  if (type === undefined) return line
+  return type === 'Did' ? `${space}hint: \`kit.Did\` is compared with \`is\`, not with \`==\`: write \`x is .No\` instead of \`x == kit.Did.No\`, and \`!(x is .No)\` instead of \`!=\``
+    : `${space}hint: \`kit.${type}\` belongs to the tool and cannot be changed; compare or copy the values of your own types instead`
+}
 /** Compiler output without the lines that only concern the machinery. */
-const tidy = (text: string) => text.split('\n').filter((l) => l.trim() !== '').slice(0, 60).join('\n')
+const tidy = (text: string) => text.split('\n').filter((l) => l.trim() !== '').slice(0, 60).map(ownHint).join('\n')
