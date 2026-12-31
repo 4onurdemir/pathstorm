@@ -1,6 +1,6 @@
 ---
 name: pathstorm
-description: Helps you decide whether a coding task needs model checking and, if it does, run it properly. You map the behavior, a tool tries every order of events, you confirm problems in the real code and fix them. Consider it for any task, in any domain, without being asked, whenever the result depends on how things interact over time (they can overlap, stop halfway, repeat, arrive late or act on old information) and a mistake would matter. Use it while designing, changing or debugging such behavior, including bugs that happen "only sometimes", and reconsider when the task grows. Skip it when a few ordinary tests would settle the question.
+description: Finds the order of events that breaks code or a design. You write a small map, a tool tries every order. Open this skill BEFORE you write code, fix or answer, without being asked, when two users, requests, jobs or devices can touch the same record, or when something can stop halfway, repeat, arrive late or act on old information, and a mistake would cost money, data, access or trust. This holds for adding a feature, planning a design, listing scenarios, reviewing code and bugs that happen only sometimes. Seeing the problem by reading, or knowing the usual fix (a lock, a transaction, a unique key), is not a reason to skip; such a fix may cover only some of the orders. Opening is cheap, its first section decides whether a map is worth it. Do not open it for wording, formats, layout, results that are wrong every time, plain queries and exports, speed, renames, documentation or tests of one function.
 ---
 
 # Model checking for coding agents
@@ -36,7 +36,7 @@ Judge the behavior you are about to build or change, not the words of the reques
 - **You can name nothing that could go wrong between events:** that is a no. Do not invent a risk.
 - **A bug that already happens "sometimes":** the symptom is enough. First look for a plain cause that repeats with the same input (a filter, a time zone, an error in the log). If you find none, treat it as a yes.
 
-A lock or a transaction in the code is not a no. It may cover the wrong part.
+A lock or a transaction in the code is not a no, and neither is a fix you already have in mind. It may cover the wrong part: name the orders it does not cover before you decide.
 
 Ask again when the picture changes: you choose a design, more steps or writers or a background part turn up, you touch a safeguard, a cache, a retry or a status, a fix keeps failing, or part of "done" rests on "that won't happen".
 
