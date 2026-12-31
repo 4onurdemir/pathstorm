@@ -1,0 +1,131 @@
+/// Pieces of work as an agent would describe them, and what `pick` has to say to each.
+namespace pathstorm.pick
+
+/// A small project to point at.
+const CODE: str = "function pay(order) {\n  if (order.paid) return\n  bank.charge(order.total)\n  order.paid = true\n}\n"
+
+struct Case { name: str, work: str, paths: str = "", order: str, harm: str, guard: str = "no", table: str = "no", again: bool = false, tool: str, says: str }
+
+/// The reasons differ from question to question, as they must.
+fn answer(key: str, reply: str, new: bool) -> str {
+    let places = if new { "[]" } else { "[\"src/pay.js:3\"]" }
+    let parts = reply.split("|")
+    let reason = if parts.len() > 1 { ",\"reason\":\"${parts[1]}\"" } else { "" }
+    let why = if parts.len() > 2 { parts[2].clone() } else { "what I found out about $key here" }
+    "\"$key\":{\"answer\":\"${parts[0]}\"$reason,\"why\":${std.json.encode(why)},\"places\":$places}"
+}
+
+fn answers(c: Case) -> str {
+    let new = c.work == "new"
+    let paths = if c.paths.is_empty() { "{\"name\":\"checkout\",\"places\":[\"src/pay.js:3\"]}" } else { c.paths.clone() }
+    "{${answer("work", c.work, new)},\"paths\":{\"list\":[$paths],\"why\":\"I looked for every use of the table\"},${answer("order", c.order, new)},${answer("harm", c.harm, new)},${answer("guard", c.guard, new)},${answer("table", c.table, new)},\"readAgain\":${if c.again { "true" } else { "false" }}}"
+}
+
+const TWO: str = "{\"name\":\"checkout\",\"places\":[\"src/pay.js:3\"]},{\"name\":\"nightly job\",\"places\":[\"src/pay.js:4\"]}"
+const OUTSIDE: str = "{\"name\":\"charge the card\",\"places\":[\"src/pay.js:3\"],\"goesOut\":true}"
+
+fn cases() -> Vec<Case> {
+    [
+        Case { name: "a new subscription with states and renewals", work: "new", order: "yes", harm: "yes", tool: "PLAN", says: "plan --init" },
+        Case { name: "the booking is written again from the start", work: "rewrite", order: "yes", harm: "yes", tool: "PLAN", says: "order of things" },
+        Case { name: "an order was charged twice", work: "fix", order: "yes", harm: "yes", tool: "HOLDS", says: "see it fail on the old code" },
+        Case { name: "a fix, and a transaction is said to settle it", work: "fix", order: "no|guarded", harm: "yes", tool: "HOLDS", says: "a transaction does not settle" },
+        Case { name: "the lock hides behind another reason", work: "fix", order: "no|same-result|there is a lock on the row", harm: "yes", tool: "HOLDS", says: "does not settle" },
+        Case { name: "the same in Turkish", work: "change", order: "no|independent-data|satırda kilit var zaten", harm: "yes", tool: "PLAN", says: "does not settle" },
+        Case { name: "SELECT FOR UPDATE as a reason", work: "new", order: "no|one-rule|we read it FOR UPDATE", harm: "yes", tool: "PLAN", says: "does not settle" },
+        Case { name: "a change takes a unique key away", work: "change", order: "no|same-result", harm: "yes", guard: "yes", tool: "PLAN", says: "a protection goes away" },
+        Case { name: "shipping is free from 100 on", work: "change", order: "no|read-only", harm: "yes", table: "yes", tool: "TABLE", says: "either side of every limit" },
+        Case { name: "who may cancel which order", work: "new", order: "no|independent-data", harm: "yes", table: "yes", tool: "TABLE", says: "written as a table" },
+        Case { name: "a price inside a payment that can overlap", work: "new", order: "yes", harm: "yes", table: "yes", tool: "PLAN", says: "also wants an ordinary test with a table" },
+        Case { name: "a coupon once per customer, closed by a unique key", work: "change", order: "no|one-rule", harm: "yes", tool: "NONE", says: "one rule or one statement" },
+        Case { name: "a list page gets a new column", work: "change", order: "no|read-only", harm: "no", tool: "NONE", says: "nothing is harmed" },
+        Case { name: "view counters can lose a number", work: "fix", order: "yes", harm: "no", tool: "NONE", says: "nothing is harmed" },
+        Case { name: "the agent doesn't know whether it overlaps", work: "change", order: "unsure", harm: "yes", tool: "MORE", says: "\"order\" is still open" },
+        Case { name: "it read again and still doesn't know", work: "change", order: "unsure", harm: "yes", again: true, tool: "PLAN", says: "after a second reading" },
+        Case { name: "nobody knows whether it is a table", work: "change", order: "no|read-only", harm: "yes", table: "unsure", tool: "MORE", says: "\"table\" is still open" },
+        Case { name: "\"never overlaps\", with two that write", work: "change", paths: TWO, order: "no|never-overlaps", harm: "yes", tool: "MORE", says: "lists 2 that write" },
+        Case { name: "one rule is to hold back a payment", work: "new", paths: OUTSIDE, order: "no|one-rule", harm: "yes", tool: "MORE", says: "\"charge the card\" acts outside" },
+        Case { name: "a no without a reason", work: "change", order: "no", harm: "yes", tool: "MORE", says: "needs a \"reason\"" },
+        Case { name: "an answer that is none", work: "change", order: "maybe", harm: "yes", tool: "MORE", says: "must be one of: yes|no|unsure" },
+        Case { name: "a reason that says nothing", work: "fix", order: "yes||n/a", harm: "yes", tool: "MORE", says: "the reason is missing or says nothing" },
+        Case { name: "the same reason twice", work: "fix", order: "yes||what I found out about harm here", harm: "yes", tool: "MORE", says: "same reason as \"order\"" },
+    ]
+}
+
+test "every piece of work gets its tool, and the reason for it" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-pick") { dir =>
+        std.sys.Fs.make_dir_all("$dir/src")?
+        std.sys.write_text("$dir/src/pay.js", CODE)?
+        let p = pathstorm.cli.Project { root: dir.clone() }
+        let seen: Set<str> = Set.new()
+        for c in cases() {
+            let o = judge(answers(c), p, .En)
+            let tool = pathstorm.cli.text_in(std.json.Value.parse(o.json)?, "tool")
+            assert "${c.name}: $tool" == "${c.name}: ${c.tool}"
+            assert "${c.name}: ${o.text.contains(c.says)}" == "${c.name}: true"
+            assert o.code == if c.tool == "MORE" { 4 } else { 0 }
+            seen.insert(tool)
+        }
+        for t in ["PLAN", "HOLDS", "TABLE", "NONE", "MORE"] { assert seen.contains(t) }
+    }? }
+}
+
+test "follow is only for a plan that was tried and holds" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-follow") { dir =>
+        let p = pathstorm.cli.Project { root: dir.clone() }
+        let plan = "$dir/plan.json"
+        let text = "{\"work\":{\"answer\":\"written\",\"why\":\"the code is finished now\",\"plan\":\"$plan\"}}"
+        assert judge(text, p, .En).text.contains("must name the plan file")
+        std.sys.write_text(plan, "{}")?
+        let untried = judge(text, p, .En)
+        assert untried.code == 4 && untried.text.contains("no result yet")
+        let _ = pathstorm.cli.keep_result(p, "plan", plan, pathstorm.cli.Outcome { code: 0, text: "", json: "{\"findings\":[]}" })
+        let ready = judge(text, p, .En)
+        assert ready.code == 0 && ready.text.starts_with("FOLLOW")
+        // The newest result counts: a plan that broke since then doesn't hold.
+        let _ = pathstorm.cli.keep_result(p, "plan", plan, pathstorm.cli.Outcome { code: 1, text: "", json: "{\"findings\":[]}" })
+        assert judge(text, p, .En).code == 4
+    }? }
+}
+
+test "where there is code, every answer needs a line that is there" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-lines") { dir =>
+        std.sys.Fs.make_dir_all("$dir/src")?
+        std.sys.write_text("$dir/src/pay.js", CODE)?
+        let p = pathstorm.cli.Project { root: dir.clone() }
+        let fix = Case { name: "", work: "fix", order: "yes", harm: "yes", tool: "", says: "" }
+        let good = answers(fix)
+        assert judge(good, p, .En).text.starts_with("HOLDS")
+        for (from, to, says) in [
+            ("src/pay.js:3", "src/pay.js:99", "has only 5 lines"), ("src/pay.js:3", "src/pay.js:5", "says nothing"), ("src/pay.js:3", "src/buy.js:3", "no such file"),
+            ("src/pay.js:3", "/etc/hosts:1", "outside the project"), ("[\"src/pay.js:3\"]", "[]", "no file:line is given"), ("src/pay.js:3", "line three", "not file:line"),
+        ] {
+            let o = judge(good.replace(from, to), p, .En)
+            assert "$to ${o.code} ${o.text.contains(says)}" == "$to 4 true"
+        }
+        // New work has nothing to point at, but it can't point at air either.
+        let new = answers(Case { name: "", work: "new", order: "yes", harm: "yes", tool: "", says: "" })
+        assert judge(new, p, .En).text.starts_with("PLAN")
+        assert judge(new.replace("\"places\":[]", "\"places\":[\"src/none.js:1\"]"), p, .En).code == 4
+    }? }
+}
+
+test "answers that are no answers never decide anything" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-junk") { dir =>
+        let p = pathstorm.cli.Project { root: dir.clone() }
+        for junk in ["", "[]", "null", "{", "{}", "{\"work\":3}", "{\"work\":{\"answer\":\"fix\"},\"paths\":[1],\"order\":true}", "\"HOLDS\"", FORM] {
+            for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+                let o = judge(junk, p, lang)
+                assert o.code == 4 && o.text.starts_with(lang.say("MORE", "EKSİK"))
+            }
+        }
+    }? }
+}
+
+test "without answers it asks at most six questions, in both languages" {
+    for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+        assert questions(lang).len() <= 6
+        for q in questions(lang) { assert questions_text(lang).contains(q.1) && FORM.contains("\"${q.0}\"") }
+    }
+    assert std.json.Value.parse(FORM)?.is_object()
+}

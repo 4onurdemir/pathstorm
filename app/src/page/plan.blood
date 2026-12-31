@@ -103,10 +103,16 @@ fn mark_last(mut steps: Vec<Step>) {
     steps[last].bad = true
 }
 
-fn way_steps(way: Vec<pathstorm.plan.Turn>, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Step> { [turn_step(t, sentences, lang) for t in way] }
+/// Each sentence stands there in full once; after that its number is enough.
+fn way_steps(way: Vec<pathstorm.plan.Turn>, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Vec<Step> {
+    let seen: Vec<str> = []
+    let out: Vec<Step> = []
+    for t in way { out.push(turn_step(t, sentences, mut seen, lang)) }
+    out
+}
 
 /// One move, the answer it gives, what it changes, and the sentences that say so.
-fn turn_step(t: pathstorm.plan.Turn, sentences: Vec<Said>, lang: pathstorm.plan.Lang) -> Step {
+fn turn_step(t: pathstorm.plan.Turn, sentences: Vec<Said>, mut seen: Vec<str>, lang: pathstorm.plan.Lang) -> Step {
     let notes: Vec<str> = []
     let answer = answer_shown(t.answer)
     if !answer.is_empty() { notes.push(lang.say("answer: $answer", "cevap: $answer")) }
@@ -115,7 +121,11 @@ fn turn_step(t: pathstorm.plan.Turn, sentences: Vec<Said>, lang: pathstorm.plan.
             if pathstorm.plan.value_in(before, h.name) is .Some(old) && old != h.value { notes.push("${h.name}: ${old.plain()} → ${h.value.plain()}") }
         }
     }
-    for s in t.sources { notes.push(source_shown(s, sentences, lang)) }
+    for s in t.sources {
+        if seen.contains(s.number) { notes.push(s.number.clone()); continue }
+        notes.push(source_shown(s, sentences, lang))
+        seen.push(s.number.clone())
+    }
     Step { text: move_shown(t.move_, lang), notes }
 }
 

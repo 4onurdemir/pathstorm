@@ -9,7 +9,7 @@ struct Running { id: u64, child: std.sys.IoChild }
 
 pub struct Jobs {
     priv program: str
-    /// A folder of the server, only for the user, with what the commands print.
+    /// A folder of the server, only for the user, with what the commands print. It goes when the server ends.
     priv folder: str
     priv all: Vec<Job>
     priv running: Vec<Running>
@@ -54,7 +54,7 @@ pub fn Jobs.start(mut j: Jobs, call: Call) -> u64 needs { std.sys.Fs, std.sys.Pr
 }
 
 /// Old answers are let go, running commands never.
-fn Jobs.forget_old(mut j: Jobs) needs { std.sys.Fs } {
+fn Jobs.forget_old(mut j: Jobs) {
     while j.all.len() > MOST_KEPT {
         let .Some(at) = j.all.find_index({ x => x.done }) else { return }
         let _ = j.all.remove(at) catch { NotFound { .. } => return }
@@ -83,7 +83,6 @@ fn Jobs.ended(mut j: Jobs, id: u64, exit: std.sys.Exit) needs { std.sys.Fs } {
         // An answer stands in the output; only a failure is told on the other side.
         x.text = std.text.trim(if out.trim().is_empty() { err } else { out })
         if x.code > pathstorm.cli.MISSING.to_u64() || !(exit is .Code { .. }) { x.text = "The tool itself broke; this says nothing about the plan or the code.\n${x.text}" }
-        for path in [x.out.clone(), x.err.clone(), x.out.replace(".out", ".json")] { std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => () } }
     }
 }
 

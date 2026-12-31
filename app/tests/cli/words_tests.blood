@@ -1,0 +1,123 @@
+/// The words of the command line, the language, and the places in a project.
+namespace pathstorm.cli
+
+fn mistake(args: Vec<str>) -> Option<Mistake> {
+    try {
+        let _ = read_words(args)?
+        .None
+    } catch { m => .Some(m) }
+}
+
+test "words are taken apart by the list of commands" {
+    let w = read_words(["follow", "--only", "a, b,,c", "f.json", "--json", "--lang=tr"])?
+    assert w.command == "follow" && w.word == .Some("f.json")
+    assert w.list("only") == ["a", "b", "c"]
+    assert w.has("json") && w.value("lang") == .Some("tr")
+    // Common flags may stand before the command, too.
+    assert read_words(["--lang", "en", "plan", "p.json"])?.command == "plan"
+    // Behind "--" a word is a word, and a lone "-" always is one.
+    assert read_words(["plan", "--", "--init"])?.word == .Some("--init")
+    assert read_words(["pick", "-"])?.word == .Some("-")
+    assert read_words(["-h"])?.has("help")
+}
+
+test "whatever is not in the list is a mistake" {
+    assert mistake(["plam"]) == .Some(.UnknownCommand("plam"))
+    assert mistake(["plan", "--fast"]) == .Some(.UnknownFlag("--fast"))
+    assert mistake(["plan", "-x"]) == .Some(.UnknownFlag("-x"))
+    // A flag of another command is unknown here.
+    assert mistake(["plan", "p.json", "--only", "a"]) == .Some(.UnknownFlag("--only"))
+    assert mistake(["follow", "--only"]) == .Some(.NoValue { flag: "--only", value: "a,b" })
+    assert mistake(["follow", "--only", "--json"]) == .Some(.NoValue { flag: "--only", value: "a,b" })
+    assert mistake(["follow", "--init", "ruby"]) == .Some(.BadValue { flag: "--init", value: "ruby" })
+    assert mistake(["plan", "--long=yes"]) == .Some(.BadValue { flag: "--long", value: "yes" })
+    assert mistake(["plan", "--lang", "de"]) == .Some(.BadValue { flag: "--lang", value: "de" })
+    assert mistake(["plan", "--long", "--long"]) == .Some(.Twice("--long"))
+    assert mistake(["plan", "a", "b"]) == .Some(.TooManyWords("b"))
+    assert mistake(["doctor", "a"]) == .Some(.TooManyWords("a"))
+}
+
+test "a language is a code or a name, and nothing else" {
+    for (input, code) in [("TR", "tr"), ("tr_TR", "tr-TR"), ("Türkçe", "tr"), (" English ", "en"), ("pt-br", "pt-BR"), ("zh-hant", "zh-Hant"), ("DEUTSCH", "de")] {
+        assert language_code(input) == .Some(code.clone())
+    }
+    for input in ["", "C", "ten", "xx", "tr-", "en-u", "../x", "tr-toolongtag"] { assert language_code(input).is_none() }
+}
+
+test "the language of the sentences: flag, environment, project, user, computer" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-lang") { dir =>
+        let home = "$dir/home"
+        let p = Project { root: "$dir/work" }
+        let system = std.sys.EnvMap.from([("LANG", "tr_TR.UTF-8")])?
+        provide { std.sys.Env.Fixed(move system) } {
+            assert sentences_in(.None, p, home) == .Tr
+            // The same file and the same form as in 0.4.0.
+            std.sys.Fs.make_dir_all("$home/.local/state/pathstorm")?
+            std.sys.write_text("$home/.local/state/pathstorm/settings.json", "{\n  \"language\": \"de\"\n}\n")?
+            assert sentences_in(.None, p, home) == .En
+            std.sys.Fs.make_dir_all(p.dir())?
+            std.sys.write_text(project_settings(p), "{\"language\":\"tr\"}")?
+            assert sentences_in(.None, p, home) == .Tr
+            assert sentences_in(.Some("en"), p, home) == .En
+            // A damaged choice doesn't keep the tool from speaking.
+            std.sys.write_text(project_settings(p), "{")?
+            assert sentences_in(.None, p, home) == .En
+            assert language(.None, false, p, home, .En).code == BROKEN
+        }
+        let set = std.sys.EnvMap.from([("PATHSTORM_LANG", "tr")])?
+        provide { std.sys.Env.Fixed(move set) } { assert sentences_in(.None, p, home) == .Tr }
+    }? }
+}
+
+test "changing the language keeps other settings" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-set") { dir =>
+        let p = Project { root: "$dir/work" }
+        let home = "$dir/home"
+        assert language(.None, false, p, home, .En).code == MISSING
+        assert language(.Some("klingon"), false, p, home, .En).code == USAGE
+        assert !there(user_settings(home))
+        let done = language(.Some("türkçe"), false, p, home, .En)
+        assert done.code == OK && done.text == "Dil: Türkçe (tr)."
+        std.sys.write_text(user_settings(home), "{\"other\":[1],\"language\":\"tr\"}")?
+        assert language(.Some("en"), false, p, home, .Tr).code == OK
+        let now = std.json.Value.parse(std.sys.Fs.read_text(user_settings(home))?)?
+        assert text_in(now, "language") == "en" && list_in(now, "other").len() == 1
+        assert language(.Some("tr"), true, p, home, .En).code == OK
+        assert language(.None, false, p, home, .En).text.contains("only for this project")
+    }? }
+}
+
+test "a project is found above, but not in the home folder" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-find") { dir =>
+        let home = std.path.resolve(dir)?
+        std.sys.Fs.make_dir_all("$home/.pathstorm")?
+        std.sys.Fs.make_dir_all("$home/a/.git")?
+        std.sys.Fs.make_dir_all("$home/a/b/c")?
+        std.sys.Fs.make_dir_all("$home/alone")?
+        assert Project.find("$home/a/b/c", home).root == "$home/a"
+        assert Project.find("$home/alone", home).root == "$home/alone"
+        std.sys.Fs.make_dir_all("$home/a/b/.pathstorm")?
+        assert Project.find("$home/a/b/c", home).root == "$home/a/b"
+    }? }
+}
+
+test "a place has to be a line that says something, inside the project" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-place") { dir =>
+        let root = "$dir/work"
+        std.sys.Fs.make_dir_all("$root/src")?
+        std.sys.write_text("$root/src/pay.php", "<?php\n\n}\n$$x = 1;\n")?
+        std.sys.write_text("$dir/secret.txt", "words\n")?
+        std.sys.Fs.symlink("$dir/secret.txt", "$root/src/link.txt")?
+        let p = Project { root: root.clone() }
+        assert p.place_problem("src/pay.php:1", .En).is_none()
+        assert p.place_problem("src/pay.php:4", .En).is_none()
+        assert p.place_problem("$root/src/pay.php:4", .En).is_none()
+        for (place, wrong) in [
+            ("src/pay.php:2", "says nothing"), ("src/pay.php:3", "says nothing"), ("src/pay.php:5", "only 4 lines"), ("src/none.php:1", "no such file"), ("src:1", "no such file"),
+            ("src/pay.php", "not file:line"), ("src/pay.php:0", "not file:line"), ("src/pay.php:x", "not file:line"), (":3", "not file:line"),
+            ("../secret.txt:1", "outside the project"), ("src/link.txt:1", "outside the project"),
+        ] {
+            assert (p.place_problem(place, .En) ?? "fine").contains(wrong)
+        }
+    }? }
+}

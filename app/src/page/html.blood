@@ -51,6 +51,9 @@ fn list_html(title: str, items: Vec<str>, none: str) -> str {
     out
 }
 
+/// One paragraph for each line.
+fn lead_html(lead: str) -> str { std.text.join(["<p>${escaped(l)}</p>\n" for l in lead.lines() if !l.is_empty()], "") }
+
 fn block_html(b: Block) -> str {
     match b {
         .List { title, items } => list_html(title, items, ""),
@@ -59,7 +62,7 @@ fn block_html(b: Block) -> str {
             // Without a single step the heading would promise something that is not there.
             if steps.is_empty() { return "" }
             let out = "<section><h2>${escaped(title)}</h2>\n"
-            if !lead.is_empty() { out.push("<p>${escaped(lead)}</p>\n") }
+            out.push(lead_html(lead))
             out.push("<ol class=\"steps\">\n")
             for s in steps {
                 out.push(if s.bad { "<li class=\"hit\"><b>" } else { "<li><b>" })
@@ -79,7 +82,7 @@ fn block_html(b: Block) -> str {
             let named = false
             for r in rows { if !r.what.is_empty() { named = true } }
             let out = "<section><h2>${escaped(title)}</h2>\n"
-            if !lead.is_empty() { out.push("<p>${escaped(lead)}</p>\n") }
+            out.push(lead_html(lead))
             out.push("<table>")
             // The first column is only there when a row has a name.
             out.push(if named { "<colgroup><col class=\"what\"><col><col></colgroup><thead><tr><th></th>" } else { "<colgroup><col><col></colgroup><thead><tr>" })

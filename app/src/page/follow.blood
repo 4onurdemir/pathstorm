@@ -24,7 +24,12 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
         let left = moves - played
         sheet.untried.push(lang.say("$left moves of the plan were not played.", "Planın $left hareketi oynatılmadı."))
     }
-    for m in pairs_of(pathstorm.cli.field_in(r, "notPlayed"), lang) { sheet.untried.push(lang.say("not played: ${m.0}, because ${m.1}", "oynatılmadı: ${m.0}, nedeni: ${m.1}")) }
+    for m in pairs_of(pathstorm.cli.field_in(r, "notPlayed"), lang) {
+        // "Pays:after-write"
+        let parts = m.0.split(":")
+        let what = move_words(parts[0], if parts.len() > 1 { stop_named(parts[1]) } else { Option<pathstorm.plan.Stop>.None }, lang)
+        sheet.untried.push(lang.say("not played: $what. Reason: ${m.1}", "oynatılmadı: $what. Nedeni: ${m.1}"))
+    }
     for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${m.0}, because ${m.1}", "karşılaştırılmadı: ${m.0}, nedeni: ${m.1}")) }
     let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
     if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
@@ -71,7 +76,7 @@ fn difference_blocks(all: Vec<std.json.Value>, sentences: Vec<Said>, lang: paths
         let steps = [Step { text: move_words(pathstorm.cli.text_in(m, "step"), stop_in(m), lang) } for m in pathstorm.cli.items_of(moves)]
         if !steps.is_empty() { mark_last(mut steps) }
         out.push(.Sides {
-            title: lang.say("Where plan and code part", "Plan ile kodun ayrıldığı yer"), lead: std.text.join(sources, " · ")
+            title: lang.say("Where plan and code part", "Plan ile kodun ayrıldığı yer"), lead: std.text.join(sources, "\n")
             left: lang.say("What the plan says", "Planın dediği"), right: lang.say("What the code did", "Kodun yaptığı"), rows
         })
         out.push(.Steps { title: lang.say("The moves up to there", "Oraya kadarki hareketler"), lead: "", steps })
@@ -93,6 +98,7 @@ fn said_in(r: std.json.Value) -> Vec<Said> {
     [Said { number: pathstorm.cli.text_in(s, "number"), line: pathstorm.cli.count_in(s, "line") ?? 0, text: pathstorm.cli.text_in(s, "text") } for s in pathstorm.cli.list_in(r, "sentences")]
 }
 
-fn stop_in(m: std.json.Value) -> Option<pathstorm.plan.Stop> {
-    match pathstorm.cli.text_in(m, "stop") { "after-answer" | "AfterAnswer" => .Some(.AfterAnswer), "after-write" | "AfterWrite" => .Some(.AfterWrite), _ => .None }
+fn stop_in(m: std.json.Value) -> Option<pathstorm.plan.Stop> { stop_named(pathstorm.cli.text_in(m, "stop")) }
+fn stop_named(name: str) -> Option<pathstorm.plan.Stop> {
+    match name { "after-answer" | "AfterAnswer" => .Some(.AfterAnswer), "after-write" | "AfterWrite" => .Some(.AfterWrite), _ => .None }
 }

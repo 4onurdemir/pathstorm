@@ -7,7 +7,7 @@ const LONGEST_LINE: u64 = 8000000
 const GLANCE: u64 = 15000000
 const LONG: u64 = 3600000000000
 /// After the last line, quick commands may still end: a script sends its questions and closes the door.
-const FAREWELL: u64 = 5000000000
+const FAREWELL: u64 = 2000000000
 
 pub fn serve() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let program = std.sys.Process.self_path() catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("pathstorm cannot find its own program"); return pathstorm.cli.BROKEN } }
@@ -20,7 +20,7 @@ pub fn serve() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Pro
         let reader = fork { read_lines(sink) }
         let heard = answer_all(mut server, lines)
         Server.close(move server)
-        std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { .. } => () }
+        std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("$folder: ${kind.message()}") }
         // Nobody listens any more, but the reader would wait for a line for ever.
         if !heard { std.sys.Process.exit(0) }
         reader.join_ok()

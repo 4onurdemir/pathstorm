@@ -1,0 +1,131 @@
+/// The page of a result. The two records of `holds` were made by version 0.4.0; the result of `plan` by this one, from the example of --init
+/// with the key and the order of the bank call taken out.
+namespace pathstorm.page
+
+fn made(name: str, lang: pathstorm.plan.Lang) -> str needs { std.sys.Fs } {
+    let file = if pathstorm.cli.there("tests/page/$name.json") { "tests/page/$name.json" } else { "app/tests/page/$name.json" }
+    try {
+        let stored = pathstorm.cli.load_result(pathstorm.cli.Project { root: "/nobody" }, .Some(file))?
+        if sheet_of(stored, lang) is .Some(sheet) { page(sheet) } else { "no sheet" }
+    } catch { n => n.text(.En) }
+}
+
+/// These stand in the page in this order.
+fn in_order(html: str, parts: Vec<str>) -> bool {
+    let at: u64 = 0
+    for p in parts {
+        at = html.find_from(p, at) catch { NotFound { .. } => { dbg(p.clone()); return false } }
+    }
+    true
+}
+
+test "plan: the verdict, the broken promise, numbered steps, then what is open and what was assumed" {
+    provide { std.sys.Host } {
+        let html = made("plan-breaks", .En)
+        assert in_order(html, [
+            "BREAKS", "The plan breaks one of its own promises.", "How P1 is broken", "P1: An order never says that it is paid", "<ol class=\"steps\">", "CustomerPays", "order: Open → Asked",
+            "class=\"hit\"", "everything is written, and the process dies", "How P3 is broken", "taken: Once → Twice", "Not tried, or not known", "Taken for granted", "This is about the plan, not about code.",
+        ])
+        assert in_order(made("plan-breaks", .Tr), ["lang=\"tr\"", "Plan kendi verdiği bir sözü bozuyor.", "P1 nasıl bozuluyor", "Denenmeyen ya da bilinmeyen", "Doğru varsayılan"])
+    }
+}
+
+test "follow: the plan beside the code, the moves up to there, and everything that was not played" {
+    provide { std.sys.Host } {
+        let html = made("follow-differs", .En)
+        assert in_order(html, [
+            "DIFFERS", "9 of 11 moves", "really killed 4 times", "What the plan says", "What the code did", "BankAsked (with_key: true)", "class=\"off\"", "BankAsked (with_key: false)", "Once", "Twice",
+            "The moves up to there", "the process dies before anything is written", "Not tried", "2 moves of the plan were not played", "The process dies and starts again. Reason: the stand-in", "nobody has seen that this exam can fail",
+        ])
+        // Differences after the same moves are one table.
+        assert html.split("<table>").len() == 2
+        assert made("follow-differs", .Tr).contains("bankanın yerine geçen program")
+    }
+}
+
+test "holds: old code beside new code, also from the records of 0.4.0" {
+    provide { std.sys.Host } {
+        assert in_order(made("holds-not-held", .En), [
+            "DID NOT HOLD", "Must not happen: One order is charged twice.", "Old code", "New code", "BROKEN", "charges=2", "A second click pays the same order", "Shortest order that breaks the new code: dies-charged",
+            "killed a SIGKILL", "Neighbouring orders", "comes-twice", "Not tried", "only at some points", "Taken for granted", "nothing counts the tries", "It does not say that the code is correct.",
+        ])
+        assert in_order(made("holds-unknown", .Tr), ["BİLMİYORUM", "Eski kod", "Yeni kod", "Denenmeyen", "--init komutunun yazdığı örnek"])
+    }
+}
+
+const EVIL: str = "</style></title><script>alert(1)</script><img src=x onerror='alert(2)'>\"&\u{0}"
+
+test "nothing from a result can become part of the page" {
+    let sheet = Sheet {
+        lang: .En, kind: "plan", name: EVIL, at: EVIL, tone: .Bad, word: EVIL, said: EVIL, lead: [EVIL], untried: [EVIL], assumed: [EVIL], limits: EVIL
+        blocks: [
+            .Steps { title: EVIL, lead: EVIL, steps: [Step { text: EVIL, notes: [EVIL], bad: true }] },
+            .Sides { title: EVIL, lead: EVIL, left: EVIL, right: EVIL, rows: [Row { what: EVIL, left: EVIL, right: EVIL, bad: true }] },
+            .List { title: EVIL, items: [EVIL] },
+            .Lines { title: EVIL, lines: [EVIL] },
+        ]
+    }
+    let html = page(sheet)
+    assert !html.contains("<script") && !html.contains("<img") && !html.contains("onerror='")
+    // The page closes its own style and title once, and nobody else does.
+    assert html.split("</style>").len() == 2 && html.split("</title>").len() == 2
+    for b in std.bytes.of_str(html) { assert b >= 32 || b == 10 || b == 9 }
+    assert html.contains("&lt;script&gt;alert(1)&lt;/script&gt;")
+}
+
+test "a page needs nothing from outside" {
+    provide { std.sys.Host } {
+        for name in ["plan-breaks", "follow-differs", "holds-not-held", "holds-unknown"] {
+            let html = made(name, .En)
+            for outside in ["http://", "https://", "src=", "@import", "url(", "<script", "<iframe"] { assert !html.contains(outside) }
+            assert html.contains("default-src 'none'") && html.contains("prefers-color-scheme: dark")
+            assert html.starts_with("<!DOCTYPE html>") && html.ends_with("</html>\n")
+        }
+    }
+}
+
+test "nothing is called correct, and no trade words" {
+    provide { std.sys.Host } {
+        for name in ["plan-breaks", "follow-differs", "holds-not-held", "holds-unknown"] {
+            for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
+                let html = std.text.lower(made(name, lang))
+                for word in ["state space", "invariant", "model check", "durum uzayı", "kod doğru", "code is right"] { assert !html.contains(word) }
+            }
+        }
+    }
+}
+
+fn nothing(kind: str, json: str) -> bool {
+    let stored = pathstorm.cli.Stored { id: "x", kind: kind.clone(), file: "", at: "", code: 0, result: std.json.Value.parse(json) ?? .Null }
+    if sheet_of(stored, .En) is .Some(sheet) { page(sheet).is_empty() } else { true }
+}
+
+test "strange results give a page or a plain no, never a crash" {
+    assert nothing("plan", "{\"findings\":[{\"Breaks\":3}]}")
+    assert nothing("plan", "{}")
+    assert !nothing("follow", "{\"differences\":[{\"moves\":7},{}],\"played\":-1,\"notPlayed\":[1]}")
+    assert !nothing("holds", "{\"breaking\":{\"old\":[]},\"reasons\":[null,{\"key\":\"new-one\",\"parts\":[1,2]}],\"gaps\":[{}]}")
+}
+
+test "every word of a result has its sentence, and each finding has its steps" {
+    let source = pathstorm.plan.Source { number: "AC1", line: 3 }
+    let at = pathstorm.plan.Situation { facts: [pathstorm.plan.Has { name: "paid", value: .Flag(false) }], notes: [] }
+    let said: Vec<Said> = [Said { number: "AC1", line: 3, text: "the first sentence" }]
+    let turn = pathstorm.plan.Turn { move_: pathstorm.plan.Move { step: "Pay", stop: .None }, from: at.clone(), answer: pathstorm.plan.Answer { name: "Ok", parts: [] }, to: at.clone(), sources: [source.clone()] }
+    let findings: Vec<pathstorm.plan.Finding> = [
+        .Hole { move_: pathstorm.plan.Move { step: "Cancel", stop: .None }, way: [turn.clone()], at: at.clone(), places: 3 },
+        .Disagree { move_: pathstorm.plan.Move { step: "Refund", stop: .None }, way: [], at: at.clone(), first: source.clone(), second: pathstorm.plan.Source { number: "AC9", line: 12 }, about: pathstorm.plan.Sentence { en: "one says paid", tr: "biri ödendi diyor" } },
+        .NeverEnds { way: [], circle: [turn.clone(), turn.clone()] },
+    ]
+    for (word, shown) in [(pathstorm.plan.Word.Holds, "HOLDS"), (.Breaks, "BREAKS"), (.Hole, "HOLE"), (.Disagree, "DISAGREE"), (.NeverEnds, "NEVER ENDS"), (.Unsure, "UNSURE")] {
+        let result = pathstorm.plan.PlanResult { word, findings: findings.clone(), doubts: [pathstorm.plan.Sentence { en: "nobody tried it", tr: "kimse denemedi" }], assumed: [], situations: 5, unforbidden: [], stamp: "" }
+        let shown_plan = PlanShown { name: "p", sentences: said.clone(), result }
+        // Through JSON and back, as `open` reads it.
+        let again = std.json.decode<PlanShown>(std.json.encode(shown_plan))?
+        let html = page(plan_sheet(again, "p", .En))
+        assert in_order(html, [
+            ">$shown<", "3 things were found", "Where the plan is silent", "missing in 3 situations", "Cancel", "No sentence says what happens now.", "At this moment: paid = false",
+            "Two sentences that do not fit together", "one says paid", "AC1: the first sentence", "AC9, line 12 of the plan", "What repeats for ever", "nobody tried it",
+        ])
+    }
+}

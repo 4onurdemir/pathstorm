@@ -61,10 +61,11 @@ fn went_wrong(side: std.json.Value) -> bool {
 
 fn side_rows(old: std.json.Value, new: std.json.Value, lang: pathstorm.plan.Lang) -> Vec<Row> {
     let rows = [Row { what: lang.say("result", "sonuç"), left: state_text(old, lang), right: state_text(new, lang), bad: went_wrong(new) }]
-    for part in [("seen", lang.say("what was seen", "görülen")), ("work", lang.say("the work", "iş"))] {
+    // Only the line that made it wrong is marked.
+    for part in [("seen", lang.say("what was seen", "görülen"), "broken"), ("work", lang.say("the work", "iş"), "stuck")] {
         let left = pathstorm.cli.text_in(old, part.0)
         let right = pathstorm.cli.text_in(new, part.0)
-        if !left.is_empty() || !right.is_empty() { rows.push(Row { what: part.1.clone(), left, right, bad: went_wrong(new) }) }
+        if !left.is_empty() || !right.is_empty() { rows.push(Row { what: part.1.clone(), left, right, bad: pathstorm.cli.text_in(new, "kind") == part.2 }) }
     }
     rows
 }

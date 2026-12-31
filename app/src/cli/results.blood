@@ -51,7 +51,8 @@ pub fn result_ids(p: Project) -> Vec<str> needs { std.sys.Fs } {
         for e in entries {
             if !e.name.ends_with(".json") { continue }
             let id = e.name[0..e.name.len() - 5].clone()
-            let when = try { std.text.split_once(id, "-")?.after } catch { NotFound { .. } => "" }
+            let kind = id.split("-")[0].len()
+            let when = id[kind..id.len()].clone()
             found.push((when, id))
         }
     }
@@ -87,7 +88,7 @@ pub fn last_result(p: Project, kind: str, file: str) -> Option<Stored> needs { s
         let path = std.path.join(results_dir(p), "$id.json")
         let all = std.json.Value.parse(std.sys.Fs.read_text(path) ?? "") ?? std.json.Value.Null
         if text_in(all, "path") != wanted { continue }
-        return try { .Some(read_result(path, id)?) } catch { _ => .None }
+        return try { .Some(read_result(path, id)?) } catch { NoResult.NothingYet | NoResult.NotThere(_) | NoResult.Unreadable(_) => .None }
     }
     .None
 }

@@ -11,8 +11,9 @@ pub enum Reply {
     Serve,
 }
 
-pub fn reply_to(args: Vec<str>, home: str) -> Reply needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, Work } {
-    let project = Project.find(".", home)
+/// `at`: the folder the program was started in.
+pub fn reply_to(args: Vec<str>, at: str, home: str) -> Reply needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, Work } {
+    let project = Project.find(at, home)
     let first = args.get(0) ?? ""
     if first == "--version" || first == "-v" { return .Say { code: OK, out: VERSION, err: "" } }
     let words = try { read_words(args)? } catch {
@@ -43,7 +44,7 @@ pub fn reply_to(args: Vec<str>, home: str) -> Reply needs { std.sys.Fs, std.sys.
 }
 
 /// plan, follow and holds.
-fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, Work } {
+fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Clock, Work } {
     let init = words.has("init")
     let status = words.has("status")
     if init && status { return Outcome { code: USAGE, text: lang.say("--init and --status do not go together.", "--init ile --status birlikte olmaz.") } }
