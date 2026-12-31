@@ -7,7 +7,7 @@ import { startServer, type LocalServer, type ServerOptions } from '../../src/ser
 import { expectWindow, pageArrived, rememberServer, runningServer } from '../../src/server/running.ts'
 import { browsersOf, hasDisplay, openWindow, type Launch } from '../../src/server/window.ts'
 import { Project } from '../../src/cli/project.ts'
-import { agreed, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
+import { agreed, existsSync, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
 
 type Answer = { status: number; body: string; headers: Record<string, unknown> }
 /** Plain requests: fetch would not let a test send a foreign Host. The path goes out as it is written. */
@@ -209,4 +209,44 @@ test('open right after open: the window that is still starting counts, and it le
   assert.match(first, /event: show\ndata: \{"runId":"run-002"/)
   for (let i = 0; i < 100 && await windows('run-001') > 0; i++) await new Promise((done) => setTimeout(done, 10))
   assert.equal(await windows('run-001'), 0, 'the window is closed again')
+})
+
+/** A request with a body, as the page sends it. */
+const post = (s: LocalServer, path: string, body: string, headers: Record<string, string> = {}) => new Promise<Answer>((done, fail) => {
+  const q = request({ host: '127.0.0.1', port: s.port, path, method: 'POST', headers: { ...bearer(s), 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), ...headers } }, (r) => { let text = ''; r.on('data', (d) => { text += d }); r.on('end', () => done({ status: r.statusCode!, body: text, headers: r.headers })) })
+  q.on('error', fail); q.end(body)
+})
+
+test('a decision: one row, one file, only with the token, from this page and about the list that is there', async (t) => {
+  const b = project({ outcome: (id) => (id === 'one_discount' ? 'broken' : 'held') }), dir = join(b.dir, '.pathstorm/runs/run-001')
+  await agreed(b); await b.cli('explore', 'coupon'); await b.cli('explore', 'coupon')
+  const row = (id: string) => ({ id, happens: `${id} happens`, finding: 'F1', story: ['a'], known: 'new', status: 'possible', advice: 'x' })
+  const hand = (rows: object[]) => { writeFileSync(join(b.dir, 'w.json'), JSON.stringify({ kind: 'scenarios', title: 'T', rows, notChecked: [] })); return b.cli('report', 'run-001', '--work', 'w.json') }
+  assert.equal((await hand([row('S1'), row('S2')])).code, 1)
+  const s = await serve(t, b), path = '/api/runs/run-001/decisions', shown = async () => JSON.parse((await ask(s, '/api/runs/run-001', bearer(s))).body).result.work
+  const { id: work } = await shown(), say = (row: unknown, decision: unknown, more = {}) => JSON.stringify({ work, row, decision, ...more })
+
+  assert.equal((await post(s, path, say('S1', 'plan'), { authorization: 'Bearer wrong' })).status, 401)
+  assert.equal((await post(s, path, say('S1', 'plan'), { host: 'evil.example' })).status, 403)
+  assert.equal((await post(s, path, say('S1', 'plan'), { origin: 'https://evil.example' })).status, 403)
+  assert.equal((await post(s, path, say('S1', 'plan'), { 'content-type': 'text/plain' })).status, 415)
+  for (const bad of ['', 'x', '[]', 'null', say('S1', 'delete'), say(1, 'plan'), say('S1', 'plan', { file: '../x' })]) assert.equal((await post(s, path, bad)).status, 400, bad)
+  assert.equal((await post(s, path, say('S1', 'plan', { long: 'x'.repeat(3000) }))).status, 413)
+  assert.equal((await post(s, path, say('S9', 'plan'))).status, 409)
+  assert.equal((await post(s, path, say('__proto__', 'plan'))).status, 409)
+  for (const other of ['/api/runs/run-002/decisions', '/api/runs/nope/decisions']) assert.equal((await post(s, other, say('S1', 'plan'))).status, 404, other)
+  for (const other of ['/api/runs/run-001', '/api/runs/..%2frun-001/decisions', '/api/settings', '/', `${path}/x`]) assert.equal((await post(s, other, say('S1', 'plan'))).status, 405, other)
+  assert.equal(existsSync(join(dir, 'decisions.json')), false, 'nothing was written so far')
+
+  assert.deepEqual(JSON.parse((await post(s, path, say('S1', 'plan'))).body), { decisions: { S1: 'plan' } })
+  await Promise.all([post(s, path, say('S2', 'no')), post(s, path, say('S1', 'known'))])
+  assert.deepEqual((await shown()).decisions, { S1: 'known', S2: 'no' })
+  assert.deepEqual(JSON.parse((await post(s, path, say('S1', null))).body), { decisions: { S2: 'no' } })
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'decisions.json'), 'utf8')), { S2: 'no' })
+  assert.deepEqual(JSON.parse((await ask(s, '/api/runs', bearer(s))).body).runs.find((r: { runId: string }) => r.runId === 'run-001').work, { title: 'T', kind: 'scenarios', rows: 2, decided: 1 })
+
+  // The agent hands in another list while the page still shows the old one.
+  await hand([row('S1')])
+  assert.equal((await post(s, path, say('S1', 'plan'))).status, 409)
+  assert.deepEqual((await shown()).decisions, {})
 })

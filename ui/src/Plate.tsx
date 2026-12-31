@@ -12,8 +12,8 @@ import { headline } from './views/Overview.tsx'
 import { Grow, Home, Minus, Plus, Shrink } from './Icons.tsx'
 
 export type Aim =
-  | { kind: 'all' }
-  | { kind: 'path'; ruleId?: string; path: PathStep[]; nodes?: number[]; at: number; side?: Side; start?: StateView; says: string; goesWrong: boolean }
+  | { kind: 'all'; /** Why no way is lit. */ note?: string }
+  | { kind: 'path'; ruleId?: string; path: PathStep[]; nodes?: number[]; at: number; side?: Side; start?: StateView; says: string; goesWrong: boolean; back?: boolean }
   | { kind: 'rule'; id: string }
   | { kind: 'step'; id: string }
 
@@ -29,15 +29,15 @@ export function useLayouts(result: Result) {
   }, [result])
 }
 
-export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
-  result: Result; aim: Aim; opening: boolean; onDone: () => void; onReplay: () => void; onStep: (n: number) => void
+export function Plate({ result, aim, opening, plain, draft, first: firstShown, onDone, onReplay, onStep }: {
+  result: Result; aim: Aim; opening: boolean; /** The user has not agreed to the rules of this run. */ draft?: boolean; /** Beside the list: no counts until somebody asks for them. */ plain?: boolean; first?: Shown; onDone: () => void; onReplay: () => void; onStep: (n: number) => void
 }) {
   const t = useT(), words = useRef(t)
   words.current = t
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), view = useRef<StormView | null>(null)
   const layouts = useLayouts(result)
   const pair = layouts.length > 1
-  const [shown, setShown] = useState<Shown>(pair ? 'both' : layouts[0]?.side ?? 'before')
+  const [shown, setShown] = useState<Shown>(pair ? firstShown ?? 'both' : layouts[0]?.side ?? 'before')
   const [tip, setTip] = useState<Tip | null>(null), [big, setBig] = useState(false), [free, setFree] = useState(false), [taught, setTaught] = useState(wasTaught)
   const [act, setAct] = useState<Frame['act']>(null)
   const [exact, setExact] = useState(false)
@@ -60,7 +60,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
   const target = useMemo(() => {
     if (aim.kind === 'path') {
       const own = layouts.find((x) => x.side === aim.side) ?? first, hit = own && (named(own.layout, aim.nodes, aim.path.filter((p) => p.step).length) ?? trace(own.layout, aim.path, aim.ruleId))
-      return { path: hit ? { side: own.side, idx: hit, head: aim.at, focus: true } : null, focus: null, shown: own?.side ?? 'before', lost: !hit && aim.path.length > 0 }
+      return { path: hit ? { side: own.side, idx: hit, head: aim.at, focus: true, back: aim.back } : null, focus: null, shown: own?.side ?? 'before', lost: !hit && aim.path.length > 0 }
     }
     const lead = tip && { side: tip.side, idx: chain(tip.l, tip.i) }, path = lead && { ...lead, head: lead.idx.length - 1, focus: false }
     if (aim.kind === 'all') return { path, focus: null, shown, lost: false }
@@ -70,12 +70,13 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
     return { path, focus: { side: first?.side ?? 'before', mask }, shown: first?.side ?? 'before', lost: false }
   }, [aim, shown, tip, layouts])
 
+  const back = useRef(false); back.current = aim.kind === 'path' && !!aim.back
   useLayoutEffect(() => {
     let lastAct: Frame['act'] = null, lastHead = -1, lastFree = false, spot = -1, spotHead = -1
     const v = new StormView(canvas.current!, host.current!, (f) => {
       if (f.act !== lastAct) { lastAct = f.act; setAct(f.act) }
       if (f.free !== lastFree) { lastFree = f.free; setFree(f.free) }
-      const h = Math.floor(f.head + 0.02); if (h !== lastHead) { lastHead = h; setHead(h) }
+      const h = back.current ? Math.ceil(f.head - 0.02) : Math.floor(f.head + 0.02); if (h !== lastHead) { lastHead = h; setHead(h) }
       const e = els.current
       const a = f.sides[0]
       if (e.big && a) e.big.textContent = words.current.n(f.act === 'pair' ? a.count : Math.max(1, a.count))
@@ -85,7 +86,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
         c.style.transform = `translate(${s.rect.x + s.rect.w / 2}px, ${s.rect.y + s.rect.h + 2}px) translateX(-50%)`
         c.style.maxWidth = `${s.rect.w === f.w ? f.w - 116 : s.rect.w - 8}px`; c.style.opacity = String(s.alpha); c.style.visibility = s.alpha < 0.05 ? 'hidden' : 'visible'
       }
-      f.marks.forEach((m, i) => { const d = e['m' + i]; if (d) { d.style.transform = `translate(${m[0]}px, ${m[1]}px)`; d.style.opacity = m[2] && (i <= f.head + 0.05 || !f.act) ? '1' : '0'; d.style.visibility = m[2] ? 'visible' : 'hidden' } })
+      f.marks.forEach((m, i) => { const d = e['m' + i]; if (d) { d.style.transform = `translate(${m[0]}px, ${m[1]}px)`; d.style.opacity = m[2] && (back.current ? i >= f.head - 0.05 : i <= f.head + 0.05 || !f.act) ? '1' : '0'; d.style.visibility = m[2] && !(back.current && i < f.head - 0.05) ? 'visible' : 'hidden' } })
       const flag = e.flag, k = Math.min(f.marks.length - 1, h)
       if (flag && f.marks[k]) {
         const roof = (host.current?.querySelector<HTMLElement>('.saying')?.offsetHeight ?? 44) + 12
@@ -163,7 +164,8 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
   const peak = Math.max(1, ...layouts.map((x) => x.layout.peak))
   const lit = opening ? shortest?.path : aim.kind === 'path' ? aim.path.filter((p) => p.step) : null
   const marks = lit && (opening || !target.lost) ? lit : null
-  const now = marks && head > 0 ? marks[Math.min(head, marks.length) - 1] : null
+  // The camera may still be at a step that the new, shorter way does not have.
+  const nowAt = marks ? Math.min(head, marks.length) : 0, now = marks && nowAt > 0 ? marks[nowAt - 1] : null
   const startState = aim.kind === 'path' ? aim.path[0]?.step === '' ? aim.path[0].state : aim.start : undefined
   const caption = (e: Exploration) => !pair ? t.plate.only : e.variant === 'after' && onlyPlanned(result) ? t.plate.planned : t.plate[e.variant]
   const alt = layouts.map((x) => `${caption(x.layout.ex)}, ${t.plate.situations(x.layout.ex.states)}, ${t.plate.broke(badCount(x.layout.ex))}`).join('. ')
@@ -177,8 +179,8 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
     {marks && act !== 'pair' && <div class="marks">
       {[null, ...marks].map((m, i) => opening
         ? <i class="dot" key={i} ref={keep('m' + i)} />
-        : <button class={`dot${i === head ? ' now' : ''}`} key={i} ref={keep('m' + i)} onClick={() => onStep(i)} title={m ? `${i}. ${m.label}` : t.bug.start} aria-label={m ? `${i}. ${m.label}` : t.bug.start}>{i || ''}</button>)}
-      {now && !tip?.fixed && <p class="flag" ref={keep('flag')}><b>{actorLabel(result, now.actor)}</b>{now.label}{!opening && delta(now, head > 1 ? marks![head - 2].state : startState)}</p>}
+        : <button class={`dot${i === nowAt ? ' now' : ''}`} key={i} ref={keep('m' + i)} onClick={() => onStep(i)} title={m ? `${i}. ${m.label}` : t.bug.start} aria-label={m ? `${i}. ${m.label}` : t.bug.start}>{i || ''}</button>)}
+      {now && !tip?.fixed && <p class="flag" ref={keep('flag')}><b>{actorLabel(result, now.actor)}</b>{now.label}{!opening && delta(now, nowAt > 1 ? marks![nowAt - 2].state : startState)}</p>}
     </div>}
 
     {opening && ex ? <div class="title-card" aria-live="off">
@@ -189,19 +191,20 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
         <div><strong>{t.n(ex.states)}</strong><span>{t.plate.before}</span><span class="hot">{t.plate.broke(badCount(ex))}</span></div>
         <div><strong ref={keep('second')}>0</strong><span>{onlyPlanned(result) ? t.opening.againPlanned : t.opening.again}</span><span>{layouts[1] && t.plate.broke(badCount(layouts[1].layout.ex))}</span></div>
       </div>}
-      <p class="replay-line">{t.opening.replay(duration(ex.elapsedMs, t))}</p>
+      <p class="replay-line">{draft && <b>{t.draft.word}: {t.draft.says} </b>}{t.opening.replay(duration(ex.elapsedMs, t))}</p>
       <button class="skip" type="button">{t.opening.skip}</button>
     </div> : <>
       {aim.kind !== 'path' && layouts.map(({ layout: l, side, grey, cut }) => <p class="caption" key={side} ref={keep('cap-' + side)}>
-        <b>{caption(l.ex)}</b> <span>{t.plate.situations(l.ex.states)}</span>{' '}
-        <span class={badCount(l.ex) && !grey ? 'hot' : ''}>{grey ? t.plate.brokenNote : cut ? t.plate.stopped : t.plate.broke(badCount(l.ex))}</span>
+        <b>{draft && `${t.draft.word}. `}{caption(l.ex)}</b> {!plain && <><span>{t.plate.situations(l.ex.states)}</span>{' '}</>}
+        {plain ? (grey || cut) && <span>{grey ? t.plate.brokenNote : t.plate.stopped}</span> : <span class={badCount(l.ex) && !grey ? 'hot' : ''}>{grey ? t.plate.brokenNote : cut ? t.plate.stopped : t.plate.broke(badCount(l.ex))}</span>}
       </p>)}
       <div class="plate-tools">
-        {aim.kind === 'path' && own && <p class="saying"><span>{caption(own)}</span><b class={aim.goesWrong ? 'hot' : ''}>{aim.says}</b></p>}
+        {aim.kind === 'path' && own && <p class="saying"><span>{draft && `${t.draft.word}. `}{caption(own)}</span><b class={aim.goesWrong ? 'hot' : ''}>{aim.says}</b></p>}
         {pair && aim.kind === 'all' && <div class="switch" role="group" aria-label={t.plate.show}>
           {(['both', 'before', 'after'] as const).map((k) => <button key={k} type="button" aria-pressed={shown === k} onClick={() => setShown(k)}>{k === 'both' ? t.plate.both : t.changes[k]}</button>)}
         </div>}
-        <button type="button" class="again" onClick={() => { setBig(false); onReplay() }}>{t.plate.replay}</button>
+        {aim.kind === 'all' && aim.note && <p class="saying"><b>{aim.note}</b></p>}
+        {!plain && <button type="button" class="again" onClick={() => { setBig(false); onReplay() }}>{t.plate.replay}</button>}
       </div>
       <div class="hand-tools" role="group" aria-label={t.hands.group}>
         <button type="button" onClick={use((v) => v.zoom(1.5))} aria-label={t.hands.nearer} title={t.hands.nearer}><Plus /></button>
@@ -217,7 +220,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
           <button type="button" aria-expanded={exact} onClick={() => setExact(!exact)}>{t.plate.exact}</button></div>
         <p class="shape">{view.current?.kind === 'canvas' ? t.plate.shapeFlat : t.plate.shape}</p>
         {exact && <p>{t.plate.exactHelp} {t.plate.rings}</p>}
-        {(exact || !pair || aim.kind !== 'path') && <p class="honest">{t.plate.honest(t.n(layouts.reduce((a, x) => a + x.layout.ex.sample.nodes.length, 0)), t.n(layouts.reduce((a, x) => a + x.layout.ex.states, 0)))}</p>}
+        {(exact || (!plain && (!pair || aim.kind !== 'path'))) && <p class="honest">{t.plate.honest(t.n(layouts.reduce((a, x) => a + x.layout.ex.sample.nodes.length, 0)), t.n(layouts.reduce((a, x) => a + x.layout.ex.states, 0)))}</p>}
       </div>
     </>}
   </div>

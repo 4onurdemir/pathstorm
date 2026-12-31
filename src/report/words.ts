@@ -46,6 +46,9 @@ const en = {
   from: (n: number, s: string) => `From step ${n} on it ends differently (${s})`, because: 'Because of', alsoBreaks: (r: string) => `STILL BREAKS: ${r}`,
   newlyAllowed: 'The fix now allows', newlyRefused: 'The fix now refuses',
   status: { possible: 'possible', confirmed: 'confirmed', masked: 'masked by another safeguard', 'env-insufficient': 'the environment was not enough', 'map-wrong': 'the map was wrong', 'rule-wrong': 'the rule was wrong', accepted: 'accepted by the user', unknown: 'unknown' },
+  work: 'What the user sees first', decided: { plan: 'planned', known: 'known already', no: 'not needed' }, undecided: 'no decision yet', offMap: 'not tried on the map', breaksNone: 'on the map this order breaks no rule', questions: 'Questions that wait for an answer',
+  workSaved: (n: number, k: number) => `The summary is saved: ${n} rows, ${k} of them walked on the map.`, workOff: (l: string) => `Shown as not tried on the map: ${l}`, workHarmless: (l: string) => `Walked, but no rule breaks on the way: ${l}. The page says so.`,
+  workUndrawn: (l: string) => `Walked, but not drawn on the storm: ${l}`, workForgotten: (l: string) => `The user had decided about ${l}, but the sentence is another one now, so the decision was taken away. Tell the user.`,
   origins: { map: 'the map', reading: 'reading the code', test: 'a test', reviewer: 'a reviewer' },
 }
 export type Words = typeof en
@@ -94,6 +97,9 @@ const tr: Words = {
   from: (n, s) => `${n}. adımdan sonra sonuç farklı (${s})`, because: 'Nedeni', alsoBreaks: (r) => `YİNE BOZUYOR: ${r}`,
   newlyAllowed: 'Onarımın artık izin verdikleri', newlyRefused: 'Onarımın artık reddettikleri',
   status: { possible: 'olası', confirmed: 'kanıtlanmış', masked: 'başka bir önlem örtüyor', 'env-insufficient': 'ortam yetmedi', 'map-wrong': 'harita yanlıştı', 'rule-wrong': 'kural yanlıştı', accepted: 'kullanıcı kabul etti', unknown: 'bilinmiyor' },
+  work: 'Kullanıcının ilk gördüğü liste', decided: { plan: 'plana alındı', known: 'biliniyordu', no: 'gerek yok' }, undecided: 'karar yok', offMap: 'haritada denenmedi', breaksNone: 'haritada bu sıra hiçbir kuralı bozmuyor', questions: 'Cevap bekleyen sorular',
+  workSaved: (n, k) => `Özet kaydedildi: ${n} satır, ${k} tanesi haritada oynatıldı.`, workOff: (l) => `Haritada denenmedi diye görünecek: ${l}`, workHarmless: (l) => `Oynatıldı ama yolda bozulan kural yok: ${l}. Sayfa bunu söylüyor.`,
+  workUndrawn: (l) => `Oynatıldı ama fırtınada çizilmedi: ${l}`, workForgotten: (l) => `Kullanıcı ${l} için karar vermişti ama cümle artık başka, bu yüzden karar kaldırıldı. Kullanıcıya söyle.`,
   origins: { map: 'harita', reading: 'okuma', test: 'test', reviewer: 'denetçi' },
 }
 export const reportWords: Record<Lang, Words> = { en, tr }

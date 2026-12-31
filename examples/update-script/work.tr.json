@@ -1,0 +1,134 @@
+{
+  "kind": "audit",
+  "title": "Güncelleme betiği yarıda kesilirse",
+  "recommendation": "İşareti sona bırak: geri dönüş işareti en son, geri kalan her şey diske indikten sonra silsin.",
+  "sections": [
+    {
+      "id": "install",
+      "title": "Kurulum (update.sh)"
+    },
+    {
+      "id": "back",
+      "title": "Geri dönüş (go-back.sh)"
+    },
+    {
+      "id": "watch",
+      "title": "Denetim görevi (watchdog.sh)"
+    }
+  ],
+  "rows": [
+    {
+      "id": "power",
+      "happens": "Elektrik kesintisinden sonra program açılmıyor, onaran da gelmiyor.",
+      "section": "install",
+      "finding": "F1",
+      "story": [
+        "Güncelleme başlar.",
+        "Yedek alınır.",
+        "“Sürüyor” işareti yazılır.",
+        "Veritabanı 3. sürüme geçer.",
+        "Elektrik gider, diske inmemiş işaret kaybolur."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Veritabanına dokunmadan önce işareti diske indir (sync)."
+    },
+    {
+      "id": "empty-marker",
+      "happens": "Makine bir daha güncellenemiyor.",
+      "section": "install",
+      "finding": "F5",
+      "story": [
+        "Güncelleme başlar.",
+        "Yedek alınır.",
+        "Betik işareti yazarken öldürülür, geriye boş dosya kalır.",
+        "Beş dakika geçer. Denetim, boş işareti “güncelleme yok” sayar."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "İşareti yan dosyaya yaz, sonra yerine taşı."
+    },
+    {
+      "id": "half-repair",
+      "happens": "Onarım yarıda kesilince veritabanı yarım kalıyor.",
+      "section": "back",
+      "finding": "F3",
+      "story": [
+        "Güncelleme başlar.",
+        "Yedek alınır.",
+        "İşaret yazılır.",
+        "Beş dakika geçer.",
+        "Denetim onarmaya başlar.",
+        "Denetim önce işareti siler.",
+        "Güncelleme öldürülür.",
+        "Denetim veritabanını kopyalarken öldürülür."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "İşareti en son sil ki sonraki denetim baştan başlayabilsin."
+    },
+    {
+      "id": "too-old",
+      "happens": "Yavaş bir güncelleme makineyi iki sürüm geriye atıyor.",
+      "section": "back",
+      "finding": "F2",
+      "story": [
+        "Güncelleme başlar.",
+        "Yedek alınır.",
+        "İşaret yazılır.",
+        "Beş dakika geçer, geçiş sürüyor.",
+        "Denetim güncellemeyi ölmüş sayar.",
+        "İşareti siler.",
+        "Yedeği geri koyar.",
+        "Eski nottaki sürüme döner."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Geri dönüş, işarette yazan sürüme yapılsın."
+    },
+    {
+      "id": "undone",
+      "happens": "“Kuruldu” yazısından sonra eski veritabanı geri geliyor.",
+      "section": "watch",
+      "finding": "F4",
+      "story": [
+        "Güncelleme başlar.",
+        "Yedek alınır.",
+        "İşaret yazılır.",
+        "Veritabanı 3. sürüme geçer.",
+        "Önceki sürüm not edilir.",
+        "Program 3. sürüme çevrilir.",
+        "Yeni sürüm açılır.",
+        "Beş dakika dolar.",
+        "Denetim onarmaya başlar.",
+        "Güncelleme biter, “kuruldu” der.",
+        "Denetim işareti siler.",
+        "Denetim eski yedeği geri koyar."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Beş dakika kuralı yerine, son süreç bitene kadar tutulan bir kilit kullan."
+    }
+  ],
+  "notChecked": [
+    "Dolu disk",
+    "Aynı anda iki denetim görevi",
+    "Güncelleme sürerken kullanıcıların girdiği veri",
+    "3. sürümden sonraki geçişler"
+  ]
+}

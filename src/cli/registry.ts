@@ -6,6 +6,7 @@ import * as i from './install.ts'
 import { example } from './example.ts'
 import { example as answersExample } from './needed.ts'
 import { BIND_HELP, PROVE_HELP } from './realCode.ts'
+import { WORK_HELP } from '../report/work.ts'
 import type { Lang } from './text.ts'
 
 type Flag = { type: 'string' | 'boolean'; value?: string; en: string; tr: string }
@@ -120,8 +121,9 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['run'], en: 'The report of a run.', tr: 'Bir denemenin raporu.',
     flags: {
       html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","summary","actual","expected","harm","status","origin","fix"}],"pendingDecisions":[]}'),
+      work: text('<file|->', 'the user reads: {kind:scenarios|debug|design|audit,title,rows:[{id,happens,finding?,path?:[],story:[],known:new|known|has-test|unknown,status:possible|confirmed|found-in-design|idea,test?,advice}],recommendation,notChecked}', 'işin özeti, kullanıcının ilk gördüğü liste; biçimi aşağıda. Her yol haritada oynatılıp denetlenir'),
       final: yes('this ends the work the user agreed to, once every finding has its sentences; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
-    }, mcp: {}, run: c.report,
+    }, more: `--work, for example:\n${show(WORK_HELP)}\nkind: scenarios, debug (the title is the symptom), design, audit. known: new, known, has-test, unknown. status: possible, confirmed, found-in-design, idea. A row without path and without finding is shown as not tried on the map. Also possible: "questions" (texts that wait for an answer), "sections" ([{"id","title","run"}]) with "section" on a row, and "run" on a row that comes from another run. The user's decisions are in the report: plan, known, no.`, mcp: {}, run: c.report,
   },
   open: {
     takes: ['run'], en: 'Show runs in a window of their own, served from this computer only. Once, at the end; an open window is used again.', tr: 'Denemeleri kendi penceresinde gösterir; yalnız bu bilgisayardan sunulur. İş bitince bir kez; açık pencere varsa o kullanılır.',

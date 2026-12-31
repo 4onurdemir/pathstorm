@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import type { Finding, PathStep, Result, StateView } from '../types.ts'
 import { useT } from '../i18n/index.ts'
 import { actorLabel, Mark, Refs, ruleText, typing } from '../parts.tsx'
 import { fixState, homeOf, onlyPlanned, ordered, proven } from '../judge.ts'
 import { fieldLabel, fieldValue, isRaw, wrong } from '../words.ts'
-import { pressPlay } from '../moves.ts'
+import { usePlay } from '../play.ts'
 import { Left, Right } from '../Icons.tsx'
 import { Diff } from '../diff.tsx'
 
@@ -51,27 +51,8 @@ export function Bugs({ r, id, at, telling, go, onStep }: { r: Result; id?: strin
 function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding; at: number; telling: Telling; go: (p: string) => string; onStep: (n: number) => void }) {
   const t = useT(), home = homeOf(f, r), after = telling === 'after', again = f.afterFix
   const { start, steps } = after ? split(again?.path ?? [], home.start) : split(f.path, home.start), n = steps.length
-  const [play, setPlay] = useState(false), [all, setAll] = useState(false)
-  const go = (k: number) => onStep(Math.max(0, Math.min(n, k)))
-  const toggle = () => { const next = pressPlay({ play, at, n }); if (next.at !== at) go(next.at); setPlay(next.play) }
-  const ref = useRef({ at, go, toggle }); ref.current = { at, go, toggle }
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return
-      const c = ref.current, el = e.target as HTMLElement
-      const range = el?.matches?.('input[type=range]')
-      if (e.key === 'ArrowRight' && !range) { setPlay(false); c.go(c.at + 1) }
-      else if (e.key === 'ArrowLeft' && !range) { setPlay(false); c.go(c.at - 1) }
-      else if (e.key === ' ' && !el?.closest?.('button, a, summary')) { e.preventDefault(); c.toggle() }
-    }
-    addEventListener('keydown', key); return () => removeEventListener('keydown', key)
-  }, [])
-  useEffect(() => { setPlay(false) }, [telling])
-  useEffect(() => {
-    if (!play) return
-    if (at >= n) { setPlay(false); return }
-    const id = setTimeout(() => go(at + 1), 1300); return () => clearTimeout(id)
-  }, [play, at])
+  const [all, setAll] = useState(false), { play, stop, step, toggle } = usePlay({ at, n, onStep })
+  useEffect(stop, [telling])
   const extra = after && again ? [...(again.refused ? [again.refused.actor] : []), ...again.instead.map((x) => x.actor)] : []
   const actors = r.map.actors.filter((a) => steps.some((s) => s.actor === a.id) || extra.includes(a.id)), lane = (id: string) => ({ '--lane': Math.max(0, actors.findIndex((a) => a.id === id)) })
   const cur = at > 0 ? steps[at - 1] : null, prev = at > 1 ? steps[at - 2].state : start
@@ -91,7 +72,7 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
       <ol>{steps.map((s, i) => {
         const k = i + 1
         return <li key={i} class={`${k === at ? 'now ' : ''}${k > at ? 'later ' : ''}${k === n && !after ? 'last' : ''}`} style={lane(s.actor)}>
-          <button type="button" onClick={() => { setPlay(false); go(k) }} aria-current={k === at ? 'step' : undefined}>
+          <button type="button" onClick={() => step(k)} aria-current={k === at ? 'step' : undefined}>
             <span class="num">{k}</span><span class="what"><span class="who">{actorLabel(r, s.actor)}</span>{s.label}{apart?.index === i && <small>{t.bug.differs}</small>}</span>
           </button>
         </li>
@@ -101,10 +82,10 @@ function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding
       </ol>
     </div>
     <div class="controls">
-      <button type="button" onClick={() => { setPlay(false); go(at - 1) }} disabled={at <= 0}>{t.bug.prev}</button>
+      <button type="button" onClick={() => step(at - 1)} disabled={at <= 0}>{t.bug.prev}</button>
       <button type="button" class="main" onClick={toggle}>{play ? t.bug.pause : t.bug.play}</button>
-      <button type="button" onClick={() => { setPlay(false); go(at + 1) }} disabled={at >= n}>{t.bug.next}</button>
-      <input type="range" min={0} max={n} value={at} aria-label={t.bug.scrub} aria-valuetext={cur ? `${t.bug.of(at, n)}: ${cur.label}` : t.bug.start} onInput={(e) => { setPlay(false); go(+e.currentTarget.value) }} />
+      <button type="button" onClick={() => step(at + 1)} disabled={at >= n}>{t.bug.next}</button>
+      <input type="range" min={0} max={n} value={at} aria-label={t.bug.scrub} aria-valuetext={cur ? `${t.bug.of(at, n)}: ${cur.label}` : t.bug.start} onInput={(e) => step(+e.currentTarget.value)} />
       <span class="where">{at ? t.bug.of(at, n) : t.bug.start}</span>
     </div>
     {at === n && !after && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {ruleText(r, f.ruleId)}</span></p>}

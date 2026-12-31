@@ -9,7 +9,7 @@ export type Scene = {
   dots: number                // 0..1 how strongly threads and dots show
   focus: Uint8Array | null    // dots to keep lit, others fade
   /** The lit path. `seen` is 1 where the line is in plain view and lower where it shines through the storm. */
-  path: { points: Float32Array; seen: Float32Array; head: number; fade: number } | null
+  path: { points: Float32Array; seen: Float32Array; head: number; back?: boolean; fade: number } | null
 }
 export interface Painter { readonly relief: number; draw(scenes: Scene[], w: number, h: number, dpr: number): void; dispose(): void }
 
@@ -287,7 +287,7 @@ export class GlPainter implements Painter {
     gl.disable(gl.SCISSOR_TEST)
   }
   private ribbon(s: Scene, m: Mat, W: number, H: number, dpr: number, hot: number[]) {
-    const gl = this.gl, line = litPoints(s.path!.points, s.path!.seen, s.path!.head, m), width = ribbonWidth(line)
+    const gl = this.gl, line = litPoints(s.path!.points, s.path!.seen, s.path!.head, m, s.path!.back), width = ribbonWidth(line)
     const data: number[] = []
     for (let i = 0; i + 1 < line.length; i++) {
       const a = line[i], b = line[i + 1]; if (a[2] < NEAR * 2 || b[2] < NEAR * 2) continue
@@ -317,10 +317,11 @@ export class GlPainter implements Painter {
 
 export const dotSize = (s: Scene) => 2.4 * Math.sqrt(3.2 / s.cam.dist) * Math.max(0.55, Math.min(1.3, Math.min(s.rect.w, s.rect.h) / 620))
 
-/** Screen x, y, view distance and visibility along the lit path up to `head` steps. */
-export function litPoints(points: Float32Array, seen: Float32Array, head: number, m: Mat): [number, number, number, number][] {
+/** Screen x, y, view distance and visibility along the lit path up to `head` steps, or from there to its end. */
+export function litPoints(points: Float32Array, seen: Float32Array, head: number, m: Mat, back = false): [number, number, number, number][] {
   const n = Math.min(points.length / 3 - 1, head * SEG), out: [number, number, number, number][] = []
   const at = (i: number): [number, number, number] => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]
+  if (back) { for (let i = Math.max(0, Math.round(n)); i < points.length / 3; i++) out.push([...project(m, at(i)), seen[i] ?? 1]); return out }
   const whole = Math.floor(n), f = n - whole
   for (let i = 0; i <= whole; i++) out.push([...project(m, at(i)), seen[i] ?? 1])
   if (f > 0.01 && whole + 1 < points.length / 3) { const a = at(whole), b = at(whole + 1); out.push([...project(m, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]), seen[whole] ?? 1]) }

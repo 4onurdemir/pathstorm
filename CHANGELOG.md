@@ -5,6 +5,11 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 ## Unreleased
 
 - The skill description and the MCP texts say when to open the skill: before writing, fixing, planning or reviewing, also when the agent already sees the problem or knows the usual fix. Agents used to go straight to a lock.
+- `report <run> --work <file>` takes the agent's summary of the whole work: scenarios, a symptom and the orders that lead to it, a design, or an audit over several runs. Every path is walked on the map before it is stored, all mistakes are named at once, and a row that is not on the map says so.
+- The page opens with that list. Each row unfolds into its order, step by step and on the storm; a symptom is told from the result back. Three decisions per row (plan it, knew it, not needed; keys 1, 2, 3) are kept in `decisions.json` beside the run and end in a list to copy. Runs without a summary look as before.
+- A draft is marked on every page, in the list of runs and in the copied list, and nothing from it can be called confirmed.
+- The four examples come with such a summary.
+- The page no longer breaks when it changes from a bug to a shorter order after the fix.
 - One language, chosen once: `setup` asks for it and never guesses, `pathstorm language` shows or changes it. The agent writes everything a person reads in it, and `check` refuses a map in another. An existing installation needs `pathstorm setup --language <code> --yes` once.
 - `pathstorm example [name]` puts an example into the current folder, code included, and explores it; `--proof` also shows its bugs in the real code. The examples exist in English and Turkish.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.

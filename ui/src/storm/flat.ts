@@ -55,7 +55,7 @@ export class FlatPainter implements Painter {
         ctx.beginPath(); ctx.arc(pts[i][0], pts[i][1], size / 2, 0, 7); ctx.fill()
       }
       if (s.path) {
-        const line = litPoints(s.path.points, s.path.seen, s.path.head, m).filter((p) => p[2] > NEAR * 2), half = ribbonWidth(line)
+        const line = litPoints(s.path.points, s.path.seen, s.path.head, m, s.path.back).filter((p) => p[2] > NEAR * 2), half = ribbonWidth(line)
         ctx.lineCap = ctx.lineJoin = 'round'
         for (const [width, colour, a] of [[half * 1.3, HOT, 0.4], [half * 0.5, '#fff0f6', 1]] as const) {
           ctx.beginPath(); line.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])))

@@ -301,7 +301,7 @@ function findingsOf(doc: MapDoc, explorations: Exploration[]): Finding[] {
 }
 
 /** What becomes of a finding's path on the map with the fix. Every state in it was really walked. */
-function afterFixOf(doc: MapDoc, f: Finding, now: ReplayRun, without: Map<string, ProgramRun>): AfterFix | null {
+export function afterFixOf(doc: MapDoc, f: Pick<Finding, 'path'>, now: ReplayRun, without: Map<string, ProgramRun>): AfterFix | null {
   // Out of room is not refused: the map cannot say what the fix does there.
   if (now.full !== null) return null
   const move = (id: string) => { const s = doc.steps.find((x) => x.id === id); return { step: id, actor: s?.actor ?? '', label: s?.label ?? id } }

@@ -1,0 +1,79 @@
+{
+  "kind": "design",
+  "title": "One job and one charge when a page is asked for in two places",
+  "recommendation": "Joining the open job is not enough. Counting who waits and taking over a dead job have to come with it.",
+  "rows": [
+    {
+      "id": "paid-twice",
+      "happens": "The customer pays twice for one page.",
+      "finding": "F1",
+      "story": [
+        "The editor asks for the page.",
+        "The job enters the queue.",
+        "The batch screen asks for the same page.",
+        "A second job enters the queue.",
+        "The first job ends and is charged.",
+        "The second job ends and is charged again."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "If the page has an open job, join it instead of opening another."
+    },
+    {
+      "id": "cancel-shared",
+      "happens": "Does a cancel in the editor take the page from the batch screen too?",
+      "path": [
+        "a_asks",
+        "a_launches",
+        "b_asks",
+        "a_cancels"
+      ],
+      "story": [
+        "The editor asks for the page.",
+        "The job enters the queue.",
+        "The batch screen asks for the same page.",
+        "The user cancels in the editor."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "A cancel may close the job only when nobody else waits for it."
+    },
+    {
+      "id": "dead-request",
+      "happens": "The request that opened the job dies. What happens to the other place that waits?",
+      "path": [
+        "a_asks",
+        "a_dies",
+        "a_leaves",
+        "b_asks"
+      ],
+      "story": [
+        "The editor asks for the page.",
+        "The request dies before the job enters the queue.",
+        "The user closes the editor.",
+        "The batch screen asks for the same page."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Whoever waits takes over a job that never reached the queue."
+    }
+  ],
+  "questions": [
+    "If the same page is asked for with other settings, is that one job or two?",
+    "When one cancels while the other waits, what is the one who cancels told?"
+  ],
+  "notChecked": [
+    "The same page with other settings",
+    "More than two places at once",
+    "The amount of the charge"
+  ]
+}

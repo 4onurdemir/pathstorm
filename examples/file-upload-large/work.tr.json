@@ -1,0 +1,52 @@
+{
+  "kind": "debug",
+  "title": "Kullanıcı, planının izin verdiğinden çok dosya saklıyor.",
+  "recommendation": "İki sıra da temizlik görevinden geçiyor. Kayıtlarda aynı yüklemenin hem “cancelled” hem “expired” olduğu ana bak.",
+  "rows": [
+    {
+      "id": "place-from-nothing",
+      "happens": "Kota iki kez geri verilir, olmayan yere üçüncü dosya girer.",
+      "finding": "F3",
+      "story": [
+        "A yüklemesi başlar.",
+        "A bir saati geçer.",
+        "A isteği ölür.",
+        "B yüklemesi başlar, kota dolar.",
+        "Temizlik görevi A’yı listesine alır.",
+        "Kullanıcı A’yı iptal eder, kota bir azalır.",
+        "C yüklemesi başlar, kota yine dolar.",
+        "Temizlik görevi A için kotayı bir daha azaltır.",
+        "A yeniden başlar: üç dosya, iki kişilik yer."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Temizlik görevi kotayı yalnız kaydı kendisi değiştirdiyse geri versin."
+    },
+    {
+      "id": "wrong-count",
+      "happens": "Daha kısası: tek yüklemede bile kota sayacı bir eksik kalır.",
+      "finding": "F2",
+      "story": [
+        "A yüklemesi başlar.",
+        "A bir saati geçer.",
+        "Temizlik görevi A’yı listesine alır.",
+        "Kullanıcı A’yı iptal eder, kota geri verilir.",
+        "Temizlik görevi kotayı bir kez daha geri verir."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Sayaçla gerçek dosya sayısını karşılaştıran bir sorgu, kimlerin etkilendiğini gösterir."
+    }
+  ],
+  "notChecked": [
+    "Canlı kayıtlar; bu sıraların gerçekten yaşandığı gösterilmedi",
+    "Kotayı elle değiştiren yönetici ekranı",
+    "Disk hataları"
+  ]
+}

@@ -8,7 +8,7 @@ export type Side = 'before' | 'after'
 export type Shown = Side | 'both'
 export type Target = {
   shown: Shown
-  path: { side: Side; idx: number[]; head: number; focus: boolean } | null
+  path: { side: Side; idx: number[]; head: number; focus: boolean; /** Told from the end: lit from `head` on. */ back?: boolean } | null
   focus: { side: Side; mask: Uint8Array } | null
 }
 export type Act = 'grow' | 'dive' | 'steps' | 'pair' | null
@@ -23,7 +23,7 @@ export type Frame = {
   strip: number | null           // top of the strip kept free for the step label on a narrow plate
 }
 type Live = { side: Side; layout: Layout; grey: boolean; cut: boolean; rect: Rect; cam: Cam; alpha: number; front: number; spots: Vec[] }
-type Path = { side: Side; key: string; points: Float32Array; seen: Float32Array; idx: number[]; head: number; focus: boolean; fade: number; yaw: number }
+type Path = { side: Side; key: string; points: Float32Array; seen: Float32Array; idx: number[]; head: number; back: boolean; focus: boolean; fade: number; yaw: number }
 
 const NARROW = 760
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -85,19 +85,19 @@ export class StormView {
     this.host.querySelectorAll('.legend, .saying, .caption').forEach((el) => this.watch.observe(el))
     const p = t.path
     if (p) {
-      const key = `${p.side}:${p.idx.join()}`
+      const key = `${p.side}:${p.back ? 'back:' : ''}${p.idx.join()}`
       if (this.path?.key !== key) {
         // Another path is another thing to look at, so the camera may choose again. A dot under the pointer is not.
         if (p.focus) this.free = false
-        this.path = this.makePath(p.side, key, p.idx, p.focus, this.path || !p.focus ? p.head : 0)
+        this.path = this.makePath(p.side, key, p.idx, p.focus, p.back ? p.idx.length - 1 : this.path || !p.focus ? p.head : 0, p.back)
       } else if (this.path) this.path.focus = p.focus
       if (p.focus && this.free && before?.focus && before.head !== p.head) this.followStep(p.head)
     } else if (!this.opening) { if (this.path?.focus) this.free = false; this.path = null }
     this.kick()
   }
-  private makePath(side: Side, key: string, idx: number[], focus: boolean, head: number): Path | null {
+  private makePath(side: Side, key: string, idx: number[], focus: boolean, head: number, back = false): Path | null {
     const s = this.sides.find((x) => x.side === side); if (!s) return null
-    const points = smoothLine(idx.map((i) => s.spots[i])), path: Path = { side, key, idx, points, seen: new Float32Array(points.length / 3).fill(1), head, focus, fade: 1, yaw: HOME.yaw }
+    const points = smoothLine(idx.map((i) => s.spots[i])), path: Path = { side, key, idx, points, seen: new Float32Array(points.length / 3).fill(1), head, back, focus, fade: 1, yaw: HOME.yaw }
     // Look from the side on which most of the path is in plain view.
     let best = -Infinity
     for (let k = 0; k < 12; k++) {
@@ -375,7 +375,7 @@ export class StormView {
     const scenes: Scene[] = this.sides.map((s) => ({
       layout: s.layout, rect: s.rect, cam: s.cam, clip: this.clipFor(s.side), front: s.front, alpha: s.alpha, peak: this.peak, grey: s.grey, cut: s.cut, dots: 1,
       focus: !this.opening && f?.side === s.side ? f.mask : null,
-      path: this.path?.side === s.side && this.path.head > 0 ? this.path : null,
+      path: this.path?.side === s.side && (this.path.back ? this.path.head < this.path.idx.length - 1 : this.path.head > 0) ? this.path : null,
     }))
     this.painter.draw(scenes, w, h, Math.min(2, devicePixelRatio || 1))
     this.onFrame({ w, h, act: this.act, free: this.free, marks, line, strip: this.strip(), head: this.path?.head ?? 0, sides: this.sides.map((s) => ({ side: s.side, rect: s.rect, alpha: s.alpha, front: s.front, count: countAt(s.layout, s.front - 1) })) })

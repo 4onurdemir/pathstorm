@@ -1,0 +1,110 @@
+{
+  "kind": "scenarios",
+  "title": "What can happen to a user during an upload",
+  "recommendation": "Repair the cleanup job first: the first two rows come from the same UPDATE.",
+  "rows": [
+    {
+      "id": "lost-file",
+      "happens": "A file that was shown as saved is gone.",
+      "finding": "F1",
+      "story": [
+        "Upload A begins.",
+        "The file reaches the disk.",
+        "The upload passes one hour.",
+        "The cleanup job lists unfinished uploads, A among them.",
+        "A ends, the user sees “saved”.",
+        "The cleanup job deletes A from its list."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Before deleting, look in the same UPDATE whether the upload is still unfinished."
+    },
+    {
+      "id": "quota-twice",
+      "happens": "The quota is given back twice and shows a wrong number.",
+      "finding": "F2",
+      "story": [
+        "Upload A begins.",
+        "The upload passes one hour.",
+        "The cleanup job puts A on its list.",
+        "The user cancels A and the quota is given back.",
+        "The cleanup job gives the quota for A back once more."
+      ],
+      "known": "unknown",
+      "status": "possible",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Only the one that really changed the record may give the quota back."
+    },
+    {
+      "id": "cancel-while-writing",
+      "happens": "Cancels when the file has already arrived. Does the file stay on the disk?",
+      "path": [
+        "a_begin",
+        "a_write",
+        "a_cancel",
+        "a_finish"
+      ],
+      "story": [
+        "Upload A begins.",
+        "The file reaches the disk.",
+        "The user cancels.",
+        "Request A reaches its end."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "No change in the code. Keep this order safe with a test."
+    },
+    {
+      "id": "request-dies",
+      "happens": "When an upload dies half way, its place stays taken for a while.",
+      "path": [
+        "a_begin",
+        "a_dies",
+        "a_ages",
+        "job_reads",
+        "job_removes"
+      ],
+      "story": [
+        "Upload A begins.",
+        "Request A dies half way.",
+        "One hour passes.",
+        "The cleanup job finds A.",
+        "The job deletes A and the place is free."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "Decide whether waiting one hour is acceptable."
+    },
+    {
+      "id": "disk-full",
+      "happens": "Uploads while the disk is full.",
+      "story": [
+        "Upload A begins, the quota is taken.",
+        "Writing fails because the disk is full.",
+        "The request ends with an error, the record stays “uploading”."
+      ],
+      "known": "unknown",
+      "status": "idea",
+      "test": {
+        "state": "none"
+      },
+      "advice": "The map has no disk errors. Try this with a test in the real code."
+    }
+  ],
+  "notChecked": [
+    "A full disk and other disk errors",
+    "A cancel request that dies before it deletes the file",
+    "More than two uploads at once"
+  ]
+}

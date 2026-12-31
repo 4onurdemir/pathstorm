@@ -177,6 +177,9 @@ Do the rest without asking. One line to the user at each stage is enough.
 6. **Check again.** The proof is green, the old bad paths are gone, the project's tests pass.
 7. **Second pair of eyes.** If you can start a separate agent, let it read the change without your conclusion. If not, report "not reviewed separately".
 8. **Report.** Write for each finding a `summary` (one plain sentence: what goes wrong for whom), `actual` and `expected`, and pass them with `--words`. When everything is done, not earlier, close the work with `report <run> --final`: a map changed after that needs a new ok.
+   Then give the page your result: `report <run> --work <file>`, also for a draft. It holds what you tell the user (section 9), so write both from one text:
+   `{"kind":"scenarios"|"debug"|"design"|"audit","title":"...","rows":[{"id":"r1","happens":"what the user experiences","path":["step_id"],"story":["short step"],"known":"new"|"known"|"has-test"|"unknown","status":"possible"|"confirmed"|"found-in-design"|"idea","advice":"..."}],"recommendation":"...","notChecked":["..."],"questions":["..."]}`
+   `finding` (F1) can stand for `path`; `often` and `test` (`{"state":"red"|"green"|"none","where":"file"}`) are optional; in `debug` the title is the symptom. The tool walks every path and names all mistakes at once. Ideas you did not map go in without `path`; the page says so. The user decides on each row there. `report <run> --json` has these `decisions`: read them before you go on.
 9. **Show it.** Run `open <run>` once, now. Your last message has one line about it: the address and the `open` command. If `open` says that no window is on the screen, say so; never write that it was opened.
 
 Open it earlier only if the user asks to watch, or if the work ends early (partial run, missing decision, the user stops you). Never open a second window. Without a screen, or if the user wants no window, only give the command.

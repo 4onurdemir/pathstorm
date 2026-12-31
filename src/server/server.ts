@@ -1,6 +1,6 @@
 /**
- * The local page. Listens on 127.0.0.1 with a random port and token. Read only. The addresses are
- * described in ui/server-contract.md.
+ * The local page. Listens on 127.0.0.1 with a random port and token. It reads, and writes one thing: what the user
+ * decided about a row of the summary. The addresses are described in ui/server-contract.md.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
@@ -14,6 +14,10 @@ import type { EnginePart } from '../cli/tools.ts'
 import { uiRoot } from '../report/html.ts'
 import { tally, type Tally } from '../report/judge.ts'
 import { loadRun, type FullRun } from '../report/run.ts'
+import { DECISIONS } from '../report/work.ts'
+import { decide, withWork, workBrief } from '../report/workStore.ts'
+import { Busy } from '../cli/lock.ts'
+import type { Decision } from '../contract.ts'
 
 export type LocalServer = { port: number; token: string; url(runId?: string): string; close(): Promise<void>; closed: Promise<void> }
 export type ServerOptions = { project: Project; engine: EnginePart; lang: Lang; /** The chosen language, which may be one the tool itself has no words for. */ language?: string; ui?: string; /** Ends by itself after this long without a request. */ idleMs?: number; pollMs?: number }
@@ -49,9 +53,11 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     if (!hosts.includes(q.headers.host ?? '')) return send(s, 403, { error: 'wrong host' })
     const { origin } = q.headers
     if (origin !== undefined && !hosts.some((h) => origin === `http://${h}`)) return send(s, 403, { error: 'wrong origin' })
-    if (q.method !== 'GET' && q.method !== 'HEAD') return send(s, 405, { error: 'read only' })
     let path: string
     try { path = decodeURIComponent(new URL(q.url ?? '/', 'http://x').pathname) } catch { return send(s, 400, { error: 'bad address' }) }
+    const about = q.method === 'POST' ? /^\/api\/runs\/([^/]+)\/decisions$/.exec(path) : null
+    if (about) return decided(about[1]!, q, s)
+    if (q.method !== 'GET' && q.method !== 'HEAD') return send(s, 405, { error: 'read only' })
     if (!path.startsWith('/api')) return file(path === '/' ? '/index.html' : path, s)
     if (!mayRead(q)) return send(s, 401, { error: 'token missing or wrong' })
     if (path === '/api/settings') return send(s, 200, { language })
@@ -74,9 +80,31 @@ export async function startServer(o: ServerOptions): Promise<LocalServer> {
     // Compared with the folder names, never joined as it comes.
     if (!m || !runsOf(o.project).includes(m[1]!)) return send(s, 404, { error: 'not found' })
     if (m[2]) return follow(m[1]!, q, s)
-    const run = await loadRun(o.project, o.engine, m[1]!, o.lang)
+    const run = await withWork(o.project, o.engine, await loadRun(o.project, o.engine, m[1]!, o.lang), o.lang)
     return send(s, 200, run.state === 'finished' ? { state: 'finished', result: run.result }
-      : { state: run.state, runId: run.runId, startedAt: run.startedAt, map: run.result.map.steps.length > 0 ? run.result.map : null })
+      : { state: run.state, runId: run.runId, startedAt: run.startedAt, ...(run.result.draft ? { draft: true } : {}), map: run.result.map.steps.length > 0 ? run.result.map : null })
+  }
+
+  /** The only address that writes: one decision about one row that is there, into one file. */
+  async function decided(id: string, q: IncomingMessage, s: ServerResponse): Promise<void> {
+    if (!mayRead(q)) return send(s, 401, { error: 'token missing or wrong' })
+    // A page of another origin cannot send this type without asking first, and that question gets no.
+    if ((q.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase() !== 'application/json') return send(s, 415, { error: 'JSON only' })
+    if (!runsOf(o.project).includes(id)) return send(s, 404, { error: 'not found' })
+    // Node reads no more than the length that was announced.
+    const size = Number(q.headers['content-length'] ?? NaN)
+    if (!(size <= 2048)) return send(s, 413, { error: 'too long' })
+    const parts: Buffer[] = []
+    for await (const part of q) parts.push(part as Buffer)
+    let ask: { work?: unknown; row?: unknown; decision?: unknown } | null
+    try { ask = JSON.parse(Buffer.concat(parts).toString('utf8')) } catch { ask = null }
+    const { work, row, decision } = ask && typeof ask === 'object' ? ask : {}
+    if (typeof work !== 'string' || typeof row !== 'string' || !(decision === null || DECISIONS.includes(decision as Decision)) || Object.keys(ask!).length !== 3) return send(s, 400, { error: 'expected {"work","row","decision"}' })
+    try {
+      const done = decide(o.project, id, { work, row, decision: decision as Decision | null })
+      if (done === 'missing') return send(s, 404, { error: 'this run has no summary' })
+      return done === 'stale' ? send(s, 409, { error: 'the summary is another one now' }) : send(s, 200, done)
+    } catch (e) { if (e instanceof Busy) return send(s, 503, { error: 'busy' }); throw e }
   }
 
   /** Every open page holds this line. It tells how many there are, and leads them to a run when `open` is called again. */
@@ -150,7 +178,7 @@ async function summaries(o: ServerOptions) {
   const out = []
   for (const id of runsOf(o.project)) {
     // One damaged run must not hide the others.
-    try { out.push(summary(await loadRun(o.project, o.engine, id, o.lang))) } catch { out.push(damaged(id)) }
+    try { const work = workBrief(o.project, id); out.push({ ...summary(await loadRun(o.project, o.engine, id, o.lang)), ...(work ? { work } : {}) }) } catch { out.push(damaged(id)) }
   }
   return out.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
 }
@@ -159,7 +187,7 @@ const unfinished = (seen: number): Tally => ({ before: null, after: null, findin
 function summary(run: FullRun) {
   const r = run.result, done = run.state === 'finished'
   return {
-    runId: run.runId, title: r.map.title, startedAt: run.startedAt, finishedAt: done ? r.finishedAt : null, state: run.state,
+    runId: run.runId, title: r.map.title, ...(r.draft ? { draft: true } : {}), startedAt: run.startedAt, finishedAt: done ? r.finishedAt : null, state: run.state,
     ...(done ? tally(r) : unfinished(run.found.length)), binding: done ? r.binding : null, states: done ? r.explorations.reduce((n, e) => n + e.states, 0) : null,
   }
 }
