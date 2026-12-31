@@ -117,6 +117,13 @@ export function trace(l: Layout, path: PathStep[], ruleId?: string): number[] | 
   return null
 }
 
+/** Dots named by the data itself: the start, then one after each step. Null when one of them is not drawn. */
+export function named(l: Layout, ids: number[] | undefined, steps: number): number[] | null {
+  if (ids?.length !== steps + 1) return null
+  const at = new Map(l.ex.sample.nodes.map((x, i) => [x.id, i])), out = ids.map((id) => at.get(id) ?? -1)
+  return out.includes(-1) ? null : out
+}
+
 export function chain(l: Layout, i: number): number[] {
   const out: number[] = []
   for (let j = i; j >= 0; j = l.parent[j]) out.unshift(j)

@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Exploration, Finding, PathStep, Result, StateView } from './types.ts'
 import { useT, duration } from './i18n/index.ts'
-import { chain, HOT, layout, type Layout, SCALE, trace } from './storm/layout.ts'
+import { chain, HOT, layout, type Layout, named, SCALE, trace } from './storm/layout.ts'
 import { type Frame, type Shown, type Side, StormView } from './storm/view.ts'
 import { attach } from './storm/hands.ts'
 import { actorLabel, ruleText, stepLabel, typing } from './parts.tsx'
@@ -13,7 +13,7 @@ import { Grow, Home, Minus, Plus, Shrink } from './Icons.tsx'
 
 export type Aim =
   | { kind: 'all' }
-  | { kind: 'path'; ruleId?: string; path: PathStep[]; at: number; side?: Side; start?: StateView; says: string; goesWrong: boolean }
+  | { kind: 'path'; ruleId?: string; path: PathStep[]; nodes?: number[]; at: number; side?: Side; start?: StateView; says: string; goesWrong: boolean }
   | { kind: 'rule'; id: string }
   | { kind: 'step'; id: string }
 
@@ -59,7 +59,7 @@ export function Plate({ result, aim, opening, onDone, onReplay, onStep }: {
 
   const target = useMemo(() => {
     if (aim.kind === 'path') {
-      const own = layouts.find((x) => x.side === aim.side) ?? first, hit = own && trace(own.layout, aim.path, aim.ruleId)
+      const own = layouts.find((x) => x.side === aim.side) ?? first, hit = own && (named(own.layout, aim.nodes, aim.path.filter((p) => p.step).length) ?? trace(own.layout, aim.path, aim.ruleId))
       return { path: hit ? { side: own.side, idx: hit, head: aim.at, focus: true } : null, focus: null, shown: own?.side ?? 'before', lost: !hit && aim.path.length > 0 }
     }
     const lead = tip && { side: tip.side, idx: chain(tip.l, tip.i) }, path = lead && { ...lead, head: lead.idx.length - 1, focus: false }

@@ -124,7 +124,7 @@ The second view of a bug reads `finding.afterFix` (docs/CONTRACT.md). It shows t
 - `refused`: the step that is not possible any more, with `instead`; with `replaced` it says that the order does not exist any more;
 - `breaks`: the fix only moved the bug. This is shown as a broken rule, never as a good end.
 
-Without the field the page says that the rule held in all situations of the fixed map and that the replay was not recorded. The states along `afterFix.path` should be part of the `sample` of the `after` exploration, so that the path can be drawn.
+Without the field the page says that the rule held in all situations of the fixed map and that the replay was not recorded. The path is drawn along `afterFix.nodes`. Without them the page looks for the order in the parent links of the sample.
 
 ## Development
 
