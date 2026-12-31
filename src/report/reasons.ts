@@ -89,6 +89,8 @@ const REASONS: Record<string, string> = {
   'not reached in the time given': 'verilen sürede sıra gelmedi', 'no request stands at this part (seen, nothing to drive)': 'o noktada bekleyen istek yok (görüldü, oynatacak bir şey yok)', 'the map assumes that this death does not happen': 'harita bu ölümün olmadığını varsayıyor',
   'step is skipped by the settings': 'ayarlarda atlanmış', 'step has nothing to do in the code': 'kodda karşılığı yok',
   'step is done by hand, so the code cannot refuse it': 'elle yapılıyor, kod reddedemez', 'request is not started here ("when" in the settings)': 'istek burada başlatılmıyor (ayarlardaki "when")',
+  'only reachable through a step that is not driven': 'yalnız oynatılmayan bir adımdan sonra ulaşılıyor', 'the code and the map differ here': 'kod ile harita burada uymuyor',
+  'another result that the map allows as well did not show up': 'haritanın izin verdiği öteki sonuç görülmedi',
 }
 /** One sentence of the binding part, or several joined by "; ". */
 export function noteText(text: string, lang: Lang): string {

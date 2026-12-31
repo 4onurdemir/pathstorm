@@ -24,7 +24,7 @@ export type RequestSpec = {
 
 export type SteppedOptions = {
   driver: DriverCommand
-  transitions: string
+  transitions: string | readonly string[]
   /** A step in no list is a request of its own with one part and the same name in the driver. */
   requests: Record<string, RequestSpec>
   /** Done by the driver by hand (time passes, a person edits a row); only tried where the map allows it. */
@@ -233,7 +233,6 @@ class Walker {
       spec.parts.forEach((p, index) => { if (p.step === step) roles.push({ kind: 'part', request, index }) })
       if (spec.dies === step) roles.push({ kind: 'dies', request })
     }
-    if (roles.length > 1) throw new CannotCompare(`step "${step}" is named more than once`)
     return roles[0] ?? { kind: 'part', request: step, index: 0 }
   }
 
@@ -517,6 +516,23 @@ class Walker {
   }
 }
 
+type Settings = Pick<SteppedOptions, 'requests' | 'byHand' | 'nothingToDo' | 'skip'>
+const namedSteps = (o: Settings): string[] => [...o.skip ?? [], ...o.byHand ?? [], ...o.nothingToDo ?? [], ...Object.values(o.requests).flatMap((r) => [...r.parts.map((p) => p.step), ...(r.dies ? [r.dies] : [])])]
+
+/** Everything that is wrong with the settings and can be seen without running code, all at once. */
+export function settingsProblems(steps: string[], o: Settings): string[] {
+  const known = new Set(steps), named = namedSteps(o), wrong: string[] = []
+  for (const step of new Set(named)) {
+    if (!known.has(step)) wrong.push(`the settings name an unknown step "${step}"`)
+    else if (named.filter((n) => n === step).length > 1) wrong.push(`step "${step}" is named more than once. A step belongs to one request: if two requests do it, or one does it twice, the map needs a step of its own for each`)
+  }
+  for (const [name, r] of Object.entries(o.requests)) {
+    if (r.parts.length === 0) wrong.push(`request "${name}" has no parts`)
+    if (r.parts.some((p, i) => (p.until === undefined) !== (i === r.parts.length - 1))) wrong.push(`request "${name}": every part but the last needs "until"`)
+  }
+  return wrong
+}
+
 export async function steppedReplay(options: SteppedOptions): Promise<SteppedResult> {
   const result: SteppedResult = {
     outcome: 'invalid', binding: { state: 'UNBOUND', checked: 0, total: 0 },
@@ -528,12 +544,8 @@ export async function steppedReplay(options: SteppedOptions): Promise<SteppedRes
     const map = parseTransitions(options.transitions)
     result.binding.total = map.transitions
     if (map.atBound) result.notes.push(`${map.atBound} step(s) lie past the edge of the map and were not tried`)
-    const known = new Set(map.head.steps), named = [...options.skip ?? [], ...options.byHand ?? [], ...options.nothingToDo ?? [], ...Object.values(options.requests).flatMap((r) => [...r.parts.map((p) => p.step), ...(r.dies ? [r.dies] : [])])]
-    for (const step of named) if (!known.has(step)) throw new CannotCompare(`the settings name an unknown step "${step}"`)
-    for (const [name, r] of Object.entries(options.requests)) {
-      if (r.parts.length === 0) throw new CannotCompare(`request "${name}" has no parts`)
-      if (r.parts.some((p, i) => (p.until === undefined) !== (i === r.parts.length - 1))) throw new CannotCompare(`request "${name}": every part but the last needs "until"`)
-    }
+    const wrong = settingsProblems(map.head.steps, options), named = namedSteps(options)
+    if (wrong.length) throw new CannotCompare(wrong.join('; '))
     for (const key of options.notObserved ?? []) if (!(key in map.head.start)) throw new CannotCompare(`notObserved names "${key}", which is not in the state`)
     map.head.hidden = [...new Set([...map.head.hidden ?? [], ...options.notObserved ?? []])]
     if (map.head.hidden.length >= Object.keys(map.head.start).length) throw new CannotCompare('nothing is left to compare')

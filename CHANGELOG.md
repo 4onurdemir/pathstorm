@@ -9,6 +9,13 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
+## 0.2.5
+
+- `bind` works with large maps. It used to stop with "Invalid string length" when the exported map was longer than one string can be.
+- Mistakes in the `stepped` settings are all named at once and before anything runs, not after the first walk.
+- `prove` no longer fails when the project folder holds a socket, for example of a running database.
+- The guides say early that the comparison needs one start state, and one step per request.
+
 ## 0.2.4
 
 - `open` says "opened" only after the page has really called. If the window dies at once it tries the normal browser, and if nothing appears it says so and gives the address.

@@ -3,7 +3,7 @@
  * the old code (must be green), overlapping on the fixed code (must be green).
  */
 import { execFileSync } from 'node:child_process'
-import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { Bench } from './bench.ts'
@@ -47,7 +47,7 @@ export function copySource(source: Source, target: string): void {
   if ('folder' in source) {
     const from = realpathSync(source.folder)
     if ((realpathSync(dirname(target)) + sep).startsWith(from + sep)) throw new CannotCompare('the copy would land inside the code it copies')
-    cpSync(from, target, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: (p) => basename(p) !== '.git' })
+    cpSync(from, target, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, filter: (p) => basename(p) !== '.git' && canCopy(p) })
     return
   }
   if (!/^[\w][\w./~^@{}-]*$/.test(source.ref)) throw new CannotCompare(`not a usable commit name: ${source.ref}`)
@@ -90,6 +90,12 @@ function conclude(old: Colour, serial: Colour, fixed: Colour, sweep: RaceResult[
   if (sweep.some((r) => r.outcome === 'red')) return ['fix-fails', 'the rule holds at the named point but breaks when the first request is held elsewhere']
   if (sweep.some((r) => r.outcome === 'invalid')) return ['cannot-compare', 'the fixed code could not be judged with the first request held elsewhere']
   return ['proven', 'red on the old code only when the requests overlap, green on the fixed code']
+}
+
+/** A running project leaves sockets and pipes in its folder. They are not code and cannot be copied. */
+function canCopy(path: string): boolean {
+  const s = lstatSync(path)
+  return s.isFile() || s.isDirectory() || s.isSymbolicLink()
 }
 
 export async function prove(options: ProofOptions): Promise<ProofResult> {

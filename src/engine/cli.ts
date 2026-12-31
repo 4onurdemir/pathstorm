@@ -90,7 +90,7 @@ async function main(): Promise<number> {
     print(r, showResult(r))
     return 0
   }
-  if (command === 'export') { process.stdout.write(await exportTransitions(dir, { fixes: list(flags.fix), engine: flags.engine })); return 0 }
+  if (command === 'export') { for (const line of await exportTransitions(dir, { fixes: list(flags.fix), engine: flags.engine })) process.stdout.write(`${line}\n`); return 0 }
   console.log(USAGE)
   return 2
 }

@@ -7,7 +7,7 @@ import { WriteLog, type KnownWrites, type WriteReport } from './writeLog.ts'
 export type ReplayOptions = {
   driver: DriverCommand
   /** Text of the exported transitions file. */
-  transitions: string
+  transitions: string | readonly string[]
   /** Requests that are several steps of the map: {"buy": ["check", "write"]}. */
   calls?: Record<string, CallSpec>
   /** Steps of the map that are not driven: crashes, people, other systems. */

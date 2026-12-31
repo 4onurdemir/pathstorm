@@ -89,6 +89,12 @@ export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, ma
   const known = Object.fromEntries(map.doc.steps.flatMap((s) => { const w = (s as { writes?: string[] }).writes; return w ? [[s.id, w]] : [] }))
   const writes = c.writes ?? (Object.keys(known).length > 0 ? known : undefined)
 
+  // Before a server starts: the walk over whole requests can take minutes, and a slip here would only show after it.
+  if (c.stepped) {
+    const wrong = bind.settingsProblems(map.doc.steps.map((s) => s.id), c.stepped)
+    if (wrong.length) throw new Stop(`"stepped" in ${path}:\n${wrong.map((w) => `- ${w}`).join('\n')}`)
+  }
+
   const saved = await withDatabase(p, bind, c, async (db): Promise<SavedBinding> => {
     const notes: string[] = [], races: RaceRow[] = [], raced: NonNullable<BindingInput['races']> = []
     // With "stepped" alone, whole requests are only driven step by step; "calls" asks for the other walk too.
@@ -131,7 +137,7 @@ export async function bindRun(p: Project, engine: EnginePart, bind: BindPart, ma
   return saved
 }
 
-function compareRace(bind: BindPart, transitions: string, c: BindConfig, one: NonNullable<BindConfig['races']>[number], result: RaceResult): { row: RaceRow; result: RaceResult; fit: RaceFit | null } {
+function compareRace(bind: BindPart, transitions: string | readonly string[], c: BindConfig, one: NonNullable<BindConfig['races']>[number], result: RaceResult): { row: RaceRow; result: RaceResult; fit: RaceFit | null } {
   const row: RaceRow = { name: one.name, outcome: result.outcome, ending: result.ending, heldAt: result.heldAt, fits: null, ...(result.reason ? { reason: result.reason } : {}) }
   if (result.outcome === 'invalid') return { row, result, fit: null }
   const stepsOf = (call: string) => { const s = c.calls?.[call]; return s ? (Array.isArray(s) ? s : s.steps) : [call] }

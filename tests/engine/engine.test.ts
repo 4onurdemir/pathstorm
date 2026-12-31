@@ -43,7 +43,10 @@ test('example double-charge: the first fix breaks other rules, the second holds'
 })
 
 test('the export is readable by the binding part and holds refused steps', async () => {
-  const map = parseTransitions(await exportTransitions(writeMap(doc(), source())))
+  const lines = await exportTransitions(writeMap(doc(), source())), map = parseTransitions(lines)
+  // Never one string: a large map is longer than a string can be.
+  assert.ok(Array.isArray(lines) && lines.every((l) => !l.includes('\n')))
+  assert.deepEqual(parseTransitions(lines.join('\n')), map)
   assert.deepEqual(map.head.steps, ['pay', 'ship', 'again'])
   assert.deepEqual(map.head.start, { paid: 0, shipped: false, asked: 0 })
   assert.equal(map.states.size, 5)

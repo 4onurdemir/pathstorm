@@ -29,7 +29,7 @@ pub fn switches(mut k: kit.Knobs) -> World {
     }
 }
 
-// 3. WHERE IT STARTS. More than one start state is fine.
+// 3. WHERE IT STARTS. Comparing with the real code needs exactly one start state; reach the others by a step.
 pub fn start(_w: World) -> Vec<State> {
     [State { used: false, discounts: 0, a: .Idle, b: .Idle, repeats: 0 }]
 }

@@ -29,31 +29,40 @@ export type TransitionMap = {
 
 const isState = (v: unknown): v is State => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-export function parseTransitions(text: string): TransitionMap {
-  const rows = text.split('\n').map((line, i) => ({ line: line.trim(), at: i + 1 })).filter((r) => r.line !== '')
+export function parseTransitions(text: string | readonly string[]): TransitionMap {
+  const rows = (typeof text === 'string' ? text.split('\n') : text).map((line, i) => ({ line: line.trim(), at: i + 1 })).filter((r) => r.line !== '')
   const fail = (at: number, why: string): never => { throw new CannotCompare(`transitions line ${at}: ${why}`) }
-  const parsed = rows.map(({ line, at }) => {
+  const parse = ({ line, at }: { line: string; at: number }) => {
     try { return { at, row: JSON.parse(line) as Record<string, unknown> } } catch { return fail(at, 'not valid JSON') }
-  })
-  const first = parsed.shift(), last = parsed.pop()
+  }
+  // One line at a time below: a large map does not fit in memory with every line parsed.
+  const top = rows.shift(), bottom = rows.pop(), first = top && parse(top), last = bottom && parse(bottom)
   if (first?.row.type !== 'head' || first.row.schema !== 1) throw new CannotCompare('transitions: the first line must be a head line with schema 1')
   if (last?.row.type !== 'end') throw new CannotCompare('transitions: no end line, the export is cut short')
-  if (last.row.transitions !== parsed.length) throw new CannotCompare(`transitions: the end line promises ${last.row.transitions}, the file has ${parsed.length}`)
+  if (last.row.transitions !== rows.length) throw new CannotCompare(`transitions: the end line promises ${last.row.transitions}, the file has ${rows.length}`)
   const head = first.row as unknown as Head
   if (typeof head.mapHash !== 'string' || !isState(head.start) || !Array.isArray(head.steps)) fail(first.at, 'head needs mapHash, start and steps')
   for (const key of head.hidden ?? []) if (!(key in head.start)) fail(first.at, `hidden name "${key}" is not in the state`)
 
   const start = canonical(head.start)
   const map: TransitionMap = { head, start, states: new Map([[start, head.start]]), next: new Map(), transitions: 0, atBound: 0 }
-  for (const { row, at } of parsed) {
+  // Every state is kept once, however many lines name it.
+  const names = new Map([[start, start]])
+  const keep = (state: State) => {
+    const key = canonical(state), old = names.get(key)
+    if (old !== undefined) return old
+    names.set(key, key); map.states.set(key, state)
+    return key
+  }
+  for (const line of rows) {
+    const { row, at } = parse(line)
     const { from, step, accepted, to, bound } = row
     if (!isState(from) || !isState(to) || typeof step !== 'string' || typeof accepted !== 'boolean') return fail(at, 'needs from, step, accepted and to')
     if (!head.steps.includes(step)) fail(at, `step "${step}" is not in the head line`)
-    const a = canonical(from), b = canonical(to)
+    const a = keep(from), b = keep(to)
     if (!accepted && a !== b) fail(at, 'a refused step must leave the state as it was')
     if (bound !== undefined && (accepted || typeof bound !== 'string')) fail(at, 'only a refused step can be at a bound')
     if (bound === undefined) map.transitions++; else map.atBound++
-    map.states.set(a, from); map.states.set(b, to)
     const steps = map.next.get(a) ?? new Map<string, Expected[]>()
     map.next.set(a, steps)
     const results = steps.get(step) ?? []

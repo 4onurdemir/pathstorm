@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { prove, startTempMysql, type ProofOptions, type TempMysql } from '../../src/bind/index.ts'
@@ -33,6 +34,18 @@ test('PHP stays the same over 20 repeats', { skip }, async () => {
   const r = await prove(options({ repeats: 20 }))
   assert.deepEqual([r.overlappedOld.counts, r.serialOld.counts, r.overlappedFixed.counts],
     [{ red: 20, green: 0, invalid: 0 }, { red: 0, green: 20, invalid: 0 }, { red: 0, green: 20, invalid: 0 }])
+})
+
+test('a socket in the project folder is left out of the copy', { skip }, async () => {
+  // A socket address may not be long, so the server binds from inside the folder.
+  const old = changed('old')
+  const holder = spawn(process.execPath, ['-e', "require('net').createServer().listen('live.sock', () => console.log('up'))"], { cwd: old.folder, stdio: ['ignore', 'pipe', 'inherit'] })
+  try {
+    await once(holder.stdout, 'data')
+    assert.ok(lstatSync(join(old.folder, 'live.sock')).isSocket())
+    const r = await prove(options({ old }))
+    assert.equal(r.verdict, 'proven', JSON.stringify(r))
+  } finally { holder.kill() }
 })
 
 test('old and fixed code can come from commits, and the user\'s tree is left alone', { skip }, async () => {

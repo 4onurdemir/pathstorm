@@ -1,6 +1,6 @@
 /** `bind` from the command line with nothing faked: engine, exported map, project code and a temporary MySQL server. */
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { findMysqld } from '../../src/bind/index.ts'
 import { findEngine } from '../../src/engine/index.ts'
@@ -45,6 +45,20 @@ test('stepped: code without the lock contradicts the map that claims it', { skip
   assert.deepEqual([r.code, r.json.binding.state, r.json.difference.kind], [1, 'UNBOUND', 'code-does-it'])
 })
 
+test('bind names every slip in the stepped settings before anything runs', async () => {
+  const b = project()
+  b.edit((d) => { d.steps = shopSteps.map(([id]) => ({ id, label: id, actor: 'staff', kind: 'normal' as const, refs: [] })); for (const r of d.rules) { r.allowed = ['buy_ann']; r.forbidden = ['buy_bob'] } })
+  b.engine.exportTransitions = async () => exportMap({ stock: 1, ann: 'none', bob: 'none' }, shopSteps)
+  // The command would leave a trace if it were started.
+  const requests = { one: { parts: [{ step: 'buy_ann' }] }, two: { parts: [{ step: 'buy_ann' }] }, three: { parts: [{ step: 'nowhere' }] }, four: { parts: [] } }
+  writeFileSync(join(b.map, 'bind.json'), JSON.stringify({ driver: { command: ['touch', 'started'] }, database: 'temporary', calls: {}, stepped: { requests } }))
+  await agreed(b)
+  await b.cli('explore', 'coupon')
+  const r = await b.cli('bind', 'coupon'), said = r.out + r.err
+  for (const part of ['step "buy_ann" is named more than once', 'unknown step "nowhere"', 'request "four" has no parts']) assert.ok(said.includes(part), said)
+  assert.equal(existsSync(join(b.dir, 'started')), false)
+})
+
 test('write log: a write the map lacks is named, and takes the race state away', { skip }, async () => {
   const UPDATE = "    $db->exec('UPDATE items SET stock = stock - 1 WHERE id = 1');"
   for (const [edit, state, writes] of [[(s: string) => s, 'BOUND_RACE', []], [(s: string) => { assert.ok(s.includes(UPDATE)); return s.replaceAll(UPDATE, `${UPDATE}\n    $db->exec("INSERT INTO audit (note) VALUES ('sold')");`) }, 'BOUND_SEQUENTIAL', ['buy_ann: insert audit', 'buy_bob: insert audit']]] as const) {
@@ -69,7 +83,7 @@ test('file-upload: the shortest path to every possible bug happens in the real c
   mkdirSync(dir, { recursive: true })
   for (const f of ['map.json', 'map.blood']) cpSync(join(root, 'examples/file-upload', f), join(dir, f))
   put(b, 'examples/file-upload/code/upload.ts', 'examples/file-upload/code/upload.ts')
-  for (const f of ['driver.ts', 'platform.ts']) put(b, `tests/bind/upload/${f}`, `code/${f}`)
+  for (const f of ['driver.ts', 'platform.ts']) put(b, `examples/file-upload/story/bound/${f}`, `code/${f}`)
   put(b, 'examples/file-upload/code/upload.ts', 'code/upload.ts'); put(b, 'src/bind/drivers/pathstorm.ts', 'code/pathstorm.ts')
   const upload = (slot: string, S: string, other: string) => ({ dies: `${slot}_dies`, when: { [S]: { anyOf: ['None', 'Cancelled', 'Expired'] }, 'job is removing': { anyOf: ['nothing', other] } },
     parts: [{ step: `${slot}_begin`, until: { marker: 'disk.write' } }, { step: `${slot}_write`, until: { before: "set status = 'ready'" } }, { step: `${slot}_finish` }] })

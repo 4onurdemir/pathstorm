@@ -64,6 +64,8 @@ byHand: ['a_ages'],          // the driver does it: time passes, a person edits 
 nothingToDo: ['a_again'],    // exists in the map only
 ```
 
+A step belongs to one request and stands in it once. If two requests do the same thing, or one request does it for row 1 and then for row 2, draw a step for each (`send_1`, `send_2`). Settings that break this are refused before anything runs.
+
 After every step a separate process observes the stored state. The run walks first the `bugPaths` (the engine's shortest path per rule), then every pair of neighbouring steps from different requests, then as much as `maxMs` allows.
 
 - The map refuses, the code waits: this counts only when the database names a lock held by another request of this run. Any other standstill is listed as not driven.

@@ -1,7 +1,7 @@
 /** The one entry of the binding part. docs/binding.md describes every function. */
 export { replay, type ReplayOptions, type ReplayResult, type Difference } from './replay.ts'
 export { race, oneAtATime, everyStatement, type RaceSpec, type RaceResult, type Ending } from './race.ts'
-export { steppedReplay, type SteppedOptions, type SteppedResult, type SteppedDifference, type RequestSpec, type Part } from './stepped.ts'
+export { settingsProblems, steppedReplay, type SteppedOptions, type SteppedResult, type SteppedDifference, type RequestSpec, type Part } from './stepped.ts'
 export { bindingOf, type Binding, type BindingInput } from './binding.ts'
 export { raceFitsMap, type RaceFit } from './raceMap.ts'
 export { prove, type ProofOptions, type ProofResult, type Source } from './prove.ts'

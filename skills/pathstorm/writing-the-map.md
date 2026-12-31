@@ -32,6 +32,7 @@ If the same point fails again and again, make the **data types** simpler: small 
 1. List the actors: requests, users, workers, scheduled jobs, outside services. Two copies of the same request are two actors.
 2. List what is stored: rows, files, counters, queue messages, plus where each actor stands in its own code. Leave out what no rule and no decision looks at.
 3. Write the steps, one per place where somebody else can come in between.
+   If the map will be compared with the real code: one start state, and a step of its own for every request that does it (`a_send`, `b_send`), also when one request does it twice (`a_send_1`, `a_send_2`). Changing this after the user agreed costs a new round.
 4. Write the faults ([faults.md](faults.md)) as steps too.
 5. Give safeguards, assumptions and bounds a switch with a name.
 6. Write the rules and their two examples.

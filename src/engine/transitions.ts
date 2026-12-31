@@ -7,11 +7,12 @@ const canonical = (s: StateView) => JSON.stringify(Object.keys(s).sort().map((k)
 /**
  * One line per shown state, step and result, in the format src/bind/transitions.ts reads. A line with
  * `bound` was not refused by the code's logic; the map ran out of room there, so it must not be replayed.
+ * The lines stay apart: joined, a large map is longer than a string can be.
  */
-export function transitionLines(run: ProgramRun, mapHash: string): string {
+export function transitionLines(run: ProgramRun, mapHash: string): string[] {
   const declared = run.declared!, byId = new Map(run.states.map((s) => [s.id, s]))
   const roots = run.states.filter((s) => s.parent === null)
-  if (roots.length !== 1) throw new Error(`replaying on real code needs exactly one start state, this map has ${roots.length}`)
+  if (roots.length !== 1) throw new Error(`replaying on real code needs exactly one start state, this map has ${roots.length}. Keep one and make the others reachable from it by a step`)
   type Row = { from: StateView; step: string; accepted: boolean; to: StateView; bound?: string }
   const rows = new Map<string, Map<string, Row>>()
   for (const s of run.states) {
@@ -24,7 +25,7 @@ export function transitionLines(run: ProgramRun, mapHash: string): string {
       rows.set(key, group)
     })
   }
-  const lines: string[] = []
+  const lines = ['']
   for (const group of rows.values()) {
     let list = [...group.values()]
     if (list.some((r) => !r.bound)) list = list.filter((r) => !r.bound)
@@ -34,7 +35,9 @@ export function transitionLines(run: ProgramRun, mapHash: string): string {
     for (const row of list) lines.push(JSON.stringify(row))
   }
   const head = { type: 'head', schema: 1, mapHash, start: roots[0].state, steps: declared.steps, hidden: declared.hidden }
-  return [JSON.stringify(head), ...lines, JSON.stringify({ type: 'end', transitions: lines.length }), ''].join('\n')
+  lines[0] = JSON.stringify(head)
+  lines.push(JSON.stringify({ type: 'end', transitions: lines.length - 1 }))
+  return lines
 }
 
 /** Steps that became possible, or impossible, in states both variants know. */

@@ -367,7 +367,7 @@ export async function checkMap(mapDir: string, engine = currentEngine): Promise<
 }
 
 /** Writes nothing and judges nothing: every transition, for replaying the map on real code. */
-export async function exportTransitions(mapDir: string, opts: { fixes?: string[]; maxStates?: number; engine?: string } = {}): Promise<string> {
+export async function exportTransitions(mapDir: string, opts: { fixes?: string[]; maxStates?: number; engine?: string } = {}): Promise<string[]> {
   const map = await loadMap(mapDir)
   const compiled = await compileMap(map.source, opts.engine)
   if (!compiled.ok) throw new Error(`map.blood does not compile:\n${compiled.error}`)
