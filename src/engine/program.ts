@@ -15,7 +15,7 @@ export type Summary = Progress & {
   complete: boolean; bounded: boolean; mismatch: boolean; /** Fingerprint of all transitions; equal for equal maps, whatever the order. */ print: string; expanded: number; changed: number[]; when: number[]; control: boolean; open: number
   boundIds: string[]; boundHits: number[]; stuck: number; stuckAtBound: number; hopeless: number; hopelessAtBound: number
 }
-export type ExportedState = { id: number; depth: number; parent: number | null; step: string | null; done: boolean; state: StateView; moves: (number | string | null)[] }
+export type ExportedState = { id: number; depth: number; parent: number | null; step: string | null; done: boolean; /** Rules broken in this state. */ bad: string[]; /** Conditional rules whose condition holds in it. */ when: string[]; state: StateView; moves: (number | string | null)[] }
 
 export type Request = {
   mode?: 'explore' | 'examples' | 'locate'

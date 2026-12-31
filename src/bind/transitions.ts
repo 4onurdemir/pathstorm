@@ -9,7 +9,9 @@
  * Every visited state has a line for every step, refused ones too. Several accepted lines with the
  * same `from` and `step` mean the map allows any of those results. A refused line may carry
  * `"bound":"name"`: there the map ran out of room, which says nothing about the code, so it is not
- * replayed.
+ * replayed. An accepted line may name the rules broken in `to` (`"breaks":["paid_once"]`) and the
+ * conditional rules whose condition holds there (`"when":[…]`). The replay ignores both; the test
+ * scenarios are chosen by them.
  */
 import { canonical, CannotCompare, type State, type Value } from './types.ts'
 
@@ -25,6 +27,8 @@ export type TransitionMap = {
   /** Lines that can be replayed, and lines that only say where the map ends. */
   transitions: number
   atBound: number
+  /** Per state key: rules broken there, and conditional rules whose condition holds there. Only states that have any. */
+  marks?: Map<string, { breaks: string[]; when: string[] }>
 }
 
 const isState = (v: unknown): v is State => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -45,7 +49,7 @@ export function parseTransitions(text: string | readonly string[]): TransitionMa
   for (const key of head.hidden ?? []) if (!(key in head.start)) fail(first.at, `hidden name "${key}" is not in the state`)
 
   const start = canonical(head.start)
-  const map: TransitionMap = { head, start, states: new Map([[start, head.start]]), next: new Map(), transitions: 0, atBound: 0 }
+  const map: TransitionMap = { head, start, states: new Map([[start, head.start]]), next: new Map(), transitions: 0, atBound: 0, marks: new Map() }
   // Every state is kept once, however many lines name it.
   const names = new Map([[start, start]])
   const keep = (state: State) => {
@@ -59,7 +63,8 @@ export function parseTransitions(text: string | readonly string[]): TransitionMa
     const { from, step, accepted, to, bound } = row
     if (!isState(from) || !isState(to) || typeof step !== 'string' || typeof accepted !== 'boolean') return fail(at, 'needs from, step, accepted and to')
     if (!head.steps.includes(step)) fail(at, `step "${step}" is not in the head line`)
-    const a = keep(from), b = keep(to)
+    const a = keep(from), b = keep(to), ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
+    if (row.breaks || row.when) map.marks!.set(b, { breaks: ids(row.breaks), when: ids(row.when) })
     if (!accepted && a !== b) fail(at, 'a refused step must leave the state as it was')
     if (bound !== undefined && (accepted || typeof bound !== 'string')) fail(at, 'only a refused step can be at a bound')
     if (bound === undefined) map.transitions++; else map.atBound++

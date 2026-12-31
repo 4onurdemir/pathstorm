@@ -60,6 +60,22 @@ test('the export refuses a picture that hides why a step is possible', async () 
   await assert.rejects(exportTransitions(writeMap(doc(), blind)), /show\(\) hides a difference/)
 })
 
+test('example double-charge shows whose launch died, so it can be exported with every part of the fix', async () => {
+  for (const fixes of [[], ['reuse'], ['count_waiters'], ['take_over'], ['reuse', 'count_waiters'], ['reuse', 'count_waiters', 'take_over']]) {
+    const map = parseTransitions(await exportTransitions(join(root, 'examples/double-charge'), { fixes }))
+    // Nothing hidden decides what comes next either: one result per step.
+    for (const row of map.next.values()) for (const results of row.values()) assert.equal(results.length, 1)
+  }
+})
+
+test('the export names the rules a state breaks and the conditions that hold there', async () => {
+  const map = parseTransitions(await exportTransitions(join(root, 'examples/double-charge')))
+  for (const [k, s] of map.states) {
+    assert.equal(map.marks!.get(k)?.breaks.includes('charged_once') ?? false, Number(s['credits charged']) > 1)
+    assert.equal(map.marks!.get(k)?.when.includes('charged_once') ?? false, Number(s['credits charged']) > 0)
+  }
+})
+
 test('check names every fault before anything is explored', async () => {
   const map = doc()
   map.rules[0].forbidden = ['pay', 'ship']

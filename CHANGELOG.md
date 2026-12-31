@@ -7,6 +7,8 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 - One language, chosen once: `setup` asks for it and never guesses, `pathstorm language` shows or changes it. The agent writes everything a person reads in it, and `check` refuses a map in another. An existing installation needs `pathstorm setup --language <code> --yes` once.
 - `pathstorm example [name]` puts an example into the current folder, code included, and explores it; `--proof` also shows its bugs in the real code. The examples exist in English and Turkish.
 - Maps can give words to the names and values of `show` (`fields`). Findings have a `summary`, and `report --final` waits until every finding has its sentences.
+- `pathstorm scenarios <map>` lists test scenarios from the map: orders that break a rule first, then deaths, delays and repeats, then the rest. `--level` covers every step, pair or triple of steps, `--count` keeps the most valuable ones, `--format` writes a table, CSV, Gherkin or JSON lines. What should happen comes from the rules; where none speaks it says that a decision is needed.
+- The double-charge example can be compared with real code: its map said that a launch had died, but not whose.
 - The page is shown once, at the end. `open` uses the page and the server that are there already.
 
 ## 0.2.5

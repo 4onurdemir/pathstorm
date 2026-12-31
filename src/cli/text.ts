@@ -92,6 +92,10 @@ const en = {
   nextClean: (map: string, run: string) => `Next: compare the map with the real code (${bin} bind ${map} --run ${run}). Then the report.`,
   nextRepair: 'Next: repair what the reason names, then check and explore again.',
 
+  // scenarios
+  oneOf: (flag: string, all: string) => `${flag} must be one of: ${all}`,
+  wholeNumber: (flag: string) => `${flag} must be a whole number above 0`,
+
   // bind, prove
   noRunForMap: (id: string) => `There is no finished run of map "${id}" as it is now. Explore it first.`,
   needConfig: (file: string, doc: string) => `${file} is missing. ${doc} says what goes into it.`,
@@ -211,6 +215,9 @@ const tr: Text = {
   nextBugs: (map, run, ids) => `Sıradaki: her yolu gerçek kodda izle, haritayı kodla karşılaştır (${bin} bind ${map} --run ${run}), sonra ${ids} için kanıt ara (${bin} prove <bulgu> --run ${run}). Henüz hiçbiri kanıtlanmadı ya da onarılmadı.`,
   nextClean: (map, run) => `Sıradaki: haritayı gerçek kodla karşılaştır (${bin} bind ${map} --run ${run}). Sonra rapor.`,
   nextRepair: 'Sıradaki: nedende yazanı düzelt, sonra yeniden check ve explore çalıştır.',
+
+  oneOf: (flag, all) => `${flag} şunlardan biri olmalı: ${all}`,
+  wholeNumber: (flag) => `${flag} 0'dan büyük bir tam sayı olmalı`,
 
   noRunForMap: (id) => `"${id}" haritasının şu anki haliyle bitmiş bir denemesi yok. Önce explore çalıştır.`,
   needConfig: (file, doc) => `${file} yok. İçine ne yazılacağı ${doc} dosyasında.`,

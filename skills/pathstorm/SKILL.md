@@ -77,6 +77,7 @@ If your task looks like none of these, use the four questions. They work in any 
 | One message, then **wait** | `pathstorm propose <map>` | section 5 |
 | Record the user's answer | `pathstorm approve <map> --reply "<words>"` | |
 | Explore every order | `pathstorm explore <map>` | [results.md](results.md) |
+| The user wants test scenarios | `pathstorm scenarios <map>`; where it says that a decision is needed, ask the user and never fill it in | |
 | Compare with the real code | `pathstorm bind <map> --run <run>` | [real-code.md](real-code.md) |
 | Confirm, fix, check again | `pathstorm prove <finding> --run <run>`, for example `prove F1 --run ...` | [prove-and-fix.md](prove-and-fix.md) |
 | Report | `pathstorm report <run>`; at the very end `pathstorm report <run> --final` | [results.md](results.md) |

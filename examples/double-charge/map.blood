@@ -209,7 +209,12 @@ pub fn show(s: State, mut v: kit.View) {
     v.text("batch waits for", whose(s.b.job))
     v.name("editor's job", s.j1.status)
     v.name("batch's job", s.j2.status)
-    v.flag("launch died", (s.j1.status == Status.Opened && s.j1.launcher_died) || (s.j2.status == Status.Opened && s.j2.launcher_died))
+    v.flag("editor's launch died", s.j1.status == Status.Opened && s.j1.launcher_died)
+    v.flag("batch's launch died", s.j2.status == Status.Opened && s.j2.launcher_died)
+    v.num("editor asked", s.a.asks)
+    v.hide("editor asked")
+    v.num("batch asked", s.b.asks)
+    v.hide("batch asked")
     v.num("credits charged", s.charges)
 }
 fn whose(n: u8) -> str { if n == 1 { "editor's job" } else if n == 2 { "batch's job" } else { "nothing" } }

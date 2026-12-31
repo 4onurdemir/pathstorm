@@ -7,6 +7,8 @@ import { loadRun, type Context, type FullRun, type Words } from '../report/run.t
 import { reportText, shortText } from '../report/text.ts'
 import { reportWords } from '../report/words.ts'
 import { noteText } from '../report/reasons.ts'
+import { coverageText, FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords } from '../scenarios/index.ts'
+import { parseTransitions } from '../bind/transitions.ts'
 import { askAsAgreed } from './agreed.ts'
 import { withFrozen, readMap } from './frozen.ts'
 import { withLock } from './lock.ts'
@@ -182,6 +184,25 @@ function nextStep(t: Text, id: string, run: FullRun): string {
   const open = run.result.findings.filter((f) => f.status === 'possible').map((f) => f.id), verdicts = run.result.explorations.map((e) => e.verdict)
   if (open.length) return t.nextBugs(id, run.runId, open.join(', '))
   return verdicts.every((v) => v === 'NO_BUG_PATH') ? t.nextClean(id, run.runId) : t.nextRepair
+}
+
+/** Orders worth testing, from the map of the code as it is. They show which rules can break, so they wait for the ok like every result. */
+export async function scenarios(ctx: Ctx, args: Args): Promise<Outcome> {
+  const s = await open(ctx, args), one = <T extends string>(name: string, all: readonly T[], or: T): T => {
+    const v = args[name] ?? or
+    if (!all.includes(v as T)) throw new Stop(s.t.oneOf(`--${name}`, all.join(', ')))
+    return v as T
+  }
+  const level = one('level', LEVELS, 'step'), format = one('format', FORMATS, 'table'), count = args.count === undefined ? undefined : Number(args.count)
+  if (count !== undefined && !(Number.isInteger(count) && count > 0)) throw new Stop(s.t.wholeNumber('--count'))
+  const { id, map } = await load(s, args)
+  // An example that ships with the tool was explored without an ok; its unchanged map needs none here either.
+  if (!s.project.runs().some((r) => { const c = readJson<Context>(join(s.project.runDir(r), 'context.json')); return c?.example && c.mapId === id && c.mapHash === map.hash })) requireApproval(s.project, id, map, s.t)
+  const w = scenarioWords[s.lang], set = makeScenarios(parseTransitions(await withFrozen(map, (dir) => s.engine.exportTransitions(dir))), map.doc, w, { level, count })
+  const list = formatScenarios(set, map.doc, w, format), about = coverageText(set, map.doc, w)
+  // A file for another program holds the scenarios only; what is not covered is said beside it.
+  if (format !== 'table') for (const line of about) ctx.log(line)
+  return { code: EXIT.ok, text: format === 'table' ? [list, '', ...about].join('\n') : list, data: { map: id, mapHash: map.hash, ...set } }
 }
 
 async function runFor(s: Setup, map: LoadedMap, id: string, wanted?: string): Promise<FullRun> {

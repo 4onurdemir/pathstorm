@@ -223,7 +223,10 @@
       "label": "The batch screen's job",
       "values": {"None": "none", "Opened": "opened, not queued yet", "Running": "running", "Lost": "lost by the queue", "Done": "finished", "Closed": "closed"}
     },
-    "launch died": {"label": "A job never reached the queue"},
+    "editor's launch died": {"label": "The editor's job never reached the queue"},
+    "batch's launch died": {"label": "The batch screen's job never reached the queue"},
+    "editor asked": {"label": "How often the editor asked"},
+    "batch asked": {"label": "How often the batch screen asked"},
     "credits charged": {"label": "Credits charged"}
   }
 }

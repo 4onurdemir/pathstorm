@@ -216,7 +216,10 @@
         "Closed": "kapatıldı"
       }
     },
-    "launch died": {"label": "Kuyruğa hiç girmeyen iş var"},
+    "editor's launch died": {"label": "Editörün işi kuyruğa hiç girmedi"},
+    "batch's launch died": {"label": "Toplu ekranın işi kuyruğa hiç girmedi"},
+    "editor asked": {"label": "Editör kaç kez istedi"},
+    "batch asked": {"label": "Toplu ekran kaç kez istedi"},
     "credits charged": {"label": "Kesilen kredi"}
   }
 }

@@ -468,6 +468,16 @@ priv fn put_export<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy 
             b.push_str(",\"step\":"); std.json.push_str(mut b, m.steps[k.via[i].to_u64()].id)
         }
         b.push_str(",\"done\":"); b.push_str(if done(s) { "true" } else { "false" })
+        // The rules this state breaks, and the conditional rules that have something to say about it.
+        let bad: Vec<str> = []
+        let when: Vec<str> = []
+        for r in 0..map.rules.len() {
+            let broken = map.rules[r].broken
+            if broken(s) { bad.push(map.rules[r].id.clone()) }
+            if map.rules[r].when is .Some(cond) { if cond(s) { when.push(map.rules[r].id.clone()) } }
+        }
+        b.push_str(",\"bad\":"); put_ids(mut b, bad)
+        b.push_str(",\"when\":"); put_ids(mut b, when)
         b.push_str(",\"state\":"); put_state<S, W>(mut b, map, s)
         b.push_str(",\"moves\":[")
         for a in 0..m.steps.len() {

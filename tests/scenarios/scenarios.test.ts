@@ -1,0 +1,144 @@
+/** Test scenarios: checked against a second, plain count of the targets and against the map program itself. */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { before, test } from 'node:test'
+import { parseTransitions, type TransitionMap } from '../../src/bind/transitions.ts'
+import type { MapDoc } from '../../src/contract.ts'
+import { compileMap } from '../../src/engine/compile.ts'
+import { exportTransitions, loadMap } from '../../src/engine/index.ts'
+import { runProgram } from '../../src/engine/program.ts'
+import { FORMATS, formatScenarios, LEVELS, makeScenarios, scenarioWords, type Level, type Scenario } from '../../src/scenarios/index.ts'
+import { agreed, project } from '../cli/helpers.ts'
+
+const root = join(import.meta.dirname, '../..'), words = scenarioWords.tr
+const maps = new Map<string, { doc: MapDoc; map: TransitionMap }>()
+before(async () => {
+  for (const name of ['file-upload', 'double-charge']) {
+    const dir = join(root, 'examples', name)
+    maps.set(name, { doc: JSON.parse(readFileSync(join(dir, 'map.tr.json'), 'utf8')) as MapDoc, map: parseTransitions(await exportTransitions(dir)) })
+  }
+})
+const pathOf = (s: Scenario) => s.steps.map((x) => (x.result === 'refused' ? `!${x.step}` : x.step))
+
+/** The targets counted from single transitions, joined where they meet; shares no code with the selection. */
+function count(map: TransitionMap, doc: MapDoc, size: number): Set<string> {
+  const bad = (k: string) => map.marks!.get(k)?.breaks ?? [], reached = new Set([map.start]), links: { from: string; step: string; to: string }[] = []
+  for (const from of reached) for (const [step, results] of map.next.get(from)!) for (const r of results) if (r.accepted) { links.push({ from, step, to: r.to }); if (!bad(r.to).length) reached.add(r.to) }
+  const into = new Map<string, typeof links>()
+  for (const l of links) into.set(l.to, [...(into.get(l.to) ?? []), l])
+  // Everything that can come before a transition, walked backwards.
+  const heads = (at: string, n: number): string[] => n === 0 || bad(at).length ? [''] : ['', ...(into.get(at) ?? []).flatMap((l) => heads(l.from, n - 1).map((h) => `${h}${l.step}>`))]
+  const memo = new Map<string, string[]>(), before = (at: string, n: number) => { const k = `${n} ${at}`; if (!memo.has(k)) memo.set(k, [...new Set(heads(at, n))]); return memo.get(k)! }
+  const out = new Set<string>(), step = (id: string) => doc.steps.find((s) => s.id === id)!
+  for (const l of links) {
+    for (const h of before(l.from, size - 1)) if (bad(l.to).length) for (const r of bad(l.to)) out.add(`${h}${l.step}#${r}`); else out.add(`${h}${l.step}`)
+    if (bad(l.to).length) continue
+    for (const [id, results] of map.next.get(l.to)!) {
+      if (results[0]!.accepted || results[0]!.bound || step(id).kind === 'fault' || !map.next.get(l.from)!.get(id)![0]!.accepted) continue
+      if (id !== l.step && step(id).actor === step(l.step).actor) continue
+      out.add(`!${id}`)
+      if (size > 1) for (const h of before(l.from, size - 2)) out.add(`${h}${l.step}>!${id}`)
+    }
+  }
+  return out
+}
+
+for (const name of ['file-upload', 'double-charge']) for (const level of LEVELS) {
+  test(`${name}, ${level}: covers what a second count finds, without spare scenarios, the same every time`, () => {
+    const { map, doc } = maps.get(name)!, size = LEVELS.indexOf(level) + 1, { scenarios, coverage } = makeScenarios(map, doc, words, { level })
+    const want = count(map, doc, size)
+    assert.ok(want.size > 20)
+    assert.deepEqual([...new Set(scenarios.flatMap((s) => s.covers))].sort(), [...want].sort())
+    assert.deepEqual([coverage.targets, coverage.covered, coverage.uncovered, coverage.missing], [want.size, want.size, 0, []])
+    assert.deepEqual(makeScenarios(map, doc, words, { level }).scenarios, scenarios)
+    const paths = scenarios.map((s) => `${pathOf(s).join('>')}>`)
+    for (const [i, p] of paths.entries()) assert.ok(!paths.some((q, j) => i !== j && q.startsWith(p)), `${p} only begins another scenario`)
+    // Each one covers something no other does, unless it is the shortest way to a broken rule.
+    const times = new Map<string, number>(), rules = new Set(scenarios.flatMap((s) => (s.severity === 'high' ? s.expected.map((e) => e.rule!) : [])))
+    for (const s of scenarios) for (const t of s.covers) times.set(t, (times.get(t) ?? 0) + 1)
+    assert.ok(scenarios.filter((s) => s.covers.every((t) => times.get(t)! > 1)).length <= rules.size)
+  })
+
+  test(`${name}, ${level}: the map program walks every scenario as it is written`, async () => {
+    const { map, doc } = maps.get(name)!, dir = join(root, 'examples', name), own = await loadMap(dir), compiled = await compileMap(own.source)
+    assert.ok(compiled.ok)
+    const { scenarios } = makeScenarios(map, doc, words, { level })
+    const run = await runProgram(compiled.program, own.doc, { mode: 'examples', replays: scenarios.map((s) => ({ key: s.id, root: 0, steps: s.steps.map((x) => x.step) })) })
+    assert.equal(run.replays.size, scenarios.length)
+    for (const s of scenarios) {
+      const r = run.replays.get(s.id)!, refused = s.steps.at(-1)!.result === 'refused'
+      assert.deepEqual([r.played, r.full], [s.steps.length - (refused ? 1 : 0), null], s.id)
+      assert.deepEqual(r.bad, s.severity === 'high' ? s.expected.map((e) => e.rule) : [], s.id)
+    }
+  })
+}
+
+test('broken rules come first, each by the shortest way the engine knows, and are expected to hold', () => {
+  for (const [name, { map, doc }] of maps) {
+    const { scenarios } = makeScenarios(map, doc, words, { level: 'pair' }), found = JSON.parse(readFileSync(join(root, 'examples', name, 'result.json'), 'utf8')).explorations[0].rules.filter((r: { path?: unknown }) => r.path)
+    const rank = scenarios.map((s) => ['high', 'medium', 'low'].indexOf(s.severity))
+    assert.deepEqual(rank, rank.toSorted((a, b) => a - b))
+    for (const r of found) {
+      const first = scenarios.slice(0, found.length).find((s) => s.expected.some((e) => e.rule === r.id))!
+      assert.equal(first.steps.length, r.path.length)
+      assert.deepEqual(first.expected.map((e) => [e.text, e.from]), [[doc.rules.find((x) => x.id === r.id)!.text, 'rule']])
+    }
+  }
+})
+
+test('what the map does today is never given as a rule', () => {
+  for (const { map, doc } of maps.values()) for (const s of makeScenarios(map, doc, words, { level: 'pair' }).scenarios) {
+    assert.ok(s.expected.length > 0)
+    for (const e of s.expected) assert.equal(e.from === 'rule', doc.rules.some((r) => r.id === e.rule && r.text === e.text))
+    if (s.steps.at(-1)!.result === 'refused') assert.equal(s.expected.at(-1)!.from, 'decision-needed')
+  }
+})
+
+test('a count keeps the first ones and says what is left out', () => {
+  const { map, doc } = maps.get('file-upload')!, all = makeScenarios(map, doc, words, { level: 'pair' }), few = makeScenarios(map, doc, words, { level: 'pair', count: 5 })
+  assert.deepEqual(few.scenarios, all.scenarios.slice(0, 5))
+  const covered = new Set(few.scenarios.flatMap((s) => s.covers)).size
+  assert.deepEqual([few.coverage.covered, few.coverage.uncovered, few.coverage.missing.length], [covered, all.coverage.targets - covered, all.coverage.targets - covered])
+})
+
+/** A small reader of RFC 4180, so that the writer is not checked with itself. */
+function readCsv(text: string): string[][] {
+  const rows: string[][] = [[]]
+  for (const m of text.matchAll(/("(?:[^"]|"")*"|[^,\r\n]*)(,|\r\n|$)/g)) { if (m.index === text.length) break; rows.at(-1)!.push(m[1]!.replace(/^"|"$/g, '').replace(/""/g, '"')); if (m[2] === '\r\n') rows.push([]) }
+  return rows
+}
+
+test('every format holds every scenario, whatever stands in the labels', () => {
+  const { map, doc: plain } = maps.get('double-charge')!, doc = structuredClone(plain)
+  doc.steps[0]!.label = '=ask "now", a|b\nnext'
+  for (const lang of ['en', 'tr'] as const) {
+    const w = scenarioWords[lang], set = makeScenarios(map, doc, w, { level: 'pair' }), n = set.scenarios.length, out = Object.fromEntries(FORMATS.map((f) => [f, formatScenarios(set, doc, w, f)]))
+    assert.deepEqual(out.json!.split('\n').map((l) => JSON.parse(l)), set.scenarios)
+    const csv = readCsv(out.csv!)
+    assert.deepEqual([csv.length, [...new Set(csv.map((r) => r.length))]], [n + 1, [5]])
+    assert.match(csv[1]![2]!, /ask "now", a\|b next/)
+    assert.deepEqual([out.table!.split('\n').length, [...new Set(out.table!.split('\n').map((l) => l.match(/(?<!\\)\|/g)!.length))]], [n + 2, [6]])
+    const lines = out.gherkin!.split('\n'), keyword = new RegExp(`^(# language: ${lang}|${w.feature}: .+|  # .+|  @(high|medium|low)|  ${w.scenario}: S\\d+ .+|    (${[w.given, w.when, w.thenWord, w.and].join('|')}) .+|)$`)
+    for (const l of lines) assert.match(l, keyword)
+    assert.equal(lines.filter((l) => l.startsWith(`  ${w.scenario}:`)).length, n)
+    assert.equal(lines.filter((l) => l.startsWith(`    ${w.thenWord} `)).length, n)
+  }
+})
+
+test('the command waits for the ok, knows its words and needs none for an untouched example', async () => {
+  const b = project({}, true)
+  assert.equal((await b.cli('scenarios', 'coupon')).code, 3)
+  await agreed(b)
+  const r = await b.cli('scenarios', 'coupon', '--json')
+  assert.equal(r.code, 0)
+  assert.ok(r.json.scenarios.length > 0 && r.json.coverage.uncovered === 0)
+  for (const bad of [['--level', 'all'], ['--format', 'xml'], ['--count', '0'], ['--count', 'x']]) assert.equal((await b.cli('scenarios', 'coupon', ...bad)).code, 2)
+  assert.match((await b.cli('scenarios', 'coupon', '--level', 'x', '--lang', 'tr')).err, /şunlardan biri olmalı: step, pair, triple/)
+  assert.equal((await b.cli('example', 'double-charge')).code, 1)
+  b.log.length = 0
+  const lines = (await b.cli('scenarios', 'double-charge', '--format', 'json', '--count', '3')).out.split('\n')
+  assert.equal(lines.map((l) => JSON.parse(l)).length, 3)
+  assert.match(b.log.join('\n'), /Not covered: \d+/)
+  assert.match((await b.cli('scenarios', 'double-charge')).out, /\| S1 \| high \|[\s\S]*Covered: 27 of 27 targets/)
+})

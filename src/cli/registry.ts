@@ -72,6 +72,14 @@ export const COMMANDS: Record<string, Command> = {
     takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir.',
     flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
   },
+  scenarios: {
+    takes: ['map'], en: 'Test scenarios from the map: orders of steps worth a test, those that break a rule first. Needs the user\'s ok.', tr: 'Haritadan test senaryoları: denemeye değer sıralar, önce kural bozanlar. Kullanıcının "tamam"ı gerekir.',
+    flags: {
+      level: text('step|pair|triple', 'cover every step (default), every two or every three steps in a row', 'her adımı (verilmezse bu), art arda her iki ya da her üç adımı kapsa'),
+      count: text('<n>', 'only the n most valuable ones', 'yalnız en değerli n tanesi'),
+      format: text('table|csv|gherkin|json', 'default: table; json is one scenario per line', 'verilmezse table; json her satırda bir senaryo yazar'),
+    }, mcp: { slow: true, readOnly: true }, run: c.scenarios,
+  },
   bind: {
     takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
     flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },

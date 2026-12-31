@@ -115,7 +115,12 @@ type Result = {
 `NO_BUG_PATH` needs all of: exploration finished, control rule caught, every rule held and tested (a rule with a confirmed `cannotBreak` is listed apart; at least one other rule must be able to fail), every step changed state or has `offReason`, no bound hit silently, stuck check meaningful.
 
 ## transitions.ndjson (engine export, read by bind)
-`{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed · `{type:'end',transitions}`.
+`{type:'head',schema:1,mapHash,start,steps,hidden}` · `{from,step,accepted,to}` per line, refused lines repeat `from`, `bound:id` marks the edge of the map and is not replayed, an accepted line may carry `breaks:[rule]` and `when:[rule]` for the state `to` (read by `scenarios`) · `{type:'end',transitions}`.
+
+## Test scenarios (`scenarios --format json`, one JSON object per line)
+`{id,title,layers:['order'],steps:[{step,actor,text,result:'accepted'|'refused'}],values:[],expected:[{text,from:'rule'|'decision-needed',rule?}],why,severity:'high'|'medium'|'low',covers:[target]}`
+What to expect comes from the rules. What the map does today is never given as a rule: where no rule speaks, `from` is `decision-needed`. `result` is what the map does with the step today.
+A target is up to one, two or three steps in a row (`a>b`, by `--level`), a last step that has just stopped being possible (`a>!b`), or steps that end by breaking a rule (`a>b#rule`).
 
 ## Local server, besides `/api/runs`
 `GET /api/settings` -> `{language}`: the chosen language, also one the tool has no sentences in.
@@ -124,4 +129,4 @@ type Result = {
 `GET /api/pages` -> `{pages}`: how many pages have really called. `open` says "opened" only after this is above 0; a browser that starts and dies never calls. `GET /api/expect` and `/api/expect/none`: a window is on its way, or is not any more.
 
 ## CLI
-`setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.
+`setup` `language` `example` `doctor` `selftest` `needed` `new` `check` `propose` `approve` `explore` `scenarios` `bind` `prove` `report` `open` `mcp`. All take `--json`. MCP tools mirror them.

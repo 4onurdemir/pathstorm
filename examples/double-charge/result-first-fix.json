@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "runId": "20261231-012402-676dfb",
+ "runId": "20261231-121355-cdc9f2",
  "engine": {
   "name": "blood",
   "version": "0.0.28"
@@ -428,17 +428,26 @@
      "Closed": "closed"
     }
    },
-   "launch died": {
-    "label": "A job never reached the queue"
+   "editor's launch died": {
+    "label": "The editor's job never reached the queue"
+   },
+   "batch's launch died": {
+    "label": "The batch screen's job never reached the queue"
+   },
+   "editor asked": {
+    "label": "How often the editor asked"
+   },
+   "batch asked": {
+    "label": "How often the batch screen asked"
    },
    "credits charged": {
     "label": "Credits charged"
    }
   }
  },
- "mapHash": "bc3cdc51f29888cbffa520c6523ed93e52f0fa70ef3efdc0f6aa7c55eb6bb7f1",
- "startedAt": "2026-12-31T01:24:02.557Z",
- "finishedAt": "2026-12-31T01:24:02.623Z",
+ "mapHash": "b0882cd9c21c40c64aa6ca8f9a3736507743cb6057aa0caf7d6eb495d972ee73",
+ "startedAt": "2026-12-31T12:13:55.036Z",
+ "finishedAt": "2026-12-31T12:13:55.102Z",
  "explorations": [
   {
    "variant": "before",
@@ -3033,13 +3042,17 @@
         "batch waits for": "nothing",
         "editor's job": "Opened",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 0,
         "credits charged": 0
        },
        "changed": [
         "editor",
         "editor waits for",
-        "editor's job"
+        "editor's job",
+        "editor asked"
        ]
       },
       {
@@ -3053,7 +3066,10 @@
         "batch waits for": "nothing",
         "editor's job": "Running",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 0,
         "credits charged": 0
        },
        "changed": [
@@ -3071,13 +3087,17 @@
         "batch waits for": "batch's job",
         "editor's job": "Running",
         "batch's job": "Opened",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 0
        },
        "changed": [
         "batch",
         "batch waits for",
-        "batch's job"
+        "batch's job",
+        "batch asked"
        ]
       },
       {
@@ -3091,7 +3111,10 @@
         "batch waits for": "batch's job",
         "editor's job": "Running",
         "batch's job": "Running",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 0
        },
        "changed": [
@@ -3109,7 +3132,10 @@
         "batch waits for": "batch's job",
         "editor's job": "Done",
         "batch's job": "Running",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 1
        },
        "changed": [
@@ -3128,7 +3154,10 @@
         "batch waits for": "batch's job",
         "editor's job": "Done",
         "batch's job": "Done",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 2
        },
        "changed": [
@@ -3144,7 +3173,10 @@
       "batch waits for": "nothing",
       "editor's job": "None",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 0,
+      "batch asked": 0,
       "credits charged": 0
      }
     },
@@ -6980,13 +7012,17 @@
         "batch waits for": "nothing",
         "editor's job": "Opened",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 0,
         "credits charged": 0
        },
        "changed": [
         "editor",
         "editor waits for",
-        "editor's job"
+        "editor's job",
+        "editor asked"
        ]
       },
       {
@@ -7000,12 +7036,16 @@
         "batch waits for": "editor's job",
         "editor's job": "Opened",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 0
        },
        "changed": [
         "batch",
-        "batch waits for"
+        "batch waits for",
+        "batch asked"
        ]
       },
       {
@@ -7019,7 +7059,10 @@
         "batch waits for": "editor's job",
         "editor's job": "Closed",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 0
        },
        "changed": [
@@ -7039,7 +7082,10 @@
         "batch waits for": "nothing",
         "editor's job": "Closed",
         "batch's job": "None",
-        "launch died": false,
+        "editor's launch died": false,
+        "batch's launch died": false,
+        "editor asked": 1,
+        "batch asked": 1,
         "credits charged": 0
        },
        "changed": [
@@ -7055,7 +7101,10 @@
       "batch waits for": "nothing",
       "editor's job": "None",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 0,
+      "batch asked": 0,
       "credits charged": 0
      }
     },
@@ -7151,13 +7200,17 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": false,
+       "editor's launch died": false,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
        "editor",
        "editor waits for",
-       "editor's job"
+       "editor's job",
+       "editor asked"
       ]
      },
      {
@@ -7171,11 +7224,14 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
-       "launch died"
+       "editor's launch died"
       ]
      },
      {
@@ -7189,7 +7245,10 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
@@ -7208,12 +7267,16 @@
        "batch waits for": "editor's job",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 1,
        "credits charged": 0
       },
       "changed": [
        "batch",
-       "batch waits for"
+       "batch waits for",
+       "batch asked"
       ]
      }
     ],
@@ -7224,7 +7287,10 @@
      "batch waits for": "nothing",
      "editor's job": "None",
      "batch's job": "None",
-     "launch died": false,
+     "editor's launch died": false,
+     "batch's launch died": false,
+     "editor asked": 0,
+     "batch asked": 0,
      "credits charged": 0
     }
    },
@@ -7244,13 +7310,17 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": false,
+       "editor's launch died": false,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
        "editor",
        "editor waits for",
-       "editor's job"
+       "editor's job",
+       "editor asked"
       ]
      },
      {
@@ -7264,11 +7334,14 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
-       "launch died"
+       "editor's launch died"
       ]
      },
      {
@@ -7282,7 +7355,10 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
@@ -7301,12 +7377,16 @@
        "batch waits for": "editor's job",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": true,
+       "editor's launch died": true,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 1,
        "credits charged": 0
       },
       "changed": [
        "batch",
-       "batch waits for"
+       "batch waits for",
+       "batch asked"
       ]
      }
     ],
@@ -7317,7 +7397,10 @@
      "batch waits for": "nothing",
      "editor's job": "None",
      "batch's job": "None",
-     "launch died": false,
+     "editor's launch died": false,
+     "batch's launch died": false,
+     "editor asked": 0,
+     "batch asked": 0,
      "credits charged": 0
     }
    },
@@ -7442,13 +7525,17 @@
       "batch waits for": "nothing",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
       "editor",
       "editor waits for",
-      "editor's job"
+      "editor's job",
+      "editor asked"
      ]
     },
     {
@@ -7462,7 +7549,10 @@
       "batch waits for": "nothing",
       "editor's job": "Running",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
@@ -7480,13 +7570,17 @@
       "batch waits for": "batch's job",
       "editor's job": "Running",
       "batch's job": "Opened",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
       "batch",
       "batch waits for",
-      "batch's job"
+      "batch's job",
+      "batch asked"
      ]
     },
     {
@@ -7500,7 +7594,10 @@
       "batch waits for": "batch's job",
       "editor's job": "Running",
       "batch's job": "Running",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
@@ -7518,7 +7615,10 @@
       "batch waits for": "batch's job",
       "editor's job": "Done",
       "batch's job": "Running",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 1
      },
      "changed": [
@@ -7537,7 +7637,10 @@
       "batch waits for": "batch's job",
       "editor's job": "Done",
       "batch's job": "Done",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 2
      },
      "changed": [
@@ -7573,13 +7676,17 @@
        "batch waits for": "nothing",
        "editor's job": "Opened",
        "batch's job": "None",
-       "launch died": false,
+       "editor's launch died": false,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
        "editor",
        "editor waits for",
-       "editor's job"
+       "editor's job",
+       "editor asked"
       ]
      },
      {
@@ -7593,7 +7700,10 @@
        "batch waits for": "nothing",
        "editor's job": "Running",
        "batch's job": "None",
-       "launch died": false,
+       "editor's launch died": false,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 0,
        "credits charged": 0
       },
       "changed": [
@@ -7611,12 +7721,16 @@
        "batch waits for": "editor's job",
        "editor's job": "Running",
        "batch's job": "None",
-       "launch died": false,
+       "editor's launch died": false,
+       "batch's launch died": false,
+       "editor asked": 1,
+       "batch asked": 1,
        "credits charged": 0
       },
       "changed": [
        "batch",
-       "batch waits for"
+       "batch waits for",
+       "batch asked"
       ]
      }
     ],
@@ -7669,13 +7783,17 @@
       "batch waits for": "nothing",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
       "editor",
       "editor waits for",
-      "editor's job"
+      "editor's job",
+      "editor asked"
      ]
     },
     {
@@ -7689,12 +7807,16 @@
       "batch waits for": "editor's job",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
       "batch",
-      "batch waits for"
+      "batch waits for",
+      "batch asked"
      ]
     },
     {
@@ -7708,7 +7830,10 @@
       "batch waits for": "editor's job",
       "editor's job": "Closed",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
@@ -7728,7 +7853,10 @@
       "batch waits for": "nothing",
       "editor's job": "Closed",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
@@ -7758,7 +7886,7 @@
    "status": "possible",
    "harm": "Somebody waits for ever.",
    "expected": "Work that was started can always be finished.",
-   "actual": "After 4 steps, last \"The batch screen asks for the page\": batch = Waiting, batch waits for = editor's job. Only with the fix.",
+   "actual": "After 4 steps, last \"The batch screen asks for the page\": batch = Waiting, batch waits for = editor's job, batch asked = 1. Only with the fix.",
    "automatic": [
     "actual",
     "expected"
@@ -7776,13 +7904,17 @@
       "batch waits for": "nothing",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": false,
+      "editor's launch died": false,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
       "editor",
       "editor waits for",
-      "editor's job"
+      "editor's job",
+      "editor asked"
      ]
     },
     {
@@ -7796,11 +7928,14 @@
       "batch waits for": "nothing",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": true,
+      "editor's launch died": true,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
-      "launch died"
+      "editor's launch died"
      ]
     },
     {
@@ -7814,7 +7949,10 @@
       "batch waits for": "nothing",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": true,
+      "editor's launch died": true,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 0,
       "credits charged": 0
      },
      "changed": [
@@ -7833,12 +7971,16 @@
       "batch waits for": "editor's job",
       "editor's job": "Opened",
       "batch's job": "None",
-      "launch died": true,
+      "editor's launch died": true,
+      "batch's launch died": false,
+      "editor asked": 1,
+      "batch asked": 1,
       "credits charged": 0
      },
      "changed": [
       "batch",
-      "batch waits for"
+      "batch waits for",
+      "batch asked"
      ]
     }
    ],
