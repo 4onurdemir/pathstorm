@@ -1,0 +1,25 @@
+{
+  "name": "pay-once",
+  "doc": "plan.md",
+  "types": {
+    "facts": { "record": { "values": ["None", "Open", "Paid"], "start": "None" } },
+    "notes": { "taken": { "values": [0, 1, 2], "start": 0 } },
+    "answers": { "Nothing": {}, "Accepted": {}, "Known": {}, "Charged": {} }
+  },
+  "dies": { "forgets": [] },
+  "steps": [
+    { "name": "Asks", "by": "Others", "source": { "number": "AC1", "line": 3 } },
+    { "name": "Charges", "by": "Product", "source": { "number": "AC3", "line": 5 } }
+  ],
+  "flows": [
+    { "criterion": "AC1", "entries": [{ "step": "Asks", "status": { "record": "None" }, "response": "Accepted", "next": { "record": "Open" }, "first": "write", "source": { "number": "AC1", "line": 3 } }] },
+    { "criterion": "AC2", "entries": [{ "step": "Asks", "status": { "record": ["Open", "Paid"] }, "response": "Known", "source": { "number": "AC2", "line": 4 } }] },
+    { "criterion": "AC3", "promises": ["P1", "P2"], "entries": [{ "step": "Charges", "status": { "record": "Open" }, "response": "Charged", "next": { "record": "Paid" }, "first": "answer", "source": { "number": "AC3", "line": 5 } }] },
+    { "criterion": "AC4", "entries": [{ "step": "Charges", "status": { "record": ["None", "Paid"] }, "response": "Nothing", "source": { "number": "AC4", "line": 6 } }] }
+  ],
+  "notes": [{ "steps": ["Charges"], "response": "Charged", "status": { "taken": 0 }, "next": { "taken": 1 }, "source": { "number": "AC3", "line": 5 } }],
+  "promises": [
+    { "promise": "P1", "when": "Always", "never": { "taken": 2 }, "source": { "number": "P1", "line": 7 } },
+    { "promise": "P2", "when": "InTheEnd", "never": { "taken": 1, "record": { "not": "Paid" } }, "source": { "number": "P2", "line": 8 } }
+  ]
+}

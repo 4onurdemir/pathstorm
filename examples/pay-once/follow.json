@@ -1,0 +1,7 @@
+{
+  "plan": "plan.json",
+  "command": "node --disable-warning=ExperimentalWarning driver.mjs",
+  "code": ["code/pay.mjs"],
+  "broken": { "code": "code-broken", "carry": ["driver.mjs"] },
+  "timeoutSeconds": 20
+}

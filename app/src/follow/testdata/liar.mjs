@@ -1,0 +1,58 @@
+/**
+ * Drivers that never touch real code. `mirror` acts the pay-once plan out without a flaw; every other mode is the
+ * mirror with one lie, so that what the tool says about a mode is about that lie and nothing else.
+ */
+import { spawn } from 'node:child_process'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const mode = process.argv[2], file = join(process.env.PATHSTORM_TMP, 'state.json'), START = { record: 'None', taken: 0 }
+const load = () => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { ...START }), save = (s) => writeFileSync(file, JSON.stringify(s))
+const status = (s) => ({ facts: { record: s.record }, notes: { taken: s.taken } }), say = (reply) => process.stdout.write(`\n${JSON.stringify(reply)}\n`)
+const pick = (...list) => list[Math.floor(Math.random() * list.length)]
+let starts = 0
+
+/** The plan: what the answer is, what is written, what is seen outside. */
+function plan(step, s) {
+  if (step === 'Asks') return s.record === 'None' ? { answer: 'Accepted', write: { record: 'Open' }, outside: {} } : { answer: 'Known', write: {}, outside: {} }
+  return s.record === 'Open' ? { answer: 'Charged', write: { record: 'Paid' }, outside: { taken: 1 } } : { answer: 'Nothing', write: {}, outside: {} }
+}
+/** What is told about the state. Most lies are here. */
+function told(s) {
+  if (mode === 'constant' || mode === 'all-constant') return status(START)
+  if (mode === 'lacks-a-note') return { facts: { record: s.record }, notes: {} }
+  if (mode === 'knows-more') return { facts: { record: s.record, colour: 'red' }, notes: { taken: s.taken } }
+  if (mode === 'random') return status({ record: pick('None', 'Open', 'Paid'), taken: pick(0, 1, 2) })
+  if (mode === 'forgets-to-start' && starts > 1) return status({ ...s, record: 'Paid' })
+  if (mode === 'wanders' && s.taken === 1) return status({ ...s, taken: 2 + Math.floor(Math.random() * 1e6) })
+  return status(s)
+}
+
+if (mode === 'serves') createServer().listen(0, '127.0.0.1', function () { appendFileSync('ports', `${this.address().port}\n`) })
+if (mode === 'leaves-a-child') spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).unref()
+// Nobody's child any more: known only by the mark it has inherited, or by the output it still holds open.
+if (mode === 'leaves-a-daemon') spawn('/bin/sh', ['-c', `"${process.execPath}" -e 'setTimeout(() => {}, 20000)' & exit 0`], { detached: true, stdio: 'ignore' })
+if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 20 & exit 0'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] })
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, do: what, step, stop } = JSON.parse(line)
+  if (mode === 'silent') continue
+  if (mode === 'not-done') { say({ id, error: 'not implemented' }); continue }
+  if (mode === 'chatty') process.stdout.write('{"id": 1, "log": "order created"}\n[1, 2]\nnull\nPHP Deprecated: something\n{"half": \n....')
+  if (what !== 'step') { if (what === 'start') { starts++; save(START) } say({ id, status: told(load()) }); continue }
+  if (mode === 'skips-steps') { say({ id, status: told(load()) }); continue }
+  const s = load(), { answer, write, outside } = plan(step, s), first = stop === 'after-answer' ? outside : write, rest = stop === 'after-answer' ? write : outside
+  if (stop && mode !== 'ignores-stop') {
+    if (mode !== 'stops-before') save({ ...s, ...first })
+    if (mode === 'says-the-other-stop') { say({ id, stopped: 'somewhere' }); continue }
+    say({ id, stopped: stop })
+    if (mode === 'goes-on') setTimeout(() => save({ ...load(), ...rest }), 10)
+    if (mode === 'goes-on-aloud') { save({ ...load(), ...rest }); say({ id, answer, status: told(load()) }) }
+    if (mode === 'leaves-by-itself') process.exit(0)
+    continue
+  }
+  save({ ...s, ...write, ...outside })
+  say({ id, answer: mode === 'all-constant' ? 'Nothing' : mode === 'random' ? pick('Nothing', 'Accepted', 'Known', 'Charged') : answer, status: told(load()) })
+}
