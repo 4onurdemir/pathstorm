@@ -25,8 +25,13 @@ priv fn first_line(r: FollowResult, lang: pathstorm.plan.Lang) -> str {
 pub struct Voice { priv words: Vec<pathstorm.plan.Called>, priv lang: pathstorm.plan.Lang }
 /// What differs: `money_taken` is a part of the answer `Asks`.
 pub fn Voice.what(v: Voice, d: Difference) -> str {
-    if d.what == "answer" { return pick(v.lang, "the answer", "cevap") }
-    std.text.join([pathstorm.plan.called(v.words, n) for n in d.what.split(".")], ", ")
+    if d.what == "answer" { pick(v.lang, "the answer", "cevap") } else { v.name(d.what) }
+}
+pub fn Voice.name(v: Voice, what: str) -> str { said_name(v.words, what) }
+/// The words for a fact, a note or `Asks.money_taken`, the part of an answer.
+pub fn said_name(words: Vec<pathstorm.plan.Called>, what: str) -> str {
+    let names = [pathstorm.plan.called(words, n) for n in what.split(".")]
+    if names.len() == 2 { "${names[1]} (${names[0]})" } else { std.text.join(names, ", ") }
 }
 /// The plan's value and the driver's. 1 and "1" are not the same, and must not look the same.
 pub fn Voice.values(v: Voice, d: Difference) -> (str, str) {

@@ -10,6 +10,8 @@ pub enum Doubt {
     Cut
     NoMoves
     NotAllPlayed { missing: u64, of: u64, which: str }
+    /// A way ends where the code differs.
+    LeftBehind { missing: u64, of: u64 }
     WaysTooShort { moves: u64, held: u64 }
     GaveUp { ways: u64 }
     NothingCompared
@@ -52,6 +54,7 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .Cut => both_ways("The list of moves was cut off at a limit, so some moves are missing from it.", "Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
         .NoMoves => both_ways("The plan gave no move to play.", "Plandan denenecek hiçbir hareket çıkmadı.")
         .NotAllPlayed { missing, of, which } => both_ways("$missing of $of moves were not played: $which", "$of hareketin $missing tanesi denenmedi: $which")
+        .LeftBehind { missing, of } => both_ways("$missing of $of moves were not reached, because a way ends where the code does something else.", "$of hareketin $missing tanesine sıra gelmedi, çünkü kodun ayrıldığı yerde o yol biter.")
         .WaysTooShort { moves, held } => both_ways("The plan counts $moves different moves, but its ways hold only $held.", "Plan $moves ayrı hareket sayıyor, ama yollarında yalnız $held hareket var.")
         .GaveUp(ways) => both_ways("After $ways ways that ended in trouble the rest was not played.", "Sorunla biten $ways yoldan sonra kalanlar denenmedi.")
         .NothingCompared => both_ways("Nothing was compared that changes in the plan: no fact and no note. The answers alone prove little.", "Planda değişen hiçbir olgu ya da not karşılaştırılmadı. Yalnız cevaplara bakmak yetmez.")

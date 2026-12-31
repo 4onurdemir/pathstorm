@@ -188,7 +188,9 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
     if routes.cut { doubts.push(.Cut) }
     if !wish.only.is_empty() { doubts.push(.Only { ways: ways.len(), of: all.len() }) }
     add(mut doubts, exam.doubts)
-    add(mut doubts, left)
+    // Then the names of the moves tell nothing: they come behind the difference.
+    let behind = !exam.solid.is_empty() && settings.not_played.is_empty() && wish.only.is_empty()
+    for d in left { if behind && d is .NotAllPlayed { missing, of, .. } { doubts.push(.LeftBehind { missing, of }) } else { doubts.push(d.clone()) } }
     if !Fields.new(plan, settings.not_compared).compares(turns) { doubts.push(.NothingCompared) }
     add(mut doubts, unseen_promises(plan, settings.not_compared))
     let kills = turns.any { t => is_death(t.move_) && !is_left_out(t.move_, settings.not_played) }

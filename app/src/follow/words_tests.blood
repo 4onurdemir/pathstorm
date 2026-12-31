@@ -9,7 +9,7 @@ test "values that only look alike are told apart" {
     let v = Voice { words: [pathstorm.plan.Called { name: "Asked", words: "is asked for" }], lang: .Tr }
     let d = Difference { route: "r", moves: [], what: "Asks.money_taken", expected: json_of(.Number(1)), got: .Str("1"), sources: [] }
     assert v.values(d) == ("1", "\"1\"") && v.values(Difference { expected: .Bool(true), got: .Str("Asked"), ..d.clone() }) == ("evet", "is asked for")
-    assert v.what(d) == "Asks, money taken" && v.short(pathstorm.plan.Move { step: "FirstCharges", stop: .Some(.AfterWrite) }) == "First charges (ortasında öldürüldü)"
+    assert v.what(d) == "money taken (Asks)" && v.short(pathstorm.plan.Move { step: "FirstCharges", stop: .Some(.AfterWrite) }) == "First charges (ortasında öldürüldü)"
     assert same(.Number(1), std.json.Value.parse("1.0")?) && !same(.Number(1), std.json.Value.parse("1.5")?) && !same(.Number(1), .Str("1")) && !same(.Flag(true), .Str("true"))
 }
 

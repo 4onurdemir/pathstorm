@@ -17,7 +17,7 @@ fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.
         let text = pathstorm.follow.follow_text(r, plan.words, lang)
         // The moves above can be the short way to the same place; the way itself has the name.
         if r.word == .Differs { let id = r.differences[0].route; text.push(lang.say("\n\nTo play only this again: pathstorm follow $file --only $id", "\n\nYalnız bunu yeniden oynatmak için: pathstorm follow $file --only $id")) }
-        Outcome { code: match r.word { .Same => OK, .Differs => FOUND, .Unknown => UNSURE }, text, json: std.json.encode(pathstorm.page.FollowShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), result: r }) }
+        Outcome { code: match r.word { .Same => OK, .Differs => FOUND, .Unknown => UNSURE }, text, json: std.json.encode(pathstorm.page.FollowShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), assumed: result.assumed.clone(), result: r }) }
     } catch {
         pathstorm.plan.BadPlan { .. } => bad_plan(plan_file, lang)
         pathstorm.follow.BadFollow { mistakes } => refused(file, mistakes, lang)
