@@ -1,0 +1,9 @@
+# LF on every system: approvals hash the bytes of map.json and map.blood, so CRLF would change the hash.
+* text=auto eol=lf
+
+*.woff2 binary
+*.png binary
+
+package-lock.json linguist-generated
+ui/package-lock.json linguist-generated
+engine/package.lock linguist-generated

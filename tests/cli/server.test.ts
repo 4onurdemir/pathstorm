@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { appendFileSync, chmodSync, mkdirSync } from 'node:fs'
+import { request } from 'node:http'
+import { test, type TestContext } from 'node:test'
+import { startServer, type LocalServer, type ServerOptions } from '../../src/server/server.ts'
+import { browsersOf, openWindow } from '../../src/server/window.ts'
+import { Project } from '../../src/cli/project.ts'
+import { agreed, join, project, readFileSync, tempDir, writeFileSync, type Bench } from './helpers.ts'
+
+type Answer = { status: number; body: string; headers: Record<string, unknown> }
+/** Plain requests: fetch would not let a test send a foreign Host. The path goes out as it is written. */
+const ask = (s: LocalServer, path: string, headers: Record<string, string> = {}, method = 'GET') => new Promise<Answer>((done, fail) => {
+  const q = request({ host: '127.0.0.1', port: s.port, path, headers, method }, (r) => { let body = ''; r.on('data', (d) => { body += d }); r.on('end', () => done({ status: r.statusCode!, body, headers: r.headers })) })
+  q.on('error', fail); q.end()
+})
+const bearer = (s: LocalServer) => ({ authorization: `Bearer ${s.token}` })
+async function serve(t: TestContext, b: Bench, more: Partial<ServerOptions> = {}): Promise<LocalServer> {
+  const ui = tempDir('ui-')
+  mkdirSync(join(ui, 'fonts'))
+  writeFileSync(join(ui, 'index.html'), '<title>x</title>'); writeFileSync(join(ui, 'app.js'), '1'); writeFileSync(join(ui, '..', 'outside.txt'), 'secret')
+  const s = await startServer({ project: new Project(b.dir), engine: b.engine, lang: 'en', ui, pollMs: 10, ...more })
+  t.after(() => s.close())
+  return s
+}
+
+test('no token, a wrong token and a token in the address are refused for every /api address', async (t) => {
+  const b = project()
+  await agreed(b); await b.cli('explore', 'coupon')
+  const s = await serve(t, b)
+  for (const path of ['/api/runs', '/api/runs/run-001', '/api/runs/run-001/events', '/api/nothing', '/api', '/%61pi/runs']) {
+    for (const headers of [{}, { authorization: 'Bearer wrong' }, { authorization: s.token }, { authorization: `Bearer ${s.token}x` }] as Record<string, string>[]) assert.equal((await ask(s, path, headers)).status, 401, path)
+    assert.equal((await ask(s, `${path}?token=${s.token}`)).status, 401)
+  }
+  assert.equal((await ask(s, '/api/runs', bearer(s))).status, 200)
+})
+
+test('a foreign Host or Origin is refused even with the token', async (t) => {
+  const s = await serve(t, project())
+  for (const host of ['evil.example', `evil.example:${s.port}`, '127.0.0.1', `127.0.0.1:${s.port + 1}`, `127.0.0.1.evil.example:${s.port}`]) for (const path of ['/', '/app.js', '/api/runs']) assert.equal((await ask(s, path, { ...bearer(s), host })).status, 403, host)
+  assert.equal((await ask(s, '/api/runs', { ...bearer(s), origin: 'https://evil.example' })).status, 403)
+  assert.equal((await ask(s, '/api/runs', { ...bearer(s), host: `localhost:${s.port}`, origin: `http://localhost:${s.port}` })).status, 200)
+  assert.equal((await ask(s, '/api/runs', bearer(s), 'POST')).status, 405)
+})
+
+test('files outside the interface and runs outside the folder stay out of reach', async (t) => {
+  const b = project(), s = await serve(t, b)
+  for (const path of ['/../outside.txt', '/%2e%2e/outside.txt', '/..%2foutside.txt', '/fonts', '/fonts/../../outside.txt', '/%00']) assert.notEqual((await ask(s, path)).status, 200, path)
+  for (const id of ['..%2fmaps', '%2e%2e', 'nope']) assert.equal((await ask(s, `/api/runs/${id}`, bearer(s))).status, 404, id)
+  const page = await ask(s, '/')
+  assert.equal(page.status, 200)
+  assert.match(String(page.headers['content-security-policy']), /default-src 'none'/)
+})
+
+test('the list names finished and cut runs; a cut one has no verdict', async (t) => {
+  const b = project({ outcome: (id) => (id === 'one_discount' ? 'broken' : 'held') })
+  await agreed(b); await b.cli('explore', 'coupon')
+  b.engine.script.dieAfter = {}
+  await b.cli('explore', 'coupon')
+  mkdirSync(join(b.dir, '.pathstorm/runs/empty'))
+  const s = await serve(t, b), { runs } = JSON.parse((await ask(s, '/api/runs', bearer(s))).body)
+  const by = Object.fromEntries(runs.map((r: { runId: string }) => [r.runId, r]))
+  assert.deepEqual(Object.keys(by).sort(), ['run-001', 'run-002'])
+  assert.deepEqual([by['run-001'].state, by['run-001'].before, by['run-001'].findings], ['finished', 'POSSIBLE_BUG', { possible: 1 }])
+  assert.deepEqual([by['run-002'].state, by['run-002'].before, by['run-002'].finishedAt], ['interrupted', null, null])
+  const cut = JSON.parse((await ask(s, '/api/runs/run-002', bearer(s))).body)
+  assert.equal(cut.state, 'interrupted')
+  assert.equal(cut.map.id, 'coupon')
+})
+
+test('the list: possible only, planned fix, confirmed and fixed, clean but not compared, cut short', async (t) => {
+  const bug = (id: string) => (id === 'one_discount' ? 'broken' as const : 'held' as const), { loadRun } = await import('../../src/report/run.ts')
+  const page = await import('../../ui/src/judge.ts')
+  const of = async (script: Parameters<typeof project>[0], after?: (b: Bench) => Promise<void> | void) => {
+    const b = project(script)
+    await agreed(b); await b.cli('explore', 'coupon'); await after?.(b)
+    const s = await serve(t, b), [{ runId: _, title: _t, startedAt: _s, finishedAt: _f, ...item }] = JSON.parse((await ask(s, '/api/runs', bearer(s))).body).runs
+    if (item.state === 'finished') { const { result } = await loadRun(new Project(b.dir), b.engine, 'run-001', 'en'), { before, after: a, findings, fixed, codeChanged } = item; assert.deepEqual({ before, after: a, findings, fixed, codeChanged }, page.tally(result), 'the page counts the same') }
+    return item
+  }
+  const open = { state: 'UNBOUND', checked: 0, total: 0 }
+  // The fake breaks the rule in both variants; with the fix the saved result says that it holds.
+  const withFix = (b: Bench) => { const f = join(b.dir, '.pathstorm/runs/run-001/result.json'), r = JSON.parse(readFileSync(f, 'utf8')); Object.assign(r.explorations[1], { verdict: 'NO_BUG_PATH', rules: r.explorations[1].rules.map((x: object) => ({ ...x, outcome: 'held', path: undefined })) }); writeFileSync(f, JSON.stringify(r)) }
+  const proof = (b: Bench, colours: string[]) => { const dir = join(b.dir, '.pathstorm/runs/run-001'), { mapHash } = JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8')), [overlappedOld, serialOld, overlappedFixed] = colours; mkdirSync(join(dir, 'proofs')); writeFileSync(join(dir, 'proofs/F1.json'), JSON.stringify({ mapHash, at: '', findingId: 'F1', verdict: '', why: '', proof: { overlappedOld, serialOld, overlappedFixed, output: '' }, fix: { summary: 's', diff: '' } })) }
+  const both: ('before' | 'after')[] = ['before', 'after']
+  assert.deepEqual(await of({ outcome: bug }), { state: 'finished', before: 'POSSIBLE_BUG', after: null, findings: { possible: 1 }, fixed: 0, codeChanged: false, binding: open, states: 5 })
+  assert.deepEqual(await of({ outcome: bug, variants: both }, withFix), { state: 'finished', before: 'POSSIBLE_BUG', after: 'NO_BUG_PATH', findings: { possible: 1 }, fixed: 0, codeChanged: false, binding: open, states: 10 })
+  assert.deepEqual(await of({ outcome: bug, variants: both }, (b) => { withFix(b); proof(b, ['red', 'green', 'green']) }), { state: 'finished', before: 'POSSIBLE_BUG', after: 'NO_BUG_PATH', findings: { confirmed: 1 }, fixed: 1, codeChanged: true, binding: open, states: 10 })
+  const notFixed = await of({ outcome: bug, variants: both }, (b) => { withFix(b); proof(b, ['red', 'green', 'red']) })
+  assert.deepEqual([notFixed.findings, notFixed.fixed, notFixed.codeChanged], [{ confirmed: 1 }, 0, true])
+  assert.deepEqual(await of({}), { state: 'finished', before: 'NO_BUG_PATH', after: null, findings: {}, fixed: 0, codeChanged: false, binding: open, states: 5 })
+  assert.deepEqual(await of({ outcome: bug, dieAfter: { found: ['one_discount'] } }), { state: 'interrupted', before: null, after: null, findings: { possible: 1 }, fixed: 0, codeChanged: false, binding: null, states: null })
+})
+
+test('events: from the start, after the last seen one, new ones as they come, then the end', async (t) => {
+  const b = project({ dieAfter: {} })
+  await agreed(b); await b.cli('explore', 'coupon')
+  const s = await serve(t, b), file = join(b.dir, '.pathstorm/runs/run-001/events.ndjson'), path = '/api/runs/run-001/events'
+  const all = await ask(s, path, bearer(s))
+  assert.match(all.body, /^id: 0\ndata: \{"t":"started"/)
+  assert.match(all.body, /event: end\ndata: \{\}\n\n$/)
+  assert.doesNotMatch((await ask(s, path, { ...bearer(s), 'last-event-id': '0' })).body, /"started"/)
+  // Alive while the process in the first line is: this one.
+  const real = b.engine.readRun
+  let alive = true
+  b.engine.readRun = async (dir) => ({ ...await real(dir), state: alive ? 'running' : 'partial' })
+  const live = ask(s, path, bearer(s))
+  setTimeout(() => { appendFileSync(file, '{"t":"progress","states":77'); setTimeout(() => { appendFileSync(file, ',"edges":1,"depth":1,"elapsedMs":9}\n'); setTimeout(() => { alive = false }, 40) }, 40) }, 40)
+  assert.match((await live).body, /id: 2\ndata: \{"t":"progress","states":77,"edges":1,"depth":1,"elapsedMs":9\}\n\nevent: end/)
+})
+
+test('the server ends by itself when nobody asks any more', async () => {
+  const s = await startServer({ project: new Project(project().dir), engine: project().engine, lang: 'en', ui: (() => { const d = tempDir(); writeFileSync(join(d, 'index.html'), ''); return d })(), idleMs: 60 })
+  await s.closed
+})
+
+test('the window gets a profile of its own; without such a browser the normal one opens a tab', async () => {
+  const dir = tempDir(), browser = join(dir, 'chrome'), calls: [string, string[]][] = [], launch = async (c: string, a: string[]) => { calls.push([c, a]); return true }
+  writeFileSync(browser, ''); chmodSync(browser, 0o755)
+  assert.equal(await openWindow('http://127.0.0.1:1/', { profileDir: join(dir, 'p'), browsers: ['/nope', browser], launch }), 'window')
+  assert.deepEqual(calls[0]![1].slice(0, 2), ['--app=http://127.0.0.1:1/', `--user-data-dir=${join(dir, 'p')}`])
+  assert.equal(await openWindow('http://127.0.0.1:1/', { profileDir: join(dir, 'p'), browsers: [], platform: 'linux', launch }), 'tab')
+  assert.equal(calls[1]![0], 'xdg-open')
+  assert.equal(await openWindow('x', { profileDir: dir, browsers: [], platform: 'linux', launch: async () => false }), 'none')
+  assert.ok(browsersOf('darwin', {}, '/h').some((p) => p.includes('Microsoft Edge')) && browsersOf('linux', { PATH: '/usr/bin' }, '/h').includes('/usr/bin/chromium'))
+})

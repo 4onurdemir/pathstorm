@@ -1,0 +1,108 @@
+namespace kit
+
+// What a map author touches. Everything else in this folder is machinery.
+
+/// Did the step happen? A step gets its own copy of the state and changes it in place.
+/// After `.No` or `.Full` that copy is thrown away.
+pub enum Did {
+    /// The step cannot happen in this state.
+    No,
+    /// The step happened; the changed copy is the next state.
+    Yes,
+    /// The step could happen in real life, but the map ran out of room. Names the bound.
+    Full(str),
+}
+
+/// One named step. `run` is a plain function; it cannot capture anything.
+pub struct Step<S, W> { pub id: str, pub run: fn(mut S, W) -> Did }
+
+/// One rule. `broken` answers true for a state that must never be reached.
+/// `when` is the condition the rule is about; it has to occur at least once in the whole exploration.
+pub struct Rule<S> { pub id: str, pub broken: fn(S) -> bool, pub when: Option<fn(S) -> bool> }
+
+pub fn step<S, W>(id: str, run: fn(mut S, W) -> Did) -> Step<S, W> { Step<S, W> { id: id.clone(), run } }
+pub fn rule<S>(id: str, broken: fn(S) -> bool) -> Rule<S> { Rule<S> { id: id.clone(), broken, when: .None } }
+pub fn rule_when<S>(id: str, when: fn(S) -> bool, broken: fn(S) -> bool) -> Rule<S> {
+    Rule<S> { id: id.clone(), broken, when: .Some(when) }
+}
+
+/// Hands out the switches. Every id asked for here must stand in map.json, and the other way round.
+pub struct Knobs {
+    priv off: Vec<str>,
+    priv fixes: Vec<str>,
+    priv values: Vec<(str, u8)>,
+    priv safeguards: Vec<str>,
+    priv planned: Vec<str>,
+    priv assumptions: Vec<str>,
+    priv bounds: Vec<(str, u8)>,
+    priv missing: Vec<str>,
+}
+
+priv fn listed(xs: Vec<str>, id: str) -> bool {
+    for x in xs { if x == id { return true } }
+    false
+}
+
+/// A protection that exists in the code today. On unless the tool switches it off.
+pub fn Knobs.safeguard(mut k: Knobs, id: str) -> bool {
+    k.safeguards.push(id.clone())
+    !listed(k.off, id)
+}
+/// A protection that does not exist yet: the planned fix. Off until the tool switches it on.
+pub fn Knobs.planned(mut k: Knobs, id: str) -> bool {
+    k.planned.push(id.clone())
+    listed(k.fixes, id) && !listed(k.off, id)
+}
+/// Something believed about the world that the code does not enforce. True unless the tool drops it.
+pub fn Knobs.assumption(mut k: Knobs, id: str) -> bool {
+    k.assumptions.push(id.clone())
+    !listed(k.off, id)
+}
+/// A limit of the map, with its value from map.json. Answer `.Full(id)` in a step that runs into it.
+pub fn Knobs.bound(mut k: Knobs, id: str) -> u8 {
+    for i in 0..k.values.len() {
+        if k.values[i].0 == id {
+            let v = k.values[i].1
+            k.bounds.push((id.clone(), v))
+            return v
+        }
+    }
+    k.missing.push(id.clone())
+    0
+}
+
+/// The readable picture of a state. Names are kept short and in plain words.
+pub struct View { priv out: std.bytes.Bytes, priv hidden: Vec<str>, priv first: bool }
+
+priv fn View.key(mut v: View, name: str) {
+    if !v.first { v.out.push_str(",") }
+    v.first = false
+    std.json.push_str(mut v.out, name)
+    v.out.push_str(":")
+}
+/// Marks a name as bookkeeping of the map that the real code cannot show, for example a counter that
+/// exists only for a rule. Call it next to the line that shows the value.
+pub fn View.hide(mut v: View, name: str) { v.hidden.push(name.clone()) }
+/// A whole number: `v.num("paid", s.paid)`.
+pub fn View.num<T: std.Show>(mut v: View, name: str, x: T) {
+    v.key(name)
+    v.out.push_str("${x}")
+}
+/// A yes or no.
+pub fn View.flag(mut v: View, name: str, x: bool) {
+    v.key(name)
+    v.out.push_str(if x { "true" } else { "false" })
+}
+/// Free text.
+pub fn View.text(mut v: View, name: str, x: str) {
+    v.key(name)
+    std.json.push_str(mut v.out, x)
+}
+/// The name of an enum value: `v.name("job", s.job)` with `@derive(Show)` on the enum.
+pub fn View.name<T: std.Show>(mut v: View, name: str, x: T) {
+    let full = "${x}"
+    let at: u64 = 0
+    for i in 0..full.len() { if full.byte(i) == '.' { at = i + 1 } }
+    v.key(name)
+    std.json.push_str(mut v.out, full[at..full.len()])
+}

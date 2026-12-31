@@ -1,0 +1,35 @@
+{
+  "name": "pathstorm",
+  "version": "0.1.0",
+  "description": "Makes coding agents use model checking correctly: the agent writes a small map of the code, the tool explores every order of steps and judges.",
+  "type": "module",
+  "bin": {
+    "pathstorm": "dist/cli/main.js"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "engine",
+    "skills",
+    "docs/authoring.md",
+    "docs/binding.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-concurrency=2 \"tests/**/*.test.ts\"",
+    "test:engine": "node --test --test-concurrency=2 \"tests/engine/**/*.test.ts\"",
+    "test:engine-compat": "node scripts/engine-compat.mjs && node --test tests/engine/known.test.ts tests/engine/gates.test.ts",
+    "engine": "node src/engine/cli.ts",
+    "build:ui": "npm ci --ignore-scripts --no-audit --no-fund --prefix ui && npm run build --prefix ui",
+    "prepare": "node scripts/prepare.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

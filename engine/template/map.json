@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "id": "template",
+  "title": "A coupon is used once",
+  "goal": "Two requests at the same time must not both get the discount.",
+  "language": "en",
+  "actors": [
+    {
+      "id": "request_a",
+      "label": "Request A",
+      "kind": "service"
+    },
+    {
+      "id": "request_b",
+      "label": "Request B",
+      "kind": "service"
+    },
+    {
+      "id": "staff",
+      "label": "Staff",
+      "kind": "person"
+    }
+  ],
+  "steps": [
+    {
+      "id": "a_read",
+      "label": "Request A reads the coupon",
+      "actor": "request_a",
+      "kind": "normal",
+      "refs": [{ "file": "CouponController.php", "line": 12 }]
+    },
+    {
+      "id": "a_write",
+      "label": "Request A marks the coupon used and writes the discount",
+      "actor": "request_a",
+      "kind": "normal",
+      "refs": [{ "file": "CouponController.php", "line": 19 }]
+    },
+    {
+      "id": "a_dies",
+      "label": "Request A dies between its two writes",
+      "actor": "request_a",
+      "kind": "fault",
+      "refs": [{ "file": "CouponController.php", "line": 20 }]
+    },
+    {
+      "id": "a_again",
+      "label": "Request A is sent again",
+      "actor": "request_a",
+      "kind": "fault",
+      "refs": []
+    },
+    {
+      "id": "b_read",
+      "label": "Request B reads the coupon",
+      "actor": "request_b",
+      "kind": "normal",
+      "refs": [{ "file": "CouponController.php", "line": 12 }]
+    },
+    {
+      "id": "b_write",
+      "label": "Request B marks the coupon used and writes the discount",
+      "actor": "request_b",
+      "kind": "normal",
+      "refs": [{ "file": "CouponController.php", "line": 19 }]
+    },
+    {
+      "id": "reset",
+      "label": "Staff set the coupon back by hand",
+      "actor": "staff",
+      "kind": "fault",
+      "refs": [],
+      "offReason": "Impossible while the assumption no_reset holds."
+    }
+  ],
+  "rules": [
+    {
+      "id": "one_discount",
+      "text": "If one coupon gives two discounts, that is a bug.",
+      "harm": "The shop gives the same discount twice.",
+      "source": [
+        {
+          "kind": "user",
+          "quote": "a coupon works once"
+        }
+      ],
+      "allowed": ["a_read", "a_write", "b_read"],
+      "forbidden": ["a_read", "b_read", "a_write", "b_write"]
+    },
+    {
+      "id": "refused_only_if_used",
+      "text": "If a request is refused although nobody got the discount, that is a bug.",
+      "harm": "A customer with a valid coupon pays the full price.",
+      "source": [
+        {
+          "kind": "doc",
+          "quote": "an unused coupon is always accepted"
+        }
+      ],
+      "allowed": ["a_read", "a_write", "b_read"],
+      "forbidden": ["a_read", "a_dies", "b_read"],
+      "when": "a request was refused"
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "lock",
+      "label": "Row lock from reading until writing",
+      "refs": [{ "file": "CouponController.php", "line": 12 }]
+    },
+    {
+      "id": "tx",
+      "label": "Both writes in one transaction",
+      "refs": [{ "file": "CouponController.php", "line": 18 }]
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "no_reset",
+      "text": "Nobody sets a used coupon back by hand."
+    }
+  ],
+  "bounds": [
+    {
+      "id": "max_repeats",
+      "label": "How often request A is sent again",
+      "value": 1,
+      "why": "One repeat is enough to meet a coupon that is used already."
+    }
+  ],
+  "willTry": ["the same request twice", "two requests in every order", "a crash between the two writes"],
+  "notCovered": ["prices", "speed"]
+}

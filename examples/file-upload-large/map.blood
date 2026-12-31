@@ -1,0 +1,265 @@
+namespace map
+
+// 3 uploads of one user, a cancel button, and a job that removes abandoned uploads.
+// The code is in ../file-upload/code/upload.ts.
+
+@derive(Eq, Hash, Copy, Show)
+pub enum Row { None, Uploading, Ready, Cancelled, Expired }
+/// Where the request that carries the file stands.
+@derive(Eq, Hash, Copy, Show)
+pub enum Worker { Idle, Writing, Written }
+
+/// One upload. `listed`: the running cleanup job has read it as abandoned and has not come to it yet.
+/// `told_ready` is bookkeeping for a rule: the user has seen "finished".
+@derive(Eq, Hash, Copy)
+pub struct Up { pub row: Row, pub file: bool, pub worker: Worker, pub old: bool, pub listed: bool, pub told_ready: bool, pub tries: u8 }
+
+@derive(Eq, Hash, Copy)
+pub struct State {
+    pub a: Up
+    pub b: Up
+    pub c: Up
+    pub quota: i8       // the counter in the database
+    pub begun: bool     // the cleanup job has removed the first upload on its list and has more to do
+}
+
+@derive(Copy)
+pub struct World {
+    pub finish_checks: bool, pub cancel_checks: bool, pub job_claims: bool, pub no_death_half_way: bool, pub tries: u8,
+}
+pub fn switches(mut k: kit.Knobs) -> World {
+    World {
+        finish_checks: k.safeguard("finish_checks"),
+        cancel_checks: k.safeguard("cancel_checks"),
+        job_claims: k.planned("job_claims"),
+        no_death_half_way: k.assumption("no_death_half_way"),
+        tries: k.bound("tries"),
+    }
+}
+
+/// Uploads one user may keep: the LIMIT of the code, not a bound of the map.
+const LIMIT: i8 = 2
+
+pub fn start(_w: World) -> Vec<State> {
+    let none = Up { row: .None, file: false, worker: .Idle, old: false, listed: false, told_ready: false, tries: 0 }
+    [State { a: none, b: none, c: none, quota: 0, begun: false }]
+}
+
+pub fn steps() -> Vec<kit.Step<State, World>> {
+    [
+        kit.step("a_begin", a_begin), kit.step("a_write", a_write), kit.step("a_finish", a_finish), kit.step("a_cancel", a_cancel), kit.step("a_ages", a_ages), kit.step("a_dies", a_dies),
+        kit.step("b_begin", b_begin), kit.step("b_write", b_write), kit.step("b_finish", b_finish), kit.step("b_cancel", b_cancel), kit.step("b_ages", b_ages), kit.step("b_dies", b_dies),
+        kit.step("c_begin", c_begin), kit.step("c_write", c_write), kit.step("c_finish", c_finish), kit.step("c_cancel", c_cancel), kit.step("c_ages", c_ages), kit.step("c_dies", c_dies),
+        kit.step("job_reads", job_reads), kit.step("job_removes", job_removes), kit.step("job_removes_next", job_removes_next),
+        kit.step("job_dies", job_dies), kit.step("job_dies_half_way", job_dies_half_way),
+    ]
+}
+
+// start(): quota and row change in one transaction, under a row lock on the quota.
+fn begin(mut u: Up, mut quota: i8, w: World) -> kit.Did {
+    if u.worker != Worker.Idle || u.row == Row.Uploading || u.row == Row.Ready { return .No }
+    if quota >= LIMIT { return .No }
+    if u.tries >= w.tries { return .Full("tries") }
+    quota += 1
+    u.tries += 1
+    u.row = .Uploading
+    u.worker = .Writing
+    u.old = false
+    u.file = false
+    u.told_ready = false
+    .Yes
+}
+// receive(), first line: the file goes to the disk. Nothing is checked before it.
+fn write(mut u: Up) -> kit.Did {
+    if u.worker != Worker.Writing { return .No }
+    u.file = true
+    u.worker = .Written
+    .Yes
+}
+// receive(), the rest: 'ready' only if the row still says 'uploading', otherwise the file goes away again.
+fn finish(mut u: Up, w: World) -> kit.Did {
+    if u.worker != Worker.Written { return .No }
+    if u.row == Row.Uploading || !w.finish_checks {
+        u.row = .Ready
+        u.told_ready = true
+    } else {
+        u.file = false
+    }
+    u.worker = .Idle
+    .Yes
+}
+// cancel(). Row and file change in one step: only the upload's own request looks at the file of a
+// cancelled upload, and it removes it as well.
+fn cancel(mut u: Up, mut quota: i8, w: World) -> kit.Did {
+    if u.row == Row.Uploading || (!w.cancel_checks && u.row == Row.Expired) {
+        u.row = .Cancelled
+        u.file = false
+        quota -= 1
+        return .Yes
+    }
+    .No
+}
+// A slow connection: the upload is older than an hour and still running.
+fn ages(mut u: Up) -> kit.Did {
+    if u.row != Row.Uploading || u.old { return .No }
+    u.old = true
+    .Yes
+}
+fn dies(mut u: Up, w: World) -> kit.Did {
+    if u.worker == Worker.Idle { return .No }
+    if w.no_death_half_way && u.row != Row.Uploading { return .No }
+    u.worker = .Idle
+    .Yes
+}
+
+fn a_begin(mut s: State, w: World) -> kit.Did {
+    if s.a.listed { return .No }   // the place is used again only when nobody holds the old upload any more
+    begin(mut s.a, mut s.quota, w)
+}
+fn a_write(mut s: State, _w: World) -> kit.Did { write(mut s.a) }
+fn a_finish(mut s: State, w: World) -> kit.Did { finish(mut s.a, w) }
+fn a_cancel(mut s: State, w: World) -> kit.Did { cancel(mut s.a, mut s.quota, w) }
+fn a_ages(mut s: State, _w: World) -> kit.Did { ages(mut s.a) }
+fn a_dies(mut s: State, w: World) -> kit.Did { dies(mut s.a, w) }
+
+fn b_begin(mut s: State, w: World) -> kit.Did {
+    if s.b.listed { return .No }   // the place is used again only when nobody holds the old upload any more
+    begin(mut s.b, mut s.quota, w)
+}
+fn b_write(mut s: State, _w: World) -> kit.Did { write(mut s.b) }
+fn b_finish(mut s: State, w: World) -> kit.Did { finish(mut s.b, w) }
+fn b_cancel(mut s: State, w: World) -> kit.Did { cancel(mut s.b, mut s.quota, w) }
+fn b_ages(mut s: State, _w: World) -> kit.Did { ages(mut s.b) }
+fn b_dies(mut s: State, w: World) -> kit.Did { dies(mut s.b, w) }
+
+fn c_begin(mut s: State, w: World) -> kit.Did {
+    if s.c.listed { return .No }   // the place is used again only when nobody holds the old upload any more
+    begin(mut s.c, mut s.quota, w)
+}
+fn c_write(mut s: State, _w: World) -> kit.Did { write(mut s.c) }
+fn c_finish(mut s: State, w: World) -> kit.Did { finish(mut s.c, w) }
+fn c_cancel(mut s: State, w: World) -> kit.Did { cancel(mut s.c, mut s.quota, w) }
+fn c_ages(mut s: State, _w: World) -> kit.Did { ages(mut s.c) }
+fn c_dies(mut s: State, w: World) -> kit.Did { dies(mut s.c, w) }
+
+// cleanup(), the SELECT: one list of all uploads that look abandoned, taken once.
+fn listing(s: State) -> bool { s.a.listed || s.b.listed || s.c.listed }
+fn job_reads(mut s: State, _w: World) -> kit.Did {
+    if listing(s) { return .No }
+    list(mut s.a)
+    list(mut s.b)
+    list(mut s.c)
+    if listing(s) { .Yes } else { .No }
+}
+fn list(mut u: Up) { u.listed = u.row == Row.Uploading && u.old }
+// cleanup(), the loop body, once per upload on the list. The order of the list does not matter: the
+// uploads are alike, so every other order is this one with the names changed. The planned fix puts
+// "AND status = 'uploading'" into the UPDATE and goes on only if it hit.
+fn job_removes(mut s: State, w: World) -> kit.Did {
+    if s.begun { return .No }
+    remove_one(mut s, w)
+}
+fn job_removes_next(mut s: State, w: World) -> kit.Did {
+    if !s.begun { return .No }
+    remove_one(mut s, w)
+}
+fn remove_one(mut s: State, w: World) -> kit.Did {
+    let did = first_on_list(mut s, w)
+    s.begun = listing(s)
+    did
+}
+fn first_on_list(mut s: State, w: World) -> kit.Did {
+    if s.a.listed { return remove(mut s.a, mut s.quota, w) }
+    if s.b.listed { return remove(mut s.b, mut s.quota, w) }
+    if s.c.listed { return remove(mut s.c, mut s.quota, w) }
+    .No
+}
+// Row, quota and file in one step: only the upload's own request looks at the file of an expired
+// upload, and it removes it as well.
+fn remove(mut u: Up, mut quota: i8, w: World) -> kit.Did {
+    expire(mut u, mut quota, w)
+    if u.row == Row.Expired { u.file = false }
+    .Yes
+}
+fn expire(mut u: Up, mut quota: i8, w: World) {
+    u.listed = false
+    if w.job_claims && u.row != Row.Uploading { return }
+    u.row = .Expired
+    quota -= 1
+}
+// The job dies between two uploads; the rest of its list is forgotten. The next run reads a new list.
+fn job_dies(mut s: State, _w: World) -> kit.Did {
+    if !listing(s) { return .No }
+    forget(mut s)
+    .Yes
+}
+fn forget(mut s: State) {
+    s.begun = false
+    s.a.listed = false
+    s.b.listed = false
+    s.c.listed = false
+}
+// The job dies after the change in the database and before the file is gone.
+fn job_dies_half_way(mut s: State, w: World) -> kit.Did {
+    if w.no_death_half_way || !listing(s) { return .No }
+    if s.a.listed { expire(mut s.a, mut s.quota, w) } else if s.b.listed { expire(mut s.b, mut s.quota, w) } else if s.c.listed { expire(mut s.c, mut s.quota, w) }
+    forget(mut s)
+    .Yes
+}
+
+fn live(u: Up) -> bool { u.row == Row.Uploading || u.row == Row.Ready }
+fn count(s: State) -> i8 { one(s.a) + one(s.b) + one(s.c) }
+fn one(u: Up) -> i8 { if live(u) { 1 } else { 0 } }
+fn lost(u: Up) -> bool { u.told_ready && !(u.row == Row.Ready && u.file) }
+/// A file nobody will ever remove: its upload is over and no request is left that could clean up.
+fn orphan(u: Up) -> bool { u.file && !live(u) && u.row != Row.None && u.worker == Worker.Idle }
+fn over(u: Up) -> bool { u.row == Row.Cancelled || u.row == Row.Expired }
+
+pub fn rules() -> Vec<kit.Rule<State>> {
+    [
+        kit.rule_when("finished_stays", { s => s.a.told_ready || s.b.told_ready || s.c.told_ready }, { s => lost(s.a) || lost(s.b) || lost(s.c) }),
+        kit.rule("quota_is_right", { s => s.quota != count(s) }),
+        kit.rule("limit_holds", { s => count(s) > LIMIT }),
+        kit.rule_when("no_orphan_file", { s => over(s.a) || over(s.b) || over(s.c) }, { s => orphan(s.a) || orphan(s.b) || orphan(s.c) }),
+    ]
+}
+
+pub fn done(s: State) -> bool { !listing(s) && settled(s.a) && settled(s.b) && settled(s.c) }
+fn settled(u: Up) -> bool { u.worker == Worker.Idle && u.row != Row.Uploading }
+
+pub fn show(s: State, mut v: kit.View) {
+    v.name("A", s.a.row)
+    v.flag("file A", s.a.file)
+    v.name("request A", s.a.worker)
+    v.flag("A is old", s.a.old)
+    v.num("A started", s.a.tries)
+    v.flag("A was finished", s.a.told_ready)
+    v.hide("A was finished")
+    v.hide("A started")
+    v.name("B", s.b.row)
+    v.flag("file B", s.b.file)
+    v.name("request B", s.b.worker)
+    v.flag("B is old", s.b.old)
+    v.num("B started", s.b.tries)
+    v.flag("B was finished", s.b.told_ready)
+    v.hide("B was finished")
+    v.hide("B started")
+    v.name("C", s.c.row)
+    v.flag("file C", s.c.file)
+    v.name("request C", s.c.worker)
+    v.flag("C is old", s.c.old)
+    v.num("C started", s.c.tries)
+    v.flag("C was finished", s.c.told_ready)
+    v.hide("C was finished")
+    v.hide("C started")
+    v.num("quota used", s.quota)
+    v.text("job is removing", job_list(s))
+    v.flag("job has removed one", s.begun)
+}
+fn job_list(s: State) -> str {
+    let list = ""
+    if s.a.listed { list.push(if list.len() > 0 { ", A" } else { "A" }) }
+    if s.b.listed { list.push(if list.len() > 0 { ", B" } else { "B" }) }
+    if s.c.listed { list.push(if list.len() > 0 { ", C" } else { "C" }) }
+    if list.len() == 0 { "nothing" } else { list }
+}

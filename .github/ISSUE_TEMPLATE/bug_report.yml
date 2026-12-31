@@ -1,0 +1,32 @@
+name: Bug report
+description: A command fails, or something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the tool gave a **wrong verdict**, use the "Wrong result" form.
+        Maps, results and reports describe your code. Leave out private code, names and keys; a small made-up example is enough.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got.
+    validations: { required: true }
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The relevant part, with private paths removed.
+      render: text
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `pathstorm doctor`, or your system, processor, Node version and the version of the tool.
+      render: text
+    validations: { required: true }
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent, if one was used

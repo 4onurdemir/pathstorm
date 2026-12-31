@@ -1,0 +1,11 @@
+namespace app
+
+// The program around a map. The tool copies this file next to every map; it is never edited.
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let request = kit.begin()?
+    let world = map.switches(mut request.knobs)
+    kit.run<map.State, map.World>(request, kit.Map<map.State, map.World> {
+        world, start: map.start(world), steps: map.steps(), rules: map.rules(), done: map.done, show: map.show,
+    })?
+}

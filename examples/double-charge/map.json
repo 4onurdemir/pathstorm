@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "id": "double-charge",
+  "title": "One page through two doors",
+  "goal": "A page that is asked for in two places at once is converted and paid once.",
+  "language": "en",
+  "actors": [
+    {"id": "editor", "label": "Editor (door A)", "kind": "person"},
+    {"id": "batch", "label": "Batch screen (door B)", "kind": "service"},
+    {"id": "worker", "label": "Worker", "kind": "job"}
+  ],
+  "steps": [
+    {
+      "id": "a_asks",
+      "label": "The editor asks for the page",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}]
+    },
+    {
+      "id": "a_launches",
+      "label": "The editor's request puts its job into the queue",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "a_dies",
+      "label": "The editor's request dies before its job is in the queue",
+      "actor": "editor",
+      "kind": "fault",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "a_polls",
+      "label": "The editor hears that its job is over",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 29}]
+    },
+    {
+      "id": "a_gives_up",
+      "label": "The editor notices after five minutes that its job never reached the queue",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}]
+    },
+    {
+      "id": "a_cancels",
+      "label": "The user cancels in the editor",
+      "actor": "editor",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 38}]
+    },
+    {"id": "a_leaves", "label": "The user closes the editor", "actor": "editor", "kind": "fault", "refs": []},
+    {
+      "id": "b_asks",
+      "label": "The batch screen asks for the page",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}]
+    },
+    {
+      "id": "b_launches",
+      "label": "The batch screen's request puts its job into the queue",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "b_dies",
+      "label": "The batch screen's request dies before its job is in the queue",
+      "actor": "batch",
+      "kind": "fault",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 18}]
+    },
+    {
+      "id": "b_polls",
+      "label": "The batch screen hears that its job is over",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 29}]
+    },
+    {
+      "id": "b_gives_up",
+      "label": "The batch screen notices after five minutes that its job never reached the queue",
+      "actor": "batch",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}]
+    },
+    {
+      "id": "job_a_finishes",
+      "label": "The editor's job is finished and one credit is charged",
+      "actor": "worker",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 25}]
+    },
+    {
+      "id": "job_b_finishes",
+      "label": "The batch screen's job is finished and one credit is charged",
+      "actor": "worker",
+      "kind": "normal",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 25}]
+    },
+    {
+      "id": "job_a_is_lost",
+      "label": "The queue loses the editor's job",
+      "actor": "worker",
+      "kind": "fault",
+      "refs": [],
+      "offReason": "Impossible while the assumption queued_jobs_finish holds."
+    },
+    {
+      "id": "job_b_is_lost",
+      "label": "The queue loses the batch screen's job",
+      "actor": "worker",
+      "kind": "fault",
+      "refs": [],
+      "offReason": "Impossible while the assumption queued_jobs_finish holds."
+    }
+  ],
+  "rules": [
+    {
+      "id": "charged_once",
+      "text": "If one page is charged twice, that is a bug.",
+      "harm": "The customer pays twice for one page.",
+      "source": [{"kind": "doc", "quote": "Each page costs one credit, however often you open it."}],
+      "allowed": ["a_asks", "a_launches", "job_a_finishes", "a_polls", "b_asks"],
+      "forbidden": ["a_asks", "b_asks", "a_launches", "b_launches", "job_a_finishes", "job_b_finishes"],
+      "when": "a page was charged"
+    },
+    {
+      "id": "page_not_taken_away",
+      "text": "If a page fails in one place because of what happened in the other place, that is a bug.",
+      "harm": "The customer does not get a page they are still waiting for.",
+      "source": [{"kind": "doc", "quote": "Cancel stops your own request."}],
+      "allowed": ["a_asks", "a_cancels", "b_asks", "b_launches", "job_b_finishes", "b_polls"],
+      "forbidden": ["a_asks", "b_asks", "a_cancels", "b_polls"],
+      "when": "the user cancelled in the editor"
+    },
+    {
+      "id": "cancelled_is_free",
+      "text": "If the user is told \"cancelled\" and pays anyway, that is a bug.",
+      "harm": "The customer pays for a page they cancelled.",
+      "source": [{"kind": "doc", "quote": "A cancelled page costs nothing."}],
+      "allowed": ["a_asks", "a_cancels"],
+      "forbidden": ["a_asks", "a_launches", "job_a_finishes", "a_cancels"],
+      "when": "the user cancelled in the editor"
+    }
+  ],
+  "safeguards": [
+    {
+      "id": "done_is_free",
+      "label": "A page that was converted before is not converted again",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 8}]
+    },
+    {
+      "id": "cancel_checks",
+      "label": "Cancel only closes a job that is not finished yet",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 39}]
+    },
+    {
+      "id": "reuse",
+      "label": "First idea: join a job for the same page that is already open or running",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 10}],
+      "planned": true
+    },
+    {
+      "id": "count_waiters",
+      "label": "Cancel closes the job only when nobody else waits for it",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 39}],
+      "planned": true
+    },
+    {
+      "id": "take_over",
+      "label": "Whoever waits puts a job into the queue whose launch died",
+      "refs": [{"file": "examples/double-charge/code/convert.ts", "line": 32}],
+      "planned": true
+    }
+  ],
+  "assumptions": [{"id": "queued_jobs_finish", "text": "A job that is in the queue is finished at some point."}],
+  "bounds": [{"id": "asks", "label": "How often each place asks for the page", "value": 2, "why": "The second ask meets what the first one left behind."}],
+  "willTry": [
+    "both places at every moment",
+    "a cancel while the other place waits",
+    "a request that dies before its job is queued",
+    "the user closes the editor"
+  ],
+  "notCovered": ["different settings for the same page", "more than two places at once", "the price itself", "whether a page always arrives, only whether it can"]
+}

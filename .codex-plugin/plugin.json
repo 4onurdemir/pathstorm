@@ -1,0 +1,14 @@
+{
+  "name": "pathstorm",
+  "version": "0.0.0",
+  "description": "Helps coding agents use model checking correctly: the agent draws a small map of the code, the tool tries every order of steps and judges. Needs the pathstorm command (see docs/install.md).",
+  "license": "SEE LICENSE IN LICENSE",
+  "keywords": ["model-checking", "concurrency", "race-conditions", "testing", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Pathstorm",
+    "shortDescription": "Tries every order of steps on a small map of your code.",
+    "category": "Coding"
+  }
+}

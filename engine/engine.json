@@ -1,0 +1,36 @@
+{
+  "current": "0.0.28",
+  "minToolVersion": "0.0.0",
+  "versions": {
+    "0.0.28": {
+      "tag": "v0.0.28",
+      "lock": "Lock {\n  deps: [\n    LockedDep {\n      name: \"verify\"\n      url: \"https://github.com/anomalyco/blood.git\"\n      version: \"0.1.0\"\n      ref: \"refs/tags/v0.0.28\"\n      commit: \"c3b7430d145ebedb7248e0b92a86780d14c8c211\"\n      hash: \"blake3:11a28cbf2cb3c2915410378eaa02fb52e521b58189988a679ef5468294e0ca1f\"\n      path: \"pkg/verify\"\n    }\n  ]\n}\n",
+      "packages": {
+        "darwin-arm64": {
+          "file": "blood-0.0.28-macos-arm64.tar.gz",
+          "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz",
+          "sha256": "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1",
+          "program": "blood"
+        },
+        "linux-x64": {
+          "file": "blood-0.0.28-linux-x86_64.tar.gz",
+          "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz",
+          "sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+          "program": "blood"
+        },
+        "linux-arm64": {
+          "file": "blood-0.0.28-linux-arm64.tar.gz",
+          "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-arm64.tar.gz",
+          "sha256": "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce",
+          "program": "blood"
+        },
+        "win32-x64": {
+          "file": "blood-0.0.28-windows-x86_64.zip",
+          "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip",
+          "sha256": "096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b",
+          "program": "bin/blood.exe"
+        }
+      }
+    }
+  }
+}

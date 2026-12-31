@@ -1,0 +1,261 @@
+# Tries each new Blood release and proposes it only if our own checks pass.
+# Upstream text is untrusted: only the version number is read, and only if it looks like one.
+# Pull requests made with the default token start no other workflow, so everything is tested here first
+# and the result is put on the commit as a status.
+name: Engine update
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch: # also tests again a version that was already tried
+
+permissions: {}
+
+concurrency:
+  group: engine-update
+
+env:
+  BRANCH: engine-update
+  ISSUE_TITLE: 'Engine update: a check fails'
+
+jobs:
+  look:
+    name: Look for a newer release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      old: ${{ steps.compare.outputs.old }}
+      new: ${{ steps.compare.outputs.new }}
+      try: ${{ steps.compare.outputs.try }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(jq -er .current engine/engine.json)
+          tag=$(gh api repos/anomalyco/blood/releases/latest --jq .tag_name)
+          new=${tag#v}
+          for version in "$old" "$new"; do
+            [[ "$version" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] || { echo "::error::not a plain version number"; exit 1; }
+          done
+          try=true
+          if [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -1)" = "$old" ]; then
+            try=false
+            echo "Engine $old is current." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # Same release on the same commit of main: the answer is already in the pull request or the issue.
+            mark="<!-- tried: $new $GITHUB_SHA -->"
+            gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json body,isCrossRepository \
+              --jq '.[] | select(.isCrossRepository | not) | .body' > known.txt
+            gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[].body' >> known.txt
+            if grep -qF -- "$mark" known.txt; then
+              try=false
+              echo "Engine $new was already tried on this commit." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          { echo "old=$old"; echo "new=$new"; echo "try=$try"; } >> "$GITHUB_OUTPUT"
+
+  bump:
+    name: Write the new version
+    needs: look
+    if: needs.look.outputs.try == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/engine-bump.mjs "$NEW"
+        env:
+          NEW: ${{ needs.look.outputs.new }}
+      - name: Make the patch
+        env:
+          NEW: ${{ needs.look.outputs.new }}
+        run: |
+          test "$(jq -r .current engine/engine.json)" = "$NEW" || { echo "::error::engine.json does not name $NEW after the bump"; exit 1; }
+          git add --all
+          git diff --cached --name-only
+          if git diff --cached --name-only | grep -vE '^engine/'; then
+            echo "::error::the bump changed the files above, which it should not touch"; exit 1
+          fi
+          node scripts/check-public.mjs
+          git diff --cached --binary > "$RUNNER_TEMP/engine.patch"
+          test -s "$RUNNER_TEMP/engine.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-patch
+          path: ${{ runner.temp }}/engine.patch
+          if-no-files-found: error
+
+  test:
+    name: Test
+    needs: bump
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      engine-update: true
+
+  # Runs no code from the repository or the engine, like the two jobs after it.
+  summary:
+    name: Collect the results
+    needs: [look, bump, test]
+    if: ${{ !cancelled() && needs.look.outputs.try == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-result-*
+          path: results
+      - name: Write the text
+        env:
+          OLD: ${{ needs.look.outputs.old }}
+          NEW: ${{ needs.look.outputs.new }}
+          BUMP: ${{ needs.bump.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          mkdir -p results
+          find results -name result.json -exec cat {} + > all.json
+          {
+            echo "Blood $OLD to $NEW. [Upstream release notes](https://github.com/anomalyco/blood/releases/tag/v$NEW)"
+            echo
+            echo "Tested on \`$GITHUB_SHA\` plus the engine change, in [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            echo
+            echo "- Writing the new version: $BUMP"
+            echo "- Required checks (macOS, Linux): $TEST"
+            echo
+            if [ -s all.json ]; then
+              echo '| Platform | Passed | Failed | Skipped | Checks that did not succeed |'
+              echo '|---|---|---|---|---|'
+              jq -r 'def n: if . == "" then "?" else . end;
+                "| \(.platform) | \(.pass | n) | \(.fail | n) | \(.skipped | n) | \([.steps | to_entries[] | select(.value == "failure" or .value == "cancelled") | .key] | if length == 0 then "none" else join(", ") end) |"' all.json
+              echo
+              echo '"?" means that the tests gave no totals. Skipped tests did not run and prove nothing. Windows is for information only.'
+            else
+              echo 'No platform gave results.'
+            fi
+            echo
+            echo "<!-- tried: $NEW $GITHUB_SHA -->"
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-summary
+          path: body.md
+          if-no-files-found: error
+
+  propose:
+    name: Open or update the pull request
+    needs: [look, bump, test, summary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NEW: ${{ needs.look.outputs.new }}
+      BOT: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-patch
+          path: ${{ runner.temp }}/in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-summary
+          path: ${{ runner.temp }}/in
+      - name: Push the branch
+        id: push
+        run: |
+          gh auth setup-git
+          before=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$before" ]; then
+            author=$(gh api "repos/$GITHUB_REPOSITORY/commits/$before" --jq .commit.author.email)
+            [ "$author" = "$BOT" ] || { echo "::error::someone else pushed to $BRANCH; move that work to another branch"; exit 1; }
+          fi
+          git apply --index "$RUNNER_TEMP/in/engine.patch"
+          git -c user.name='github-actions[bot]' -c user.email="$BOT" commit --quiet -m "Update the engine to Blood $NEW"
+          git push --force-with-lease="refs/heads/$BRANCH:$before" origin "HEAD:refs/heads/$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Put the test result on the commit
+        env:
+          SHA: ${{ steps.push.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent -f state=success -f context='engine update: macOS and Linux' \
+            -f description='Tested before the pull request was opened' \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Open or update the pull request
+        id: pr
+        run: |
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not) | .number][0] // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "Update the engine to Blood $NEW" --body-file "$RUNNER_TEMP/in/body.md"
+          else
+            url=$(gh pr create --head "$BRANCH" --base main --title "Update the engine to Blood $NEW" --body-file "$RUNNER_TEMP/in/body.md")
+            number=${url##*/}
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      # Off unless the repository variable is exactly "true".
+      - name: Merge
+        if: vars.ENGINE_AUTO_MERGE == 'true'
+        env:
+          NUMBER: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.push.outputs.sha }}
+        run: |
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "main moved since the tests; left for the next run" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          gh pr merge "$NUMBER" --squash --match-head-commit "$SHA"
+
+  report:
+    name: Open, update or close the issue
+    needs: [look, bump, test, summary]
+    if: ${{ !cancelled() && needs.look.outputs.try == 'true' && needs.summary.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-summary
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OLD: ${{ needs.look.outputs.old }}
+          NEW: ${{ needs.look.outputs.new }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          number=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '[.[] | select(.pull_request == null and .title == env.ISSUE_TITLE) | .number][0] // empty')
+          if [ "$TEST" = success ]; then
+            if [ -n "$number" ]; then gh issue close "$number" --comment "Blood $NEW passes the required checks."; fi
+            exit 0
+          fi
+          { echo "Blood $NEW does not pass our checks, so the tool stays on $OLD."; echo; cat body.md; } > issue.md
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file issue.md
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file issue.md
+          fi

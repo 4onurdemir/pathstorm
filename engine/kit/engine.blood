@@ -1,0 +1,711 @@
+namespace kit
+
+// The runner. `verify` does the exhaustive breadth-first walk. This file then judges the space it
+// built: every rule on every state, every step from every expanded state. It needs no second index:
+// a breadth-first walk admits states in the order their first transition is met, so re-running the
+// transitions in the same order meets the states in exactly that order. If it does not, the two
+// disagree and the run is reported as broken.
+//
+// `verify` is silent while it walks and cannot be asked to continue, so the walk deepens in stages:
+// 30 000 states, then three times as many, until the space is complete. Each stage starts over, the
+// judging does not.
+//
+// Protocol: requests come on stdin, one per line; answers go to stdout, one JSON object per line.
+
+const FIRST_STAGE: u64 = 30000
+const NONE: u32 = 4294967295
+
+/// Everything a map file provides.
+pub struct Map<S, W> {
+    pub world: W,
+    pub start: Vec<S>,
+    pub steps: Vec<Step<S, W>>,
+    pub rules: Vec<Rule<S>>,
+    pub done: fn(S) -> bool,
+    pub show: fn(S, mut View) -> (),
+}
+
+priv struct Example { priv rule: str, priv allowed: bool, priv steps: Vec<str> }
+
+/// One request from the tool, and the switches it sets.
+pub struct Request {
+    pub knobs: Knobs,
+    priv mode: str,
+    priv examples: Vec<Example>,
+    priv max_states: u64,
+    priv sample: u64,
+    priv export: u64,
+}
+
+priv struct Machine<S, W> { priv world: W, priv start: Vec<S>, priv steps: Vec<Step<S, W>> }
+
+impl<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable> verify.Model<S, u16> for Machine<S, W> {
+    fn init(m: Self, mut out: Vec<S>) { for i in 0..m.start.len() { if m.start.get_cloned(i) is .Some(s) { out.push(s) } } }
+    fn actions(m: Self, _s: S, mut out: Vec<u16>) { for i in 0..m.steps.len() { out.push(i.to_u16()) } }
+    fn step(m: Self, s: S, a: u16) -> Option<S> {
+        let run = m.steps[a.to_u64()].run
+        let t = s.clone()
+        if run(mut t, m.world) is .Yes { .Some(t) } else { .None }
+    }
+}
+
+// ---------------------------------------------------------------- output
+
+priv fn emit(mut b: std.bytes.Bytes) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    b.push_str("\n")
+    std.sys.Stdio.write_out(b)?
+    b.clear()
+}
+priv fn put_ids(mut b: std.bytes.Bytes, xs: Vec<str>) {
+    b.push_str("[")
+    for i in 0..xs.len() {
+        if i > 0 { b.push_str(",") }
+        std.json.push_str(mut b, xs[i])
+    }
+    b.push_str("]")
+}
+priv fn put_nums(mut b: std.bytes.Bytes, xs: Vec<u64>) {
+    b.push_str("[")
+    for i in 0..xs.len() {
+        if i > 0 { b.push_str(",") }
+        b.push_u64(xs[i])
+    }
+    b.push_str("]")
+}
+priv fn put_state<S, W>(mut b: std.bytes.Bytes, map: Map<S, W>, s: S) {
+    let v = View { out: std.bytes.Bytes.new(), hidden: [], first: true }
+    let show = map.show
+    show(s, mut v)
+    b.push_str("{")
+    b.push_bytes(v.out)
+    b.push_str("}")
+}
+
+// ---------------------------------------------------------------- judging
+
+/// What is known so far about the space. Grows from stage to stage.
+priv struct Book {
+    priv parent: Vec<u32>,
+    priv via: Vec<u16>,
+    priv layer_start: Vec<u64>,
+    priv good: Vec<bool>,      // done, or a done state can be reached
+    priv full: Vec<u32>,       // states that ran into a bound, not done
+    priv expanded: u64,        // states whose steps have all been played
+    priv known: u64,           // states reached by those steps
+    priv edges: u64,
+    priv changed: Vec<u64>,
+    priv ruled: u64,           // states every rule was asked on
+    priv ruled_layer: u64,
+    priv bad: Vec<u64>,        // per layer
+    priv hit: Vec<u64>,        // per rule, first state + 1; the last one is the control rule
+    priv when: Vec<u64>,       // per rule, how many states met the condition
+    priv open: u64,            // states that are not done
+    priv bound_ids: Vec<str>,
+    priv bound_hits: Vec<u64>,
+    priv stuck: u64,
+    priv stuck_first: u64,     // state + 1
+    priv stuck_full: u64,
+    priv stuck_full_first: u64,
+    priv mismatch: bool,
+    priv print: u64,           // fingerprint of all transitions, whatever their order
+}
+
+/// Scatters the bits, so that adding up many of these gives a usable fingerprint.
+priv fn scatter(x: u64) -> u64 {
+    let y = std.u64.wrapping_mul(x ^ (x >> 30), 13787848793156543929)
+    let z = std.u64.wrapping_mul(y ^ (y >> 27), 10723151780598845931)
+    z ^ (z >> 31)
+}
+
+priv fn count_bound(mut k: Book, id: str) {
+    for i in 0..k.bound_ids.len() { if k.bound_ids[i] == id { k.bound_hits[i] += 1; return } }
+    k.bound_ids.push(id.clone())
+    k.bound_hits.push(1)
+}
+
+priv fn layer_of(k: Book, i: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = k.layer_start.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if k.layer_start[mid] <= i { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+priv fn trail(k: Book, state: u64) -> Vec<u64> {
+    let back: Vec<u64> = []
+    let cur = state
+    while k.parent[cur] != NONE {
+        back.push(k.via[cur].to_u64())
+        cur = k.parent[cur].to_u64()
+    }
+    back.reverse()
+    back
+}
+priv fn root_of(k: Book, state: u64) -> u64 {
+    let cur = state
+    while k.parent[cur] != NONE { cur = k.parent[cur].to_u64() }
+    cur
+}
+
+/// `"start":{..},"path":[{"step":..,"state":{..}},..]`
+priv fn put_path<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(mut b: std.bytes.Bytes, map: Map<S, W>, m: Machine<S, W>, root: S, acts: Vec<u64>) {
+    b.push_str("\"start\":")
+    put_state<S, W>(mut b, map, root)
+    b.push_str(",\"path\":[")
+    let cur = root.clone()
+    for i in 0..acts.len() {
+        if verify.Model.step(m, cur, acts[i].to_u16()) is .Some(n) { cur = n.clone() }
+        if i > 0 { b.push_str(",") }
+        b.push_str("{\"step\":")
+        std.json.push_str(mut b, m.steps[acts[i]].id)
+        b.push_str(",\"state\":")
+        put_state<S, W>(mut b, map, cur)
+        b.push_str("}")
+    }
+    b.push_str("]")
+}
+
+/// Names the parent of the state discovered next.
+priv fn learn(mut k: Book, from: u64, act: u16) {
+    if k.layer_start.len() == 0 || from >= k.layer_start[k.layer_start.len() - 1] { k.layer_start.push(k.known) }
+    k.parent.push(from.to_u32())
+    k.via.push(act)
+    k.known += 1
+}
+
+/// Judges the part of `found` that earlier stages did not see. `last`: no further stage follows.
+priv fn judge<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(
+    map: Map<S, W>, m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, mut k: Book, last: bool,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let n = found.space.states_len()
+    let all_edges = found.space.generated_edges()
+    let done = map.done
+    let b = std.bytes.Bytes.new()
+    if k.known == 0 && n > 0 {
+        // The start states come first, without doubles.
+        for i in 0..m.start.len() {
+            if k.known < n {
+                if found.space.get_cloned(k.known) is .Some(s) {
+                    if s == m.start[i] { k.parent.push(NONE); k.via.push(0); k.known += 1 }
+                }
+            }
+        }
+        k.layer_start.push(0)
+    }
+    // 1. Play the steps of every state the engine expanded completely.
+    let hits: Vec<str> = []
+    while k.expanded < n {
+        let from = k.expanded
+        let .Some(s) = found.space.get_cloned(from) else { break }
+        // Remember where we stood: the last state of a cut stage is only partly expanded.
+        let known_before = k.known
+        let layers_before = k.layer_start.len()
+        let edges_before = k.edges
+        let print_before = k.print
+        let own = scatter(std.Hash.hash(s))
+        let moved = false
+        let fits = true
+        hits.clear()
+        let marks: u64 = 0
+        for a in 0..m.steps.len() {
+            let run = m.steps[a].run
+            let t = s.clone()
+            match run(mut t, m.world) {
+                .No => {},
+                .Full(id) => hits.push(id.clone()),
+                .Yes => {
+                    if k.edges >= all_edges { fits = false; break }
+                    k.edges += 1
+                    k.print = std.u64.wrapping_add(k.print, scatter(own ^ scatter(std.u64.wrapping_add(scatter(std.Hash.hash(t)), a + 1))))
+                    if !(t == s) {
+                        moved = true
+                        if a < 64 { marks = marks | (1u64 << a) } else { k.changed[a] += 1 }
+                        if k.known < n {
+                            if found.space.get_cloned(k.known) is .Some(fresh) { if fresh == t { learn(mut k, from, a.to_u16()) } }
+                        }
+                    }
+                },
+            }
+        }
+        if !fits {
+            if last { break }
+            k.parent.truncate(known_before)
+            k.via.truncate(known_before)
+            k.layer_start.truncate(layers_before)
+            k.known = known_before
+            k.edges = edges_before
+            k.print = print_before
+            break
+        }
+        for a in 0..m.steps.len() { if a < 64 && ((marks >> a) & 1) == 1 { k.changed[a] += 1 } }
+        for i in 0..hits.len() { count_bound(mut k, hits[i]) }
+        let is_done = done(s)
+        if !is_done && hits.len() > 0 { k.full.push(from.to_u32()) }
+        if !is_done && !moved {
+            if hits.len() > 0 {
+                k.stuck_full += 1
+                if k.stuck_full_first == 0 { k.stuck_full_first = from + 1 }
+            } else {
+                k.stuck += 1
+                if k.stuck_first == 0 { k.stuck_first = from + 1 }
+            }
+        }
+        k.expanded += 1
+        if k.expanded % 1000000 == 0 {
+            b.push_str("{\"t\":\"judging\",\"done\":"); b.push_u64(k.expanded); b.push_str(",\"of\":"); b.push_u64(n); b.push_str("}")
+            emit(mut b)?
+        }
+    }
+    if last && (k.known != n || k.edges != all_edges) { k.mismatch = true }
+    // 2. Ask every rule on every state whose place in the tree is known.
+    let first = found.space.get_cloned(0)
+    while k.ruled < k.known {
+        let i = k.ruled
+        let .Some(s) = found.space.get_cloned(i) else { break }
+        while k.ruled_layer + 1 < k.layer_start.len() && k.layer_start[k.ruled_layer + 1] <= i { k.ruled_layer += 1 }
+        while k.bad.len() <= k.ruled_layer { k.bad.push(0) }
+        let bad = false
+        for r in 0..map.rules.len() {
+            if map.rules[r].when is .Some(cond) { if cond(s) { k.when[r] += 1 } }
+            let broken = map.rules[r].broken
+            if broken(s) {
+                bad = true
+                if k.hit[r] == 0 { k.hit[r] = i + 1; tell_found<S, W>(map, m, found, k, r, i)? }
+            }
+        }
+        // The control rule is false on purpose: "nothing ever changes".
+        let ctl = map.rules.len()
+        if k.hit[ctl] == 0 { if first is .Some(f) { if !(f == s) { k.hit[ctl] = i + 1; tell_found<S, W>(map, m, found, k, ctl, i)? } } }
+        if bad { k.bad[k.ruled_layer] += 1 }
+        let is_done = done(s)
+        if !is_done { k.open += 1 }
+        k.good.push(is_done)
+        k.ruled += 1
+    }
+}
+
+priv fn tell_found<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(
+    map: Map<S, W>, m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, k: Book, r: u64, state: u64,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    let acts = trail(k, state)
+    b.push_str("{\"t\":\"found\",\"rule\":")
+    if r < map.rules.len() { std.json.push_str(mut b, map.rules[r].id) } else { b.push_str("null") }
+    b.push_str(",\"length\":"); b.push_u64(acts.len())
+    b.push_str(",")
+    if found.space.get_cloned(root_of(k, state)) is .Some(root) { put_path<S, W>(mut b, map, m, root, acts) }
+    b.push_str("}")
+    emit(mut b)?
+}
+
+priv fn put_layers(mut b: std.bytes.Bytes, k: Book) {
+    b.push_str("[")
+    for d in 0..k.layer_start.len() {
+        let from = k.layer_start[d]
+        let to = if d + 1 < k.layer_start.len() { k.layer_start[d + 1] } else { k.known }
+        if d > 0 { b.push_str(",") }
+        b.push_str("["); b.push_u64(to - from); b.push_str(","); b.push_u64(if d < k.bad.len() { k.bad[d] } else { 0 }); b.push_str("]")
+    }
+    b.push_str("]")
+}
+
+// ---------------------------------------------------------------- can every state still finish?
+
+/// States from which no finished state can be reached. Only meaningful on a complete space.
+/// Returns (hopeless, first hopeless + 1, blocked only by a bound, first of those + 1).
+priv fn recovery<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, mut k: Book) -> (u64, u64, u64, u64) {
+    // The tree of first arrivals settles most states without any lookup.
+    let i = k.known
+    while i > 0 {
+        i -= 1
+        if k.good[i] && k.parent[i] != NONE { k.good[k.parent[i].to_u64()] = true }
+    }
+    let ids: Vec<u64> = []
+    let index: std.Map<S, u64> = std.Map.new<S, u64>()
+    for j in 0..k.known {
+        if !k.good[j] {
+            if found.space.get_cloned(j) is .Some(s) { index.insert(s, ids.len()); ids.push(j) }
+        }
+    }
+    if ids.len() == 0 { return (0, 0, 0, 0) }
+    let head: Vec<u64> = Vec.filled(ids.len(), 0)   // reversed transitions among the open states, linked lists
+    let next: Vec<u64> = [0]
+    let src: Vec<u64> = [0]
+    let state: Vec<u8> = Vec.filled(ids.len(), 0)   // 1 can finish, 2 blocked by a bound
+    let work: Vec<u64> = []
+    for u in 0..ids.len() {
+        let .Some(s) = found.space.get_cloned(ids[u]) else { continue }
+        for a in 0..m.steps.len() {
+            if state[u] == 1 { break }
+            if verify.Model.step(m, s, a.to_u16()) is .Some(t) {
+                match index.get_cloned(t) {
+                    .None => { state[u] = 1; work.push(u) },
+                    .Some(v) => { if v != u { next.push(head[v]); src.push(u); head[v] = next.len() - 1 } },
+                }
+            }
+        }
+    }
+    spread(mut state, mut work, head, next, src, 1)
+    for f in 0..k.full.len() {
+        if found.space.get_cloned(k.full[f].to_u64()) is .Some(s) {
+            if index.get_cloned(s) is .Some(u) { if state[u] == 0 { state[u] = 2; work.push(u) } }
+        }
+    }
+    spread(mut state, mut work, head, next, src, 2)
+    let out = (0u64, 0u64, 0u64, 0u64)
+    for u in 0..ids.len() {
+        if state[u] == 0 { out.0 += 1; if out.1 == 0 { out.1 = ids[u] + 1 } }
+        if state[u] == 2 { out.2 += 1; if out.3 == 0 { out.3 = ids[u] + 1 } }
+    }
+    out
+}
+priv fn spread(mut state: Vec<u8>, mut work: Vec<u64>, head: Vec<u64>, next: Vec<u64>, src: Vec<u64>, mark: u8) {
+    while (try work.pop()).ok() is .Some(v) {
+        let e = head[v]
+        while e != 0 {
+            let u = src[e]
+            if state[u] == 0 { state[u] = mark; work.push(u) }
+            e = next[e]
+        }
+    }
+}
+
+// ---------------------------------------------------------------- picture and export
+
+priv fn mark_with_parents(mut keep: Vec<bool>, k: Book, state: u64) -> u64 {
+    let added: u64 = 0
+    let cur = state
+    while !keep[cur] {
+        keep[cur] = true
+        added += 1
+        if k.parent[cur] == NONE { break }
+        cur = k.parent[cur].to_u64()
+    }
+    added
+}
+
+/// Real states with their real first-arrival links: the shortest paths to trouble first, then an even
+/// spread over all states, then an even spread over the layers. Closed under parents.
+priv fn pick_sample(k: Book, cap: u64, also: Vec<u64>) -> Vec<bool> {
+    let n = k.known
+    let keep: Vec<bool> = Vec.filled(n, false)
+    if n <= cap { for i in 0..n { keep[i] = true }; return keep }
+    let used: u64 = 0
+    for r in 0..k.hit.len() { if k.hit[r] > 0 { used += mark_with_parents(mut keep, k, k.hit[r] - 1) } }
+    for i in 0..also.len() { if also[i] > 0 { used += mark_with_parents(mut keep, k, also[i] - 1) } }
+    let longest = k.layer_start.len()
+    let half = cap / 2
+    let i: u64 = 0
+    // Largest jumps first, so that stopping early still leaves an even spread.
+    let jump = n
+    while jump > 1 && used + longest < half {
+        i = jump / 2
+        while i < n && used + longest < half { used += mark_with_parents(mut keep, k, i); i += jump }
+        jump = jump / 2
+    }
+    let round: u64 = 1
+    while used + longest < cap && round < 4096 {
+        let d = longest
+        while d > 0 && used + longest < cap {
+            d -= 1
+            let from = k.layer_start[d]
+            let to = if d + 1 < longest { k.layer_start[d + 1] } else { n }
+            used += mark_with_parents(mut keep, k, from + (round * 40503) % (to - from))
+        }
+        round += 1
+    }
+    keep
+}
+
+priv fn put_nodes<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(
+    map: Map<S, W>, m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, k: Book, keep: Vec<bool>, with_state: bool,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    for i in 0..k.known {
+        if !keep[i] { continue }
+        let .Some(s) = found.space.get_cloned(i) else { continue }
+        b.push_str("{\"t\":\"node\",\"id\":"); b.push_u64(i)
+        b.push_str(",\"depth\":"); b.push_u64(layer_of(k, i))
+        if k.parent[i] == NONE { b.push_str(",\"parent\":null,\"step\":null") } else {
+            b.push_str(",\"parent\":"); b.push_u64(k.parent[i].to_u64())
+            b.push_str(",\"step\":"); std.json.push_str(mut b, m.steps[k.via[i].to_u64()].id)
+        }
+        b.push_str(",\"bad\":")
+        let bad: Vec<str> = []
+        for r in 0..map.rules.len() { let broken = map.rules[r].broken; if broken(s) { bad.push(map.rules[r].id.clone()) } }
+        put_ids(mut b, bad)
+        if with_state { b.push_str(",\"state\":"); put_state<S, W>(mut b, map, s) }
+        b.push_str("}")
+        emit(mut b)?
+    }
+}
+
+/// Every state and, for every state and every step, what the map says: a new state, the same state,
+/// refused, or out of room. This is what a driver replays on real code.
+priv fn put_export<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(
+    map: Map<S, W>, m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, k: Book,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    let index: std.Map<S, u64> = std.Map.new<S, u64>()
+    for i in 0..k.known { if found.space.get_cloned(i) is .Some(s) { index.insert(s, i) } }
+    for i in 0..k.known {
+        let .Some(s) = found.space.get_cloned(i) else { continue }
+        let done = map.done
+        b.push_str("{\"t\":\"state\",\"id\":"); b.push_u64(i)
+        b.push_str(",\"depth\":"); b.push_u64(layer_of(k, i))
+        if k.parent[i] == NONE { b.push_str(",\"parent\":null,\"step\":null") } else {
+            b.push_str(",\"parent\":"); b.push_u64(k.parent[i].to_u64())
+            b.push_str(",\"step\":"); std.json.push_str(mut b, m.steps[k.via[i].to_u64()].id)
+        }
+        b.push_str(",\"done\":"); b.push_str(if done(s) { "true" } else { "false" })
+        b.push_str(",\"state\":"); put_state<S, W>(mut b, map, s)
+        b.push_str(",\"moves\":[")
+        for a in 0..m.steps.len() {
+            if a > 0 { b.push_str(",") }
+            let run = m.steps[a].run
+            let t = s.clone()
+            match run(mut t, m.world) {
+                .No => b.push_str("null"),
+                .Full(id) => std.json.push_str(mut b, id),
+                .Yes => match index.get_cloned(t) { .Some(j) => b.push_u64(j), .None => b.push_str("-1") },
+            }
+        }
+        b.push_str("]}")
+        emit(mut b)?
+    }
+}
+
+// ---------------------------------------------------------------- examples
+
+priv fn step_index<S, W>(m: Machine<S, W>, id: str) -> Option<u64> {
+    for i in 0..m.steps.len() { if m.steps[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Plays one written example from every start state and keeps the best try: the one that plays to the
+/// end, and among those (for a forbidden example) one that raises the alarm.
+priv fn play_example<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, e: Example) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let best_played: u64 = 0
+    let best_alarm = false
+    let best_all = false
+    let best_text = ""
+    let have = false
+    for z in 0..m.start.len() {
+        let cur = m.start[z].clone()
+        let alarm = false
+        let played: u64 = 0
+        let acts: Vec<u64> = []
+        for r in 0..map.rules.len() { if map.rules[r].id == e.rule { let broken = map.rules[r].broken; if broken(cur) { alarm = true } } }
+        for i in 0..e.steps.len() {
+            let .Some(a) = step_index<S, W>(m, e.steps[i]) else { break }
+            let .Some(n) = verify.Model.step(m, cur, a.to_u16()) else { break }
+            cur = n.clone()
+            played += 1
+            acts.push(a)
+            for r in 0..map.rules.len() { if map.rules[r].id == e.rule { let broken = map.rules[r].broken; if broken(cur) { alarm = true } } }
+        }
+        let all = played == e.steps.len()
+        let better = !have || (all && !best_all) || (all == best_all && (if e.allowed { best_alarm && !alarm } else { alarm && !best_alarm })) || (!all && !best_all && played > best_played)
+        if better {
+            have = true
+            best_played = played
+            best_alarm = alarm
+            best_all = all
+            let t = std.bytes.Bytes.new()
+            put_path<S, W>(mut t, map, m, m.start[z], acts)
+            best_text = t.to_str() ?? ""
+        }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"t\":\"example\",\"rule\":"); std.json.push_str(mut b, e.rule)
+    b.push_str(",\"kind\":"); b.push_str(if e.allowed { "\"allowed\"" } else { "\"forbidden\"" })
+    b.push_str(",\"played\":"); b.push_u64(best_played)
+    b.push_str(",\"of\":"); b.push_u64(e.steps.len())
+    b.push_str(",\"alarm\":"); b.push_str(if best_alarm { "true" } else { "false" })
+    if best_text.len() > 0 { b.push_str(","); b.push_str(best_text) }
+    b.push_str("}")
+    emit(mut b)?
+}
+
+// ---------------------------------------------------------------- where does it crash?
+
+/// A plain walk that writes down every step before it plays it. When a step stops the program, the
+/// last line names it, and the lines before give the way there. Slow, used only after a crash.
+priv fn locate<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, cap: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let seen: std.Map<S, u64> = std.Map.new<S, u64>()
+    let states: Vec<S> = []
+    for i in 0..m.start.len() { if !seen.contains(m.start[i]) { seen.insert(m.start[i].clone(), states.len()); states.push(m.start[i].clone()) } }
+    let b = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < states.len() && i < cap {
+        let s = states[i].clone()
+        b.push_str("{\"t\":\"asking\",\"state\":"); b.push_u64(i); b.push_str("}")
+        emit(mut b)?
+        for r in 0..map.rules.len() {
+            let broken = map.rules[r].broken
+            let _b = broken(s)
+            if map.rules[r].when is .Some(cond) { let _w = cond(s) }
+        }
+        let done = map.done
+        let _d = done(s)
+        put_state<S, W>(mut b, map, s)
+        b.clear()
+        for a in 0..m.steps.len() {
+            b.push_str("{\"t\":\"trying\",\"state\":"); b.push_u64(i); b.push_str(",\"step\":"); std.json.push_str(mut b, m.steps[a].id); b.push_str("}")
+            emit(mut b)?
+            if verify.Model.step(m, s, a.to_u16()) is .Some(n) {
+                if !seen.contains(n) {
+                    b.push_str("{\"t\":\"new\",\"id\":"); b.push_u64(states.len()); b.push_str("}")
+                    emit(mut b)?
+                    seen.insert(n.clone(), states.len())
+                    states.push(n.clone())
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+// ---------------------------------------------------------------- the program
+
+/// Reads the request. Main calls this first, because the switches decide the start states.
+pub fn begin() -> Request needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let q = Request { mode: "explore", knobs: Knobs { off: [], fixes: [], values: [], safeguards: [], planned: [], assumptions: [], bounds: [], missing: [] }, examples: [], max_states: 0, sample: 0, export: 0 }
+    let text = std.sys.Stdio.read_all_bytes(16777216)?.to_str() ?? ""
+    for line in text.lines() {
+        let w = line.trim().split(" ")
+        if w.len() < 2 { continue }
+        let n = std.num.parse_u64(w[1]) ?? 0
+        match w[0] {
+            "mode" => q.mode = w[1].clone(),
+            "off" => q.knobs.off.push(w[1].clone()),
+            "fix" => q.knobs.fixes.push(w[1].clone()),
+            "max_states" => q.max_states = n,
+            "sample" => q.sample = n,
+            "export" => q.export = n,
+            "bound" => if w.len() > 2 { q.knobs.values.push((w[1].clone(), (std.num.parse_u64(w[2]) ?? 0).to_u8())) },
+            "allowed" | "forbidden" => {
+                let steps: Vec<str> = []
+                for i in 2..w.len() { steps.push(w[i].clone()) }
+                q.examples.push(Example { rule: w[1].clone(), allowed: w[0] == "allowed", steps })
+            },
+            _ => {},
+        }
+    }
+    q
+}
+
+/// Answers one request about a map.
+pub fn run<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(q: Request, map: Map<S, W>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    let step_ids: Vec<str> = []
+    for i in 0..map.steps.len() { step_ids.push(map.steps[i].id.clone()) }
+    let rule_ids: Vec<str> = []
+    let when_ids: Vec<str> = []
+    for i in 0..map.rules.len() {
+        rule_ids.push(map.rules[i].id.clone())
+        if map.rules[i].when.is_some() { when_ids.push(map.rules[i].id.clone()) }
+    }
+    b.push_str("{\"t\":\"map\",\"steps\":"); put_ids(mut b, step_ids)
+    b.push_str(",\"rules\":"); put_ids(mut b, rule_ids)
+    b.push_str(",\"when\":"); put_ids(mut b, when_ids)
+    b.push_str(",\"safeguards\":"); put_ids(mut b, q.knobs.safeguards)
+    b.push_str(",\"planned\":"); put_ids(mut b, q.knobs.planned)
+    b.push_str(",\"assumptions\":"); put_ids(mut b, q.knobs.assumptions)
+    let bound_names: Vec<str> = []
+    for i in 0..q.knobs.bounds.len() { bound_names.push(q.knobs.bounds[i].0.clone()) }
+    b.push_str(",\"bounds\":"); put_ids(mut b, bound_names)
+    b.push_str(",\"missingBounds\":"); put_ids(mut b, q.knobs.missing)
+    let v = View { out: std.bytes.Bytes.new(), hidden: [], first: true }
+    let show = map.show
+    if map.start.get_cloned(0) is .Some(s) { show(s, mut v) }
+    b.push_str(",\"hidden\":"); put_ids(mut b, v.hidden)
+    b.push_str("}")
+    emit(mut b)?
+
+    let m = Machine<S, W> { world: map.world, start: map.start.clone(), steps: map.steps.clone() }
+    for i in 0..q.examples.len() { play_example<S, W>(map, m, q.examples[i])? }
+    if q.mode == "locate" { locate<S, W>(map, m, if q.max_states == 0 { 200000 } else { q.max_states })? }
+    if q.mode == "explore" { explore<S, W>(map, m, q)? }
+    b.push_str("{\"t\":\"end\"}")
+    emit(mut b)?
+}
+
+priv fn explore<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let k = Book {
+        parent: [], via: [], layer_start: [], good: [], full: [], expanded: 0, known: 0, edges: 0, changed: Vec.filled(m.steps.len(), 0),
+        ruled: 0, ruled_layer: 0, bad: [], hit: Vec.filled(map.rules.len() + 1, 0), when: Vec.filled(map.rules.len(), 0), open: 0,
+        bound_ids: [], bound_hits: [], stuck: 0, stuck_first: 0, stuck_full: 0, stuck_full_first: 0, mismatch: false, print: 0,
+    }
+    let cap = FIRST_STAGE
+    while true {
+        if q.max_states > 0 && cap > q.max_states { cap = q.max_states }
+        if stage<S, W>(map, m, q, mut k, cap)? { return }
+        cap = cap * 3
+    }
+}
+
+/// One stage. True when it was the last one.
+priv fn stage<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(map: Map<S, W>, m: Machine<S, W>, q: Request, mut k: Book, cap: u64) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"t\":\"stage\",\"upTo\":"); b.push_u64(cap); b.push_str("}")
+    emit(mut b)?
+    let found = verify.spec<Machine<S, W>, S, u16>(m.clone()).try_explore(.{ name: "map", max_states: .Some(cap) })
+    let complete = found.verdict is .Proved { .. }
+    let bounded = found.verdict is .Bounded { .. }
+    let last = complete || !bounded || cap == q.max_states
+    judge<S, W>(map, m, found, mut k, last)?
+    b.push_str("{\"t\":\"progress\",\"states\":"); b.push_u64(k.known)
+    b.push_str(",\"edges\":"); b.push_u64(k.edges)
+    b.push_str(",\"depth\":"); b.push_u64(if k.layer_start.len() == 0 { 0 } else { k.layer_start.len() - 1 })
+    b.push_str(",\"whole\":"); b.push_str(if complete { "true" } else { "false" })
+    b.push_str(",\"layers\":"); put_layers(mut b, k)
+    b.push_str("}")
+    emit(mut b)?
+    if !last { return false }
+
+    let back = if complete { recovery<S, W>(m, found, mut k) } else { (0u64, 0u64, 0u64, 0u64) }
+    let keep = pick_sample(k, q.sample, [k.stuck_first, k.stuck_full_first, back.1])
+    if q.sample > 0 { put_nodes<S, W>(map, m, found, k, keep, false)? }
+    if q.export > 0 {
+        if complete && k.known <= q.export { put_export<S, W>(map, m, found, k)? } else { b.push_str("{\"t\":\"export-skipped\"}"); emit(mut b)? }
+    }
+    if k.stuck_first > 0 { tell_place<S, W>("stuck", map, m, found, k, k.stuck_first - 1)? }
+    if k.stuck_full_first > 0 { tell_place<S, W>("stuck-at-bound", map, m, found, k, k.stuck_full_first - 1)? }
+    if back.1 > 0 { tell_place<S, W>("hopeless", map, m, found, k, back.1 - 1)? }
+
+    b.push_str("{\"t\":\"summary\",\"complete\":"); b.push_str(if complete { "true" } else { "false" })
+    b.push_str(",\"bounded\":"); b.push_str(if bounded { "true" } else { "false" })
+    b.push_str(",\"states\":"); b.push_u64(found.space.states_len())
+    b.push_str(",\"edges\":"); b.push_u64(found.space.generated_edges())
+    b.push_str(",\"depth\":"); b.push_u64(if k.layer_start.len() == 0 { 0 } else { k.layer_start.len() - 1 })
+    b.push_str(",\"mismatch\":"); b.push_str(if k.mismatch { "true" } else { "false" })
+    b.push_str(",\"print\":\""); b.push_u64(k.print); b.push_str("\"")
+    b.push_str(",\"expanded\":"); b.push_u64(k.expanded)
+    b.push_str(",\"changed\":"); put_nums(mut b, k.changed)
+    b.push_str(",\"when\":"); put_nums(mut b, k.when)
+    b.push_str(",\"control\":"); b.push_str(if k.hit[map.rules.len()] > 0 { "true" } else { "false" })
+    b.push_str(",\"open\":"); b.push_u64(k.open)
+    b.push_str(",\"boundIds\":"); put_ids(mut b, k.bound_ids)
+    b.push_str(",\"boundHits\":"); put_nums(mut b, k.bound_hits)
+    b.push_str(",\"stuck\":"); b.push_u64(k.stuck)
+    b.push_str(",\"stuckAtBound\":"); b.push_u64(k.stuck_full)
+    b.push_str(",\"hopeless\":"); b.push_u64(back.0)
+    b.push_str(",\"hopelessAtBound\":"); b.push_u64(back.2)
+    b.push_str("}")
+    emit(mut b)?
+    true
+}
+
+priv fn tell_place<S: std.Clone + std.Eq + std.Hash + std.Storable, W: std.Copy + std.Storable>(
+    kind: str, map: Map<S, W>, m: Machine<S, W>, found: verify.Explored<S, u16, verify.Exact<Machine<S, W>, S>>, k: Book, state: u64,
+) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"t\":\"place\",\"kind\":"); std.json.push_str(mut b, kind)
+    b.push_str(",")
+    if found.space.get_cloned(root_of(k, state)) is .Some(root) { put_path<S, W>(mut b, map, m, root, trail(k, state)) }
+    b.push_str("}")
+    emit(mut b)?
+}

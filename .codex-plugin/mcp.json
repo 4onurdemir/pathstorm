@@ -1,0 +1,1 @@
+{ "mcpServers": { "pathstorm": { "command": "pathstorm", "args": ["mcp"] } } }

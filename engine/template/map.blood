@@ -1,0 +1,118 @@
+namespace map
+
+// Example to replace: a coupon that may be used once, and two requests that arrive at the same time.
+// Keep the seven parts and their names; the tool calls them. Read docs/authoring.md first.
+
+// 1. THE STATE: what is stored, plus where each actor stands. Small numbers, bools and enums only.
+@derive(Eq, Hash, Copy, Show)
+pub enum Req { Idle, SawFree, Paid, Refused, Dead }
+
+@derive(Eq, Hash, Copy)
+pub struct State {
+    pub used: bool          // the coupon row in the database
+    pub discounts: u8       // how many orders got the discount
+    pub a: Req              // where request A stands in the code
+    pub b: Req
+    pub repeats: u8         // how often request A was sent again
+}
+
+// 2. THE SWITCHES: one line per safeguard, assumption and bound. The ids are the ids in map.json.
+@derive(Copy)
+pub struct World { pub lock: bool, pub tx: bool, pub no_reset: bool, pub max_repeats: u8 }
+
+pub fn switches(mut k: kit.Knobs) -> World {
+    World {
+        lock: k.safeguard("lock"),            // exists in the code; for a fix still to be written: k.planned("id")
+        tx: k.safeguard("tx"),
+        no_reset: k.assumption("no_reset"),   // believed, not enforced by the code
+        max_repeats: k.bound("max_repeats"),  // its number stands in map.json; it is a u8
+    }
+}
+
+// 3. WHERE IT STARTS. More than one start state is fine.
+pub fn start(_w: World) -> Vec<State> {
+    [State { used: false, discounts: 0, a: .Idle, b: .Idle, repeats: 0 }]
+}
+
+// 4. THE STEPS. Each gets its own copy `s`, changes it and answers .Yes, .No or .Full("bound id").
+//    Every place where another actor can come in between is a border between two steps.
+pub fn steps() -> Vec<kit.Step<State, World>> {
+    [
+        kit.step("a_read", a_read), kit.step("a_write", a_write), kit.step("a_dies", a_dies), kit.step("a_again", a_again),
+        kit.step("b_read", b_read), kit.step("b_write", b_write),
+        kit.step("reset", reset),
+    ]
+}
+
+// CouponController.php:12  SELECT used FROM coupons ... FOR UPDATE
+fn a_read(mut s: State, w: World) -> kit.Did {
+    if s.a != Req.Idle { return .No }
+    if w.lock && s.b == Req.SawFree { return .No }   // waits: request B holds the row lock
+    if s.used { s.a = .Refused } else { s.a = .SawFree }
+    .Yes
+}
+fn b_read(mut s: State, w: World) -> kit.Did {
+    if s.b != Req.Idle { return .No }
+    if w.lock && s.a == Req.SawFree { return .No }
+    if s.used { s.b = .Refused } else { s.b = .SawFree }
+    .Yes
+}
+// CouponController.php:19-20  UPDATE coupons SET used = 1; INSERT INTO discounts
+fn a_write(mut s: State, _w: World) -> kit.Did {
+    if s.a != Req.SawFree { return .No }
+    s.used = true
+    s.discounts += 1
+    s.a = .Paid
+    .Yes
+}
+fn b_write(mut s: State, _w: World) -> kit.Did {
+    if s.b != Req.SawFree { return .No }
+    s.used = true
+    s.discounts += 1
+    s.b = .Paid
+    .Yes
+}
+// The process of request A dies between its two writes. In one transaction nothing stays behind.
+fn a_dies(mut s: State, w: World) -> kit.Did {
+    if s.a != Req.SawFree { return .No }
+    if !w.tx { s.used = true }
+    s.a = .Dead
+    .Yes
+}
+fn a_again(mut s: State, w: World) -> kit.Did {
+    if s.a == Req.Idle || s.a == Req.SawFree { return .No }
+    if s.repeats >= w.max_repeats { return .Full("max_repeats") }   // never .No for a full bound
+    s.repeats += 1
+    s.a = .Idle
+    .Yes
+}
+// Somebody sets the coupon back by hand. The assumption says that this does not happen.
+fn reset(mut s: State, w: World) -> kit.Did {
+    if w.no_reset || !s.used { return .No }
+    s.used = false
+    .Yes
+}
+
+// 5. THE RULES: true means broken. Look at results (money, rows, files), never at a safeguard.
+pub fn rules() -> Vec<kit.Rule<State>> {
+    [
+        kit.rule("one_discount", { s => s.discounts > 1 }),
+        // rule_when(id, condition that has to occur at least once, broken)
+        kit.rule_when("refused_only_if_used", refused, { s => refused(s) && s.discounts == 0 }),
+    ]
+}
+fn refused(s: State) -> bool { s.a == Req.Refused || s.b == Req.Refused }
+
+// 6. FINISHED: true when nobody waits for anything any more. A state that is not finished and has no
+//    way on is reported as stuck.
+pub fn done(s: State) -> bool { answered(s.a) && answered(s.b) }
+fn answered(r: Req) -> bool { r == Req.Paid || r == Req.Refused || r == Req.Dead }
+
+// 7. THE PICTURE of a state, in words a reader understands.
+pub fn show(s: State, mut v: kit.View) {
+    v.flag("coupon used", s.used)
+    v.num("discounts", s.discounts)
+    v.name("request A", s.a)
+    v.name("request B", s.b)
+    v.num("A sent again", s.repeats)
+}

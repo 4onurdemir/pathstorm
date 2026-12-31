@@ -1,0 +1,87 @@
+# Started by hand. Makes a draft that only maintainers see. It creates no tag and publishes nothing to npm.
+name: Release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in package.json, without "v"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-draft
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check the version and take its notes from the changelog
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p out
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          const stop = (why) => { console.error(why); process.exit(1) }
+          const wanted = process.env.VERSION, { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+          if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(wanted) || wanted === '0.0.0') stop('not a version that can be released')
+          if (version !== wanted) stop(`package.json has ${version}`)
+          const part = readFileSync('CHANGELOG.md', 'utf8').split(/^## /m).find((p) => p.split(/\s/)[0] === wanted)
+          const notes = part?.split('\n').slice(1).join('\n').trim()
+          if (!notes) stop(`CHANGELOG.md has no notes under "## ${wanted}"`)
+          writeFileSync('out/notes.md', notes + '\n')
+          JS
+      - run: node scripts/check-public.mjs
+        env:
+          PATHSTORM_PRIVATE_NAMES: ${{ secrets.PATHSTORM_PRIVATE_NAMES }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix ui
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run build --prefix ui
+      - run: npm run engine -- setup
+      - run: npm run engine -- selftest
+      - run: npm test
+      - run: node scripts/check-public.mjs --pack
+      - name: Pack
+        run: |
+          npm pack --ignore-scripts --pack-destination out
+          cd out && shasum -a 256 ./*.tgz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  # The only job that can write, and it runs no code from the repository.
+  draft:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes-file out/notes.md out/*.tgz out/SHA256SUMS.txt

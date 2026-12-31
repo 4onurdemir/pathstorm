@@ -1,0 +1,8 @@
+{
+  "name": "pathstorm",
+  "owner": { "name": "Pathstorm" },
+  "description": "Model checking for coding agents.",
+  "plugins": [
+    { "name": "pathstorm", "source": "./", "description": "The skill and the MCP server. Needs the pathstorm command (see docs/install.md)." }
+  ]
+}

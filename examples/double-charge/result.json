@@ -1,0 +1,4580 @@
+{
+ "schema": 1,
+ "runId": "20261230-234156-7388d7",
+ "engine": {
+  "name": "blood",
+  "version": "0.0.28"
+ },
+ "map": {
+  "schema": 1,
+  "id": "double-charge",
+  "title": "One page through two doors",
+  "goal": "A page that is asked for in two places at once is converted and paid once.",
+  "language": "en",
+  "actors": [
+   {
+    "id": "editor",
+    "label": "Editor (door A)",
+    "kind": "person"
+   },
+   {
+    "id": "batch",
+    "label": "Batch screen (door B)",
+    "kind": "service"
+   },
+   {
+    "id": "worker",
+    "label": "Worker",
+    "kind": "job"
+   }
+  ],
+  "steps": [
+   {
+    "id": "a_asks",
+    "label": "The editor asks for the page",
+    "actor": "editor",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 10
+     }
+    ]
+   },
+   {
+    "id": "a_launches",
+    "label": "The editor's request puts its job into the queue",
+    "actor": "editor",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 18
+     }
+    ]
+   },
+   {
+    "id": "a_dies",
+    "label": "The editor's request dies before its job is in the queue",
+    "actor": "editor",
+    "kind": "fault",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 18
+     }
+    ]
+   },
+   {
+    "id": "a_polls",
+    "label": "The editor hears that its job is over",
+    "actor": "editor",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 29
+     }
+    ]
+   },
+   {
+    "id": "a_gives_up",
+    "label": "The editor notices after five minutes that its job never reached the queue",
+    "actor": "editor",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 32
+     }
+    ]
+   },
+   {
+    "id": "a_cancels",
+    "label": "The user cancels in the editor",
+    "actor": "editor",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 38
+     }
+    ]
+   },
+   {
+    "id": "a_leaves",
+    "label": "The user closes the editor",
+    "actor": "editor",
+    "kind": "fault",
+    "refs": []
+   },
+   {
+    "id": "b_asks",
+    "label": "The batch screen asks for the page",
+    "actor": "batch",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 10
+     }
+    ]
+   },
+   {
+    "id": "b_launches",
+    "label": "The batch screen's request puts its job into the queue",
+    "actor": "batch",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 18
+     }
+    ]
+   },
+   {
+    "id": "b_dies",
+    "label": "The batch screen's request dies before its job is in the queue",
+    "actor": "batch",
+    "kind": "fault",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 18
+     }
+    ]
+   },
+   {
+    "id": "b_polls",
+    "label": "The batch screen hears that its job is over",
+    "actor": "batch",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 29
+     }
+    ]
+   },
+   {
+    "id": "b_gives_up",
+    "label": "The batch screen notices after five minutes that its job never reached the queue",
+    "actor": "batch",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 32
+     }
+    ]
+   },
+   {
+    "id": "job_a_finishes",
+    "label": "The editor's job is finished and one credit is charged",
+    "actor": "worker",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 25
+     }
+    ]
+   },
+   {
+    "id": "job_b_finishes",
+    "label": "The batch screen's job is finished and one credit is charged",
+    "actor": "worker",
+    "kind": "normal",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 25
+     }
+    ]
+   },
+   {
+    "id": "job_a_is_lost",
+    "label": "The queue loses the editor's job",
+    "actor": "worker",
+    "kind": "fault",
+    "refs": [],
+    "offReason": "Impossible while the assumption queued_jobs_finish holds."
+   },
+   {
+    "id": "job_b_is_lost",
+    "label": "The queue loses the batch screen's job",
+    "actor": "worker",
+    "kind": "fault",
+    "refs": [],
+    "offReason": "Impossible while the assumption queued_jobs_finish holds."
+   }
+  ],
+  "rules": [
+   {
+    "id": "charged_once",
+    "text": "If one page is charged twice, that is a bug.",
+    "harm": "The customer pays twice for one page.",
+    "source": [
+     {
+      "kind": "doc",
+      "quote": "Each page costs one credit, however often you open it."
+     }
+    ],
+    "allowed": [
+     "a_asks",
+     "a_launches",
+     "job_a_finishes",
+     "a_polls",
+     "b_asks"
+    ],
+    "forbidden": [
+     "a_asks",
+     "b_asks",
+     "a_launches",
+     "b_launches",
+     "job_a_finishes",
+     "job_b_finishes"
+    ],
+    "when": "a page was charged"
+   },
+   {
+    "id": "page_not_taken_away",
+    "text": "If a page fails in one place because of what happened in the other place, that is a bug.",
+    "harm": "The customer does not get a page they are still waiting for.",
+    "source": [
+     {
+      "kind": "doc",
+      "quote": "Cancel stops your own request."
+     }
+    ],
+    "allowed": [
+     "a_asks",
+     "a_cancels",
+     "b_asks",
+     "b_launches",
+     "job_b_finishes",
+     "b_polls"
+    ],
+    "forbidden": [
+     "a_asks",
+     "b_asks",
+     "a_cancels",
+     "b_polls"
+    ],
+    "when": "the user cancelled in the editor"
+   },
+   {
+    "id": "cancelled_is_free",
+    "text": "If the user is told \"cancelled\" and pays anyway, that is a bug.",
+    "harm": "The customer pays for a page they cancelled.",
+    "source": [
+     {
+      "kind": "doc",
+      "quote": "A cancelled page costs nothing."
+     }
+    ],
+    "allowed": [
+     "a_asks",
+     "a_cancels"
+    ],
+    "forbidden": [
+     "a_asks",
+     "a_launches",
+     "job_a_finishes",
+     "a_cancels"
+    ],
+    "when": "the user cancelled in the editor"
+   }
+  ],
+  "safeguards": [
+   {
+    "id": "done_is_free",
+    "label": "A page that was converted before is not converted again",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 8
+     }
+    ]
+   },
+   {
+    "id": "cancel_checks",
+    "label": "Cancel only closes a job that is not finished yet",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 39
+     }
+    ]
+   },
+   {
+    "id": "reuse",
+    "label": "First idea: join a job for the same page that is already open or running",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 10
+     }
+    ],
+    "planned": true
+   },
+   {
+    "id": "count_waiters",
+    "label": "Cancel closes the job only when nobody else waits for it",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 39
+     }
+    ],
+    "planned": true
+   },
+   {
+    "id": "take_over",
+    "label": "Whoever waits puts a job into the queue whose launch died",
+    "refs": [
+     {
+      "file": "examples/double-charge/code/convert.ts",
+      "line": 32
+     }
+    ],
+    "planned": true
+   }
+  ],
+  "assumptions": [
+   {
+    "id": "queued_jobs_finish",
+    "text": "A job that is in the queue is finished at some point."
+   }
+  ],
+  "bounds": [
+   {
+    "id": "asks",
+    "label": "How often each place asks for the page",
+    "value": 2,
+    "why": "The second ask meets what the first one left behind."
+   }
+  ],
+  "willTry": [
+   "both places at every moment",
+   "a cancel while the other place waits",
+   "a request that dies before its job is queued",
+   "the user closes the editor"
+  ],
+  "notCovered": [
+   "different settings for the same page",
+   "more than two places at once",
+   "the price itself",
+   "whether a page always arrives, only whether it can"
+  ]
+ },
+ "mapHash": "57a283413ac03ea0db8a46fa1466f6091ba97e4cb7efbb5bc0aa460e8a6ad128",
+ "startedAt": "2026-12-30T23:41:56.369Z",
+ "finishedAt": "2026-12-30T23:41:56.492Z",
+ "explorations": [
+  {
+   "variant": "before",
+   "verdict": "POSSIBLE_BUG",
+   "reason": "broken: \"charged_once\"",
+   "states": 349,
+   "edges": 786,
+   "depth": 13,
+   "elapsedMs": 5,
+   "layers": [
+    {
+     "depth": 0,
+     "states": 1,
+     "bad": 0
+    },
+    {
+     "depth": 1,
+     "states": 2,
+     "bad": 0
+    },
+    {
+     "depth": 2,
+     "states": 7,
+     "bad": 0
+    },
+    {
+     "depth": 3,
+     "states": 14,
+     "bad": 0
+    },
+    {
+     "depth": 4,
+     "states": 26,
+     "bad": 0
+    },
+    {
+     "depth": 5,
+     "states": 38,
+     "bad": 0
+    },
+    {
+     "depth": 6,
+     "states": 45,
+     "bad": 1
+    },
+    {
+     "depth": 7,
+     "states": 53,
+     "bad": 3
+    },
+    {
+     "depth": 8,
+     "states": 51,
+     "bad": 3
+    },
+    {
+     "depth": 9,
+     "states": 44,
+     "bad": 4
+    },
+    {
+     "depth": 10,
+     "states": 36,
+     "bad": 5
+    },
+    {
+     "depth": 11,
+     "states": 21,
+     "bad": 3
+    },
+    {
+     "depth": 12,
+     "states": 9,
+     "bad": 3
+    },
+    {
+     "depth": 13,
+     "states": 2,
+     "bad": 2
+    }
+   ],
+   "sample": {
+    "nodes": [
+     {
+      "id": 0,
+      "depth": 0,
+      "parent": null,
+      "step": null,
+      "bad": []
+     },
+     {
+      "id": 1,
+      "depth": 1,
+      "parent": 0,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 2,
+      "depth": 1,
+      "parent": 0,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 3,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_launches",
+      "bad": []
+     },
+     {
+      "id": 4,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_dies",
+      "bad": []
+     },
+     {
+      "id": 5,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 6,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 7,
+      "depth": 2,
+      "parent": 1,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 8,
+      "depth": 2,
+      "parent": 2,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 9,
+      "depth": 2,
+      "parent": 2,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 10,
+      "depth": 3,
+      "parent": 3,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 11,
+      "depth": 3,
+      "parent": 3,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 12,
+      "depth": 3,
+      "parent": 3,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 13,
+      "depth": 3,
+      "parent": 4,
+      "step": "a_gives_up",
+      "bad": []
+     },
+     {
+      "id": 14,
+      "depth": 3,
+      "parent": 4,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 15,
+      "depth": 3,
+      "parent": 4,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 16,
+      "depth": 3,
+      "parent": 4,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 17,
+      "depth": 3,
+      "parent": 5,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 18,
+      "depth": 3,
+      "parent": 5,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 19,
+      "depth": 3,
+      "parent": 6,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 20,
+      "depth": 3,
+      "parent": 7,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 21,
+      "depth": 3,
+      "parent": 7,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 22,
+      "depth": 3,
+      "parent": 8,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 23,
+      "depth": 3,
+      "parent": 9,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 24,
+      "depth": 4,
+      "parent": 10,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 25,
+      "depth": 4,
+      "parent": 10,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 26,
+      "depth": 4,
+      "parent": 11,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 27,
+      "depth": 4,
+      "parent": 11,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 28,
+      "depth": 4,
+      "parent": 11,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 29,
+      "depth": 4,
+      "parent": 12,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 30,
+      "depth": 4,
+      "parent": 12,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 31,
+      "depth": 4,
+      "parent": 13,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 32,
+      "depth": 4,
+      "parent": 14,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 33,
+      "depth": 4,
+      "parent": 15,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 34,
+      "depth": 4,
+      "parent": 16,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 35,
+      "depth": 4,
+      "parent": 16,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 36,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_launches",
+      "bad": []
+     },
+     {
+      "id": 37,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_dies",
+      "bad": []
+     },
+     {
+      "id": 38,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 39,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 40,
+      "depth": 4,
+      "parent": 17,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 41,
+      "depth": 4,
+      "parent": 18,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 42,
+      "depth": 4,
+      "parent": 18,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 43,
+      "depth": 4,
+      "parent": 19,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 44,
+      "depth": 4,
+      "parent": 19,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 45,
+      "depth": 4,
+      "parent": 20,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 46,
+      "depth": 4,
+      "parent": 21,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 47,
+      "depth": 4,
+      "parent": 22,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 48,
+      "depth": 4,
+      "parent": 22,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 49,
+      "depth": 4,
+      "parent": 23,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 50,
+      "depth": 5,
+      "parent": 24,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 51,
+      "depth": 5,
+      "parent": 24,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 52,
+      "depth": 5,
+      "parent": 24,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 53,
+      "depth": 5,
+      "parent": 25,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 54,
+      "depth": 5,
+      "parent": 26,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 55,
+      "depth": 5,
+      "parent": 26,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 56,
+      "depth": 5,
+      "parent": 27,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 57,
+      "depth": 5,
+      "parent": 27,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 58,
+      "depth": 5,
+      "parent": 28,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 59,
+      "depth": 5,
+      "parent": 29,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 60,
+      "depth": 5,
+      "parent": 31,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 61,
+      "depth": 5,
+      "parent": 31,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 62,
+      "depth": 5,
+      "parent": 32,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 63,
+      "depth": 5,
+      "parent": 32,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 64,
+      "depth": 5,
+      "parent": 33,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 65,
+      "depth": 5,
+      "parent": 33,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 66,
+      "depth": 5,
+      "parent": 34,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 67,
+      "depth": 5,
+      "parent": 35,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 68,
+      "depth": 5,
+      "parent": 36,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 69,
+      "depth": 5,
+      "parent": 36,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 70,
+      "depth": 5,
+      "parent": 36,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 71,
+      "depth": 5,
+      "parent": 37,
+      "step": "a_gives_up",
+      "bad": []
+     },
+     {
+      "id": 72,
+      "depth": 5,
+      "parent": 37,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 73,
+      "depth": 5,
+      "parent": 37,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 74,
+      "depth": 5,
+      "parent": 37,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 75,
+      "depth": 5,
+      "parent": 38,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 76,
+      "depth": 5,
+      "parent": 39,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 77,
+      "depth": 5,
+      "parent": 40,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 78,
+      "depth": 5,
+      "parent": 40,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 79,
+      "depth": 5,
+      "parent": 41,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 80,
+      "depth": 5,
+      "parent": 42,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 81,
+      "depth": 5,
+      "parent": 43,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 82,
+      "depth": 5,
+      "parent": 44,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 83,
+      "depth": 5,
+      "parent": 45,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 84,
+      "depth": 5,
+      "parent": 46,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 85,
+      "depth": 5,
+      "parent": 47,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 86,
+      "depth": 5,
+      "parent": 49,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 87,
+      "depth": 5,
+      "parent": 49,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 88,
+      "depth": 6,
+      "parent": 50,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 89,
+      "depth": 6,
+      "parent": 50,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 90,
+      "depth": 6,
+      "parent": 51,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 91,
+      "depth": 6,
+      "parent": 51,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 92,
+      "depth": 6,
+      "parent": 54,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 93,
+      "depth": 6,
+      "parent": 54,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 94,
+      "depth": 6,
+      "parent": 55,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 95,
+      "depth": 6,
+      "parent": 56,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 96,
+      "depth": 6,
+      "parent": 56,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 97,
+      "depth": 6,
+      "parent": 57,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 98,
+      "depth": 6,
+      "parent": 60,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 99,
+      "depth": 6,
+      "parent": 61,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 100,
+      "depth": 6,
+      "parent": 62,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 101,
+      "depth": 6,
+      "parent": 63,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 102,
+      "depth": 6,
+      "parent": 64,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 103,
+      "depth": 6,
+      "parent": 65,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 104,
+      "depth": 6,
+      "parent": 66,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 105,
+      "depth": 6,
+      "parent": 67,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 106,
+      "depth": 6,
+      "parent": 68,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 107,
+      "depth": 6,
+      "parent": 68,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 108,
+      "depth": 6,
+      "parent": 69,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 109,
+      "depth": 6,
+      "parent": 69,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 110,
+      "depth": 6,
+      "parent": 69,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 111,
+      "depth": 6,
+      "parent": 70,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 112,
+      "depth": 6,
+      "parent": 70,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 113,
+      "depth": 6,
+      "parent": 71,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 114,
+      "depth": 6,
+      "parent": 72,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 115,
+      "depth": 6,
+      "parent": 73,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 116,
+      "depth": 6,
+      "parent": 74,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 117,
+      "depth": 6,
+      "parent": 74,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 118,
+      "depth": 6,
+      "parent": 75,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 119,
+      "depth": 6,
+      "parent": 75,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 120,
+      "depth": 6,
+      "parent": 76,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 121,
+      "depth": 6,
+      "parent": 76,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 122,
+      "depth": 6,
+      "parent": 77,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 123,
+      "depth": 6,
+      "parent": 78,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 124,
+      "depth": 6,
+      "parent": 79,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 125,
+      "depth": 6,
+      "parent": 79,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 126,
+      "depth": 6,
+      "parent": 80,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 127,
+      "depth": 6,
+      "parent": 81,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 128,
+      "depth": 6,
+      "parent": 82,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 129,
+      "depth": 6,
+      "parent": 84,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 130,
+      "depth": 6,
+      "parent": 84,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 131,
+      "depth": 6,
+      "parent": 86,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 132,
+      "depth": 6,
+      "parent": 87,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 133,
+      "depth": 7,
+      "parent": 88,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 134,
+      "depth": 7,
+      "parent": 89,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 135,
+      "depth": 7,
+      "parent": 90,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 136,
+      "depth": 7,
+      "parent": 90,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 137,
+      "depth": 7,
+      "parent": 92,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 138,
+      "depth": 7,
+      "parent": 93,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 139,
+      "depth": 7,
+      "parent": 95,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 140,
+      "depth": 7,
+      "parent": 95,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 141,
+      "depth": 7,
+      "parent": 95,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 142,
+      "depth": 7,
+      "parent": 96,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 143,
+      "depth": 7,
+      "parent": 96,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 144,
+      "depth": 7,
+      "parent": 98,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 145,
+      "depth": 7,
+      "parent": 98,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 146,
+      "depth": 7,
+      "parent": 99,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 147,
+      "depth": 7,
+      "parent": 100,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 148,
+      "depth": 7,
+      "parent": 101,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 149,
+      "depth": 7,
+      "parent": 102,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 150,
+      "depth": 7,
+      "parent": 103,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 151,
+      "depth": 7,
+      "parent": 105,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 152,
+      "depth": 7,
+      "parent": 105,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 153,
+      "depth": 7,
+      "parent": 106,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 154,
+      "depth": 7,
+      "parent": 106,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 155,
+      "depth": 7,
+      "parent": 106,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 156,
+      "depth": 7,
+      "parent": 107,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 157,
+      "depth": 7,
+      "parent": 108,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 158,
+      "depth": 7,
+      "parent": 108,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 159,
+      "depth": 7,
+      "parent": 109,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 160,
+      "depth": 7,
+      "parent": 109,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 161,
+      "depth": 7,
+      "parent": 110,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 162,
+      "depth": 7,
+      "parent": 111,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 163,
+      "depth": 7,
+      "parent": 113,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 164,
+      "depth": 7,
+      "parent": 113,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 165,
+      "depth": 7,
+      "parent": 114,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 166,
+      "depth": 7,
+      "parent": 114,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 167,
+      "depth": 7,
+      "parent": 115,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 168,
+      "depth": 7,
+      "parent": 115,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 169,
+      "depth": 7,
+      "parent": 116,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 170,
+      "depth": 7,
+      "parent": 117,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 171,
+      "depth": 7,
+      "parent": 118,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 172,
+      "depth": 7,
+      "parent": 119,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 173,
+      "depth": 7,
+      "parent": 120,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 174,
+      "depth": 7,
+      "parent": 121,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 175,
+      "depth": 7,
+      "parent": 122,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 176,
+      "depth": 7,
+      "parent": 123,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 177,
+      "depth": 7,
+      "parent": 124,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 178,
+      "depth": 7,
+      "parent": 126,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 179,
+      "depth": 7,
+      "parent": 126,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 180,
+      "depth": 7,
+      "parent": 128,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 181,
+      "depth": 7,
+      "parent": 128,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 182,
+      "depth": 7,
+      "parent": 129,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 183,
+      "depth": 7,
+      "parent": 130,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 184,
+      "depth": 7,
+      "parent": 131,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 185,
+      "depth": 7,
+      "parent": 131,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 186,
+      "depth": 8,
+      "parent": 133,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 187,
+      "depth": 8,
+      "parent": 135,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 188,
+      "depth": 8,
+      "parent": 135,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 189,
+      "depth": 8,
+      "parent": 135,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 190,
+      "depth": 8,
+      "parent": 136,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 191,
+      "depth": 8,
+      "parent": 137,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 192,
+      "depth": 8,
+      "parent": 139,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 193,
+      "depth": 8,
+      "parent": 139,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 194,
+      "depth": 8,
+      "parent": 140,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 195,
+      "depth": 8,
+      "parent": 140,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 196,
+      "depth": 8,
+      "parent": 141,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 197,
+      "depth": 8,
+      "parent": 142,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 198,
+      "depth": 8,
+      "parent": 144,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 199,
+      "depth": 8,
+      "parent": 146,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 200,
+      "depth": 8,
+      "parent": 146,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 201,
+      "depth": 8,
+      "parent": 148,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 202,
+      "depth": 8,
+      "parent": 148,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 203,
+      "depth": 8,
+      "parent": 150,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 204,
+      "depth": 8,
+      "parent": 150,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 205,
+      "depth": 8,
+      "parent": 151,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 206,
+      "depth": 8,
+      "parent": 152,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 207,
+      "depth": 8,
+      "parent": 153,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 208,
+      "depth": 8,
+      "parent": 153,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 209,
+      "depth": 8,
+      "parent": 154,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 210,
+      "depth": 8,
+      "parent": 154,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 211,
+      "depth": 8,
+      "parent": 157,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 212,
+      "depth": 8,
+      "parent": 157,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 213,
+      "depth": 8,
+      "parent": 158,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 214,
+      "depth": 8,
+      "parent": 159,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 215,
+      "depth": 8,
+      "parent": 159,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 216,
+      "depth": 8,
+      "parent": 160,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 217,
+      "depth": 8,
+      "parent": 163,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 218,
+      "depth": 8,
+      "parent": 164,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 219,
+      "depth": 8,
+      "parent": 165,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 220,
+      "depth": 8,
+      "parent": 166,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 221,
+      "depth": 8,
+      "parent": 167,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 222,
+      "depth": 8,
+      "parent": 168,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 223,
+      "depth": 8,
+      "parent": 169,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 224,
+      "depth": 8,
+      "parent": 170,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 225,
+      "depth": 8,
+      "parent": 171,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 226,
+      "depth": 8,
+      "parent": 172,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 227,
+      "depth": 8,
+      "parent": 173,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 228,
+      "depth": 8,
+      "parent": 174,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 229,
+      "depth": 8,
+      "parent": 176,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 230,
+      "depth": 8,
+      "parent": 176,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 231,
+      "depth": 8,
+      "parent": 178,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 232,
+      "depth": 8,
+      "parent": 179,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 233,
+      "depth": 8,
+      "parent": 180,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 234,
+      "depth": 8,
+      "parent": 181,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 235,
+      "depth": 8,
+      "parent": 182,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 236,
+      "depth": 8,
+      "parent": 184,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 237,
+      "depth": 9,
+      "parent": 187,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 238,
+      "depth": 9,
+      "parent": 187,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 239,
+      "depth": 9,
+      "parent": 188,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 240,
+      "depth": 9,
+      "parent": 188,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 241,
+      "depth": 9,
+      "parent": 192,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 242,
+      "depth": 9,
+      "parent": 192,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 243,
+      "depth": 9,
+      "parent": 193,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 244,
+      "depth": 9,
+      "parent": 194,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 245,
+      "depth": 9,
+      "parent": 195,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 246,
+      "depth": 9,
+      "parent": 199,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 247,
+      "depth": 9,
+      "parent": 200,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 248,
+      "depth": 9,
+      "parent": 201,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 249,
+      "depth": 9,
+      "parent": 202,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 250,
+      "depth": 9,
+      "parent": 203,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 251,
+      "depth": 9,
+      "parent": 204,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 252,
+      "depth": 9,
+      "parent": 205,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 253,
+      "depth": 9,
+      "parent": 207,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 254,
+      "depth": 9,
+      "parent": 208,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 255,
+      "depth": 9,
+      "parent": 209,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 256,
+      "depth": 9,
+      "parent": 209,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 257,
+      "depth": 9,
+      "parent": 211,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 258,
+      "depth": 9,
+      "parent": 212,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 259,
+      "depth": 9,
+      "parent": 214,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 260,
+      "depth": 9,
+      "parent": 214,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 261,
+      "depth": 9,
+      "parent": 214,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 262,
+      "depth": 9,
+      "parent": 215,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 263,
+      "depth": 9,
+      "parent": 215,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 264,
+      "depth": 9,
+      "parent": 217,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 265,
+      "depth": 9,
+      "parent": 218,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 266,
+      "depth": 9,
+      "parent": 219,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 267,
+      "depth": 9,
+      "parent": 220,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 268,
+      "depth": 9,
+      "parent": 221,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 269,
+      "depth": 9,
+      "parent": 222,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 270,
+      "depth": 9,
+      "parent": 224,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 271,
+      "depth": 9,
+      "parent": 224,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 272,
+      "depth": 9,
+      "parent": 226,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 273,
+      "depth": 9,
+      "parent": 226,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 274,
+      "depth": 9,
+      "parent": 228,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 275,
+      "depth": 9,
+      "parent": 228,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 276,
+      "depth": 9,
+      "parent": 229,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 277,
+      "depth": 9,
+      "parent": 230,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 278,
+      "depth": 9,
+      "parent": 231,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 279,
+      "depth": 9,
+      "parent": 231,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 280,
+      "depth": 9,
+      "parent": 233,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 281,
+      "depth": 10,
+      "parent": 237,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 282,
+      "depth": 10,
+      "parent": 238,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 283,
+      "depth": 10,
+      "parent": 239,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 284,
+      "depth": 10,
+      "parent": 241,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 285,
+      "depth": 10,
+      "parent": 242,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 286,
+      "depth": 10,
+      "parent": 244,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 287,
+      "depth": 10,
+      "parent": 246,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 288,
+      "depth": 10,
+      "parent": 246,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 289,
+      "depth": 10,
+      "parent": 248,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 290,
+      "depth": 10,
+      "parent": 250,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 291,
+      "depth": 10,
+      "parent": 253,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 292,
+      "depth": 10,
+      "parent": 255,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 293,
+      "depth": 10,
+      "parent": 255,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 294,
+      "depth": 10,
+      "parent": 255,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 295,
+      "depth": 10,
+      "parent": 256,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 296,
+      "depth": 10,
+      "parent": 257,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 297,
+      "depth": 10,
+      "parent": 259,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 298,
+      "depth": 10,
+      "parent": 259,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 299,
+      "depth": 10,
+      "parent": 260,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 300,
+      "depth": 10,
+      "parent": 260,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 301,
+      "depth": 10,
+      "parent": 261,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 302,
+      "depth": 10,
+      "parent": 262,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 303,
+      "depth": 10,
+      "parent": 265,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 304,
+      "depth": 10,
+      "parent": 265,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 305,
+      "depth": 10,
+      "parent": 267,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 306,
+      "depth": 10,
+      "parent": 267,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 307,
+      "depth": 10,
+      "parent": 269,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 308,
+      "depth": 10,
+      "parent": 269,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 309,
+      "depth": 10,
+      "parent": 270,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 310,
+      "depth": 10,
+      "parent": 271,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 311,
+      "depth": 10,
+      "parent": 272,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 312,
+      "depth": 10,
+      "parent": 273,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 313,
+      "depth": 10,
+      "parent": 274,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 314,
+      "depth": 10,
+      "parent": 275,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 315,
+      "depth": 10,
+      "parent": 276,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 316,
+      "depth": 10,
+      "parent": 278,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 317,
+      "depth": 11,
+      "parent": 281,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 318,
+      "depth": 11,
+      "parent": 284,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 319,
+      "depth": 11,
+      "parent": 287,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 320,
+      "depth": 11,
+      "parent": 292,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 321,
+      "depth": 11,
+      "parent": 292,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 322,
+      "depth": 11,
+      "parent": 293,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 323,
+      "depth": 11,
+      "parent": 293,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 324,
+      "depth": 11,
+      "parent": 297,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 325,
+      "depth": 11,
+      "parent": 297,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 326,
+      "depth": 11,
+      "parent": 298,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 327,
+      "depth": 11,
+      "parent": 299,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 328,
+      "depth": 11,
+      "parent": 300,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 329,
+      "depth": 11,
+      "parent": 303,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 330,
+      "depth": 11,
+      "parent": 304,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 331,
+      "depth": 11,
+      "parent": 305,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 332,
+      "depth": 11,
+      "parent": 306,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 333,
+      "depth": 11,
+      "parent": 307,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 334,
+      "depth": 11,
+      "parent": 308,
+      "step": "b_gives_up",
+      "bad": []
+     },
+     {
+      "id": 335,
+      "depth": 11,
+      "parent": 309,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 336,
+      "depth": 11,
+      "parent": 311,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 337,
+      "depth": 11,
+      "parent": 313,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 338,
+      "depth": 12,
+      "parent": 320,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 339,
+      "depth": 12,
+      "parent": 321,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 340,
+      "depth": 12,
+      "parent": 322,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 341,
+      "depth": 12,
+      "parent": 324,
+      "step": "job_b_finishes",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 342,
+      "depth": 12,
+      "parent": 325,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 343,
+      "depth": 12,
+      "parent": 327,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 344,
+      "depth": 12,
+      "parent": 329,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 345,
+      "depth": 12,
+      "parent": 331,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 346,
+      "depth": 12,
+      "parent": 333,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 347,
+      "depth": 13,
+      "parent": 338,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     },
+     {
+      "id": 348,
+      "depth": 13,
+      "parent": 341,
+      "step": "b_polls",
+      "bad": [
+       "charged_once"
+      ]
+     }
+    ],
+    "total": 349
+   },
+   "rules": [
+    {
+     "id": "charged_once",
+     "outcome": "broken",
+     "whenSeen": true,
+     "path": [
+      {
+       "step": "a_asks",
+       "actor": "editor",
+       "label": "The editor asks for the page",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Idle",
+        "batch waits for": "nothing",
+        "editor's job": "Opened",
+        "batch's job": "None",
+        "launch died": false,
+        "credits charged": 0
+       },
+       "changed": [
+        "editor",
+        "editor waits for",
+        "editor's job"
+       ]
+      },
+      {
+       "step": "a_launches",
+       "actor": "editor",
+       "label": "The editor's request puts its job into the queue",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Idle",
+        "batch waits for": "nothing",
+        "editor's job": "Running",
+        "batch's job": "None",
+        "launch died": false,
+        "credits charged": 0
+       },
+       "changed": [
+        "editor's job"
+       ]
+      },
+      {
+       "step": "b_asks",
+       "actor": "batch",
+       "label": "The batch screen asks for the page",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Waiting",
+        "batch waits for": "batch's job",
+        "editor's job": "Running",
+        "batch's job": "Opened",
+        "launch died": false,
+        "credits charged": 0
+       },
+       "changed": [
+        "batch",
+        "batch waits for",
+        "batch's job"
+       ]
+      },
+      {
+       "step": "b_launches",
+       "actor": "batch",
+       "label": "The batch screen's request puts its job into the queue",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Waiting",
+        "batch waits for": "batch's job",
+        "editor's job": "Running",
+        "batch's job": "Running",
+        "launch died": false,
+        "credits charged": 0
+       },
+       "changed": [
+        "batch's job"
+       ]
+      },
+      {
+       "step": "job_a_finishes",
+       "actor": "worker",
+       "label": "The editor's job is finished and one credit is charged",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Waiting",
+        "batch waits for": "batch's job",
+        "editor's job": "Done",
+        "batch's job": "Running",
+        "launch died": false,
+        "credits charged": 1
+       },
+       "changed": [
+        "editor's job",
+        "credits charged"
+       ]
+      },
+      {
+       "step": "job_b_finishes",
+       "actor": "worker",
+       "label": "The batch screen's job is finished and one credit is charged",
+       "state": {
+        "editor": "Waiting",
+        "editor waits for": "editor's job",
+        "batch": "Waiting",
+        "batch waits for": "batch's job",
+        "editor's job": "Done",
+        "batch's job": "Done",
+        "launch died": false,
+        "credits charged": 2
+       },
+       "changed": [
+        "batch's job",
+        "credits charged"
+       ]
+      }
+     ],
+     "start": {
+      "editor": "Idle",
+      "editor waits for": "nothing",
+      "batch": "Idle",
+      "batch waits for": "nothing",
+      "editor's job": "None",
+      "batch's job": "None",
+      "launch died": false,
+      "credits charged": 0
+     }
+    },
+    {
+     "id": "page_not_taken_away",
+     "outcome": "held",
+     "whenSeen": true
+    },
+    {
+     "id": "cancelled_is_free",
+     "outcome": "held",
+     "whenSeen": true
+    }
+   ],
+   "steps": [
+    {
+     "id": "a_asks",
+     "changedState": 52
+    },
+    {
+     "id": "a_launches",
+     "changedState": 52
+    },
+    {
+     "id": "a_dies",
+     "changedState": 52
+    },
+    {
+     "id": "a_polls",
+     "changedState": 30
+    },
+    {
+     "id": "a_gives_up",
+     "changedState": 26
+    },
+    {
+     "id": "a_cancels",
+     "changedState": 108
+    },
+    {
+     "id": "a_leaves",
+     "changedState": 108
+    },
+    {
+     "id": "b_asks",
+     "changedState": 50
+    },
+    {
+     "id": "b_launches",
+     "changedState": 50
+    },
+    {
+     "id": "b_dies",
+     "changedState": 50
+    },
+    {
+     "id": "b_polls",
+     "changedState": 56
+    },
+    {
+     "id": "b_gives_up",
+     "changedState": 50
+    },
+    {
+     "id": "job_a_finishes",
+     "changedState": 52
+    },
+    {
+     "id": "job_b_finishes",
+     "changedState": 50
+    },
+    {
+     "id": "job_a_is_lost",
+     "changedState": 0
+    },
+    {
+     "id": "job_b_is_lost",
+     "changedState": 0
+    }
+   ],
+   "boundsHit": [
+    {
+     "id": "asks",
+     "times": 64
+    }
+   ],
+   "stuck": {
+    "count": 0
+   },
+   "controlRuleCaught": true,
+   "recovery": {
+    "hopeless": 0,
+    "atBound": 0
+   }
+  },
+  {
+   "variant": "after",
+   "verdict": "NO_BUG_PATH",
+   "states": 140,
+   "edges": 272,
+   "depth": 9,
+   "elapsedMs": 6,
+   "layers": [
+    {
+     "depth": 0,
+     "states": 1,
+     "bad": 0
+    },
+    {
+     "depth": 1,
+     "states": 2,
+     "bad": 0
+    },
+    {
+     "depth": 2,
+     "states": 8,
+     "bad": 0
+    },
+    {
+     "depth": 3,
+     "states": 15,
+     "bad": 0
+    },
+    {
+     "depth": 4,
+     "states": 25,
+     "bad": 0
+    },
+    {
+     "depth": 5,
+     "states": 29,
+     "bad": 0
+    },
+    {
+     "depth": 6,
+     "states": 30,
+     "bad": 0
+    },
+    {
+     "depth": 7,
+     "states": 19,
+     "bad": 0
+    },
+    {
+     "depth": 8,
+     "states": 9,
+     "bad": 0
+    },
+    {
+     "depth": 9,
+     "states": 2,
+     "bad": 0
+    }
+   ],
+   "sample": {
+    "nodes": [
+     {
+      "id": 0,
+      "depth": 0,
+      "parent": null,
+      "step": null,
+      "bad": []
+     },
+     {
+      "id": 1,
+      "depth": 1,
+      "parent": 0,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 2,
+      "depth": 1,
+      "parent": 0,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 3,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_launches",
+      "bad": []
+     },
+     {
+      "id": 4,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_dies",
+      "bad": []
+     },
+     {
+      "id": 5,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 6,
+      "depth": 2,
+      "parent": 1,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 7,
+      "depth": 2,
+      "parent": 1,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 8,
+      "depth": 2,
+      "parent": 2,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 9,
+      "depth": 2,
+      "parent": 2,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 10,
+      "depth": 2,
+      "parent": 2,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 11,
+      "depth": 3,
+      "parent": 3,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 12,
+      "depth": 3,
+      "parent": 3,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 13,
+      "depth": 3,
+      "parent": 3,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 14,
+      "depth": 3,
+      "parent": 4,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 15,
+      "depth": 3,
+      "parent": 4,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 16,
+      "depth": 3,
+      "parent": 4,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 17,
+      "depth": 3,
+      "parent": 5,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 18,
+      "depth": 3,
+      "parent": 5,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 19,
+      "depth": 3,
+      "parent": 6,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 20,
+      "depth": 3,
+      "parent": 7,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 21,
+      "depth": 3,
+      "parent": 8,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 22,
+      "depth": 3,
+      "parent": 8,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 23,
+      "depth": 3,
+      "parent": 8,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 24,
+      "depth": 3,
+      "parent": 8,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 25,
+      "depth": 3,
+      "parent": 9,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 26,
+      "depth": 4,
+      "parent": 11,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 27,
+      "depth": 4,
+      "parent": 11,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 28,
+      "depth": 4,
+      "parent": 12,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 29,
+      "depth": 4,
+      "parent": 12,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 30,
+      "depth": 4,
+      "parent": 13,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 31,
+      "depth": 4,
+      "parent": 13,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 32,
+      "depth": 4,
+      "parent": 14,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 33,
+      "depth": 4,
+      "parent": 15,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 34,
+      "depth": 4,
+      "parent": 16,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 35,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_launches",
+      "bad": []
+     },
+     {
+      "id": 36,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_dies",
+      "bad": []
+     },
+     {
+      "id": 37,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 38,
+      "depth": 4,
+      "parent": 17,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 39,
+      "depth": 4,
+      "parent": 17,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 40,
+      "depth": 4,
+      "parent": 18,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 41,
+      "depth": 4,
+      "parent": 18,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 42,
+      "depth": 4,
+      "parent": 18,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 43,
+      "depth": 4,
+      "parent": 21,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 44,
+      "depth": 4,
+      "parent": 21,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 45,
+      "depth": 4,
+      "parent": 21,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 46,
+      "depth": 4,
+      "parent": 22,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 47,
+      "depth": 4,
+      "parent": 22,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 48,
+      "depth": 4,
+      "parent": 23,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 49,
+      "depth": 4,
+      "parent": 25,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 50,
+      "depth": 4,
+      "parent": 25,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 51,
+      "depth": 5,
+      "parent": 26,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 52,
+      "depth": 5,
+      "parent": 27,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 53,
+      "depth": 5,
+      "parent": 28,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 54,
+      "depth": 5,
+      "parent": 28,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 55,
+      "depth": 5,
+      "parent": 29,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 56,
+      "depth": 5,
+      "parent": 30,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 57,
+      "depth": 5,
+      "parent": 32,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 58,
+      "depth": 5,
+      "parent": 32,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 59,
+      "depth": 5,
+      "parent": 32,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 60,
+      "depth": 5,
+      "parent": 34,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 61,
+      "depth": 5,
+      "parent": 35,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 62,
+      "depth": 5,
+      "parent": 35,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 63,
+      "depth": 5,
+      "parent": 36,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 64,
+      "depth": 5,
+      "parent": 36,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 65,
+      "depth": 5,
+      "parent": 37,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 66,
+      "depth": 5,
+      "parent": 38,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 67,
+      "depth": 5,
+      "parent": 39,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 68,
+      "depth": 5,
+      "parent": 40,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 69,
+      "depth": 5,
+      "parent": 40,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 70,
+      "depth": 5,
+      "parent": 40,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 71,
+      "depth": 5,
+      "parent": 41,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 72,
+      "depth": 5,
+      "parent": 43,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 73,
+      "depth": 5,
+      "parent": 43,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 74,
+      "depth": 5,
+      "parent": 43,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 75,
+      "depth": 5,
+      "parent": 43,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 76,
+      "depth": 5,
+      "parent": 44,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 77,
+      "depth": 5,
+      "parent": 46,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 78,
+      "depth": 5,
+      "parent": 48,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 79,
+      "depth": 5,
+      "parent": 49,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 80,
+      "depth": 6,
+      "parent": 53,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 81,
+      "depth": 6,
+      "parent": 53,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 82,
+      "depth": 6,
+      "parent": 53,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 83,
+      "depth": 6,
+      "parent": 54,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 84,
+      "depth": 6,
+      "parent": 54,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 85,
+      "depth": 6,
+      "parent": 57,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 86,
+      "depth": 6,
+      "parent": 57,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 87,
+      "depth": 6,
+      "parent": 57,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 88,
+      "depth": 6,
+      "parent": 57,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 89,
+      "depth": 6,
+      "parent": 58,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 90,
+      "depth": 6,
+      "parent": 60,
+      "step": "a_cancels",
+      "bad": []
+     },
+     {
+      "id": 91,
+      "depth": 6,
+      "parent": 60,
+      "step": "a_leaves",
+      "bad": []
+     },
+     {
+      "id": 92,
+      "depth": 6,
+      "parent": 61,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 93,
+      "depth": 6,
+      "parent": 62,
+      "step": "a_polls",
+      "bad": []
+     },
+     {
+      "id": 94,
+      "depth": 6,
+      "parent": 62,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 95,
+      "depth": 6,
+      "parent": 65,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 96,
+      "depth": 6,
+      "parent": 65,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 97,
+      "depth": 6,
+      "parent": 68,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 98,
+      "depth": 6,
+      "parent": 68,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 99,
+      "depth": 6,
+      "parent": 69,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 100,
+      "depth": 6,
+      "parent": 71,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 101,
+      "depth": 6,
+      "parent": 71,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 102,
+      "depth": 6,
+      "parent": 72,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 103,
+      "depth": 6,
+      "parent": 72,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 104,
+      "depth": 6,
+      "parent": 73,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 105,
+      "depth": 6,
+      "parent": 73,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 106,
+      "depth": 6,
+      "parent": 74,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 107,
+      "depth": 6,
+      "parent": 76,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 108,
+      "depth": 6,
+      "parent": 76,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 109,
+      "depth": 6,
+      "parent": 77,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 110,
+      "depth": 7,
+      "parent": 80,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 111,
+      "depth": 7,
+      "parent": 81,
+      "step": "job_a_finishes",
+      "bad": []
+     },
+     {
+      "id": 112,
+      "depth": 7,
+      "parent": 83,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 113,
+      "depth": 7,
+      "parent": 85,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 114,
+      "depth": 7,
+      "parent": 85,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 115,
+      "depth": 7,
+      "parent": 86,
+      "step": "b_launches",
+      "bad": []
+     },
+     {
+      "id": 116,
+      "depth": 7,
+      "parent": 86,
+      "step": "b_dies",
+      "bad": []
+     },
+     {
+      "id": 117,
+      "depth": 7,
+      "parent": 87,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 118,
+      "depth": 7,
+      "parent": 89,
+      "step": "a_asks",
+      "bad": []
+     },
+     {
+      "id": 119,
+      "depth": 7,
+      "parent": 89,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 120,
+      "depth": 7,
+      "parent": 92,
+      "step": "b_asks",
+      "bad": []
+     },
+     {
+      "id": 121,
+      "depth": 7,
+      "parent": 95,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 122,
+      "depth": 7,
+      "parent": 97,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 123,
+      "depth": 7,
+      "parent": 99,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 124,
+      "depth": 7,
+      "parent": 100,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 125,
+      "depth": 7,
+      "parent": 102,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 126,
+      "depth": 7,
+      "parent": 104,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 127,
+      "depth": 7,
+      "parent": 106,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 128,
+      "depth": 7,
+      "parent": 107,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 129,
+      "depth": 8,
+      "parent": 110,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 130,
+      "depth": 8,
+      "parent": 113,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 131,
+      "depth": 8,
+      "parent": 115,
+      "step": "job_b_finishes",
+      "bad": []
+     },
+     {
+      "id": 132,
+      "depth": 8,
+      "parent": 117,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 133,
+      "depth": 8,
+      "parent": 118,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 134,
+      "depth": 8,
+      "parent": 121,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 135,
+      "depth": 8,
+      "parent": 122,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 136,
+      "depth": 8,
+      "parent": 125,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 137,
+      "depth": 8,
+      "parent": 126,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 138,
+      "depth": 9,
+      "parent": 130,
+      "step": "b_polls",
+      "bad": []
+     },
+     {
+      "id": 139,
+      "depth": 9,
+      "parent": 131,
+      "step": "b_polls",
+      "bad": []
+     }
+    ],
+    "total": 140
+   },
+   "rules": [
+    {
+     "id": "charged_once",
+     "outcome": "held",
+     "whenSeen": true
+    },
+    {
+     "id": "page_not_taken_away",
+     "outcome": "held",
+     "whenSeen": true
+    },
+    {
+     "id": "cancelled_is_free",
+     "outcome": "held",
+     "whenSeen": true
+    }
+   ],
+   "steps": [
+    {
+     "id": "a_asks",
+     "changedState": 28
+    },
+    {
+     "id": "a_launches",
+     "changedState": 10
+    },
+    {
+     "id": "a_dies",
+     "changedState": 10
+    },
+    {
+     "id": "a_polls",
+     "changedState": 14
+    },
+    {
+     "id": "a_gives_up",
+     "changedState": 8
+    },
+    {
+     "id": "a_cancels",
+     "changedState": 38
+    },
+    {
+     "id": "a_leaves",
+     "changedState": 38
+    },
+    {
+     "id": "b_asks",
+     "changedState": 23
+    },
+    {
+     "id": "b_launches",
+     "changedState": 15
+    },
+    {
+     "id": "b_dies",
+     "changedState": 15
+    },
+    {
+     "id": "b_polls",
+     "changedState": 27
+    },
+    {
+     "id": "b_gives_up",
+     "changedState": 21
+    },
+    {
+     "id": "job_a_finishes",
+     "changedState": 10
+    },
+    {
+     "id": "job_b_finishes",
+     "changedState": 15
+    },
+    {
+     "id": "job_a_is_lost",
+     "changedState": 0
+    },
+    {
+     "id": "job_b_is_lost",
+     "changedState": 0
+    }
+   ],
+   "boundsHit": [
+    {
+     "id": "asks",
+     "times": 22
+    }
+   ],
+   "stuck": {
+    "count": 0
+   },
+   "controlRuleCaught": true,
+   "recovery": {
+    "hopeless": 0,
+    "atBound": 0
+   },
+   "fixes": [
+    "reuse",
+    "count_waiters",
+    "take_over"
+   ]
+  }
+ ],
+ "binding": {
+  "state": "UNBOUND",
+  "checked": 0,
+  "total": 0
+ },
+ "safeguardTable": [
+  {
+   "safeguard": "done_is_free",
+   "rule": "charged_once",
+   "alarm": true
+  },
+  {
+   "safeguard": "done_is_free",
+   "rule": "page_not_taken_away",
+   "alarm": false
+  },
+  {
+   "safeguard": "done_is_free",
+   "rule": "cancelled_is_free",
+   "alarm": false
+  },
+  {
+   "safeguard": "cancel_checks",
+   "rule": "charged_once",
+   "alarm": false
+  },
+  {
+   "safeguard": "cancel_checks",
+   "rule": "page_not_taken_away",
+   "alarm": false
+  },
+  {
+   "safeguard": "cancel_checks",
+   "rule": "cancelled_is_free",
+   "alarm": true
+  },
+  {
+   "safeguard": "reuse",
+   "rule": "charged_once",
+   "alarm": true
+  },
+  {
+   "safeguard": "reuse",
+   "rule": "page_not_taken_away",
+   "alarm": false
+  },
+  {
+   "safeguard": "reuse",
+   "rule": "cancelled_is_free",
+   "alarm": false
+  },
+  {
+   "safeguard": "count_waiters",
+   "rule": "charged_once",
+   "alarm": false
+  },
+  {
+   "safeguard": "count_waiters",
+   "rule": "page_not_taken_away",
+   "alarm": true
+  },
+  {
+   "safeguard": "count_waiters",
+   "rule": "cancelled_is_free",
+   "alarm": false
+  },
+  {
+   "safeguard": "take_over",
+   "rule": "charged_once",
+   "alarm": false
+  },
+  {
+   "safeguard": "take_over",
+   "rule": "page_not_taken_away",
+   "alarm": true
+  },
+  {
+   "safeguard": "take_over",
+   "rule": "cancelled_is_free",
+   "alarm": false
+  },
+  {
+   "safeguard": "take_over",
+   "rule": "stuck",
+   "alarm": true
+  }
+ ],
+ "assumptionTable": [
+  {
+   "assumption": "queued_jobs_finish",
+   "withoutIt": "POSSIBLE_BUG",
+   "brokenRules": []
+  }
+ ],
+ "boundTable": [
+  {
+   "bound": "asks",
+   "tried": 3,
+   "verdict": "NO_BUG_PATH",
+   "brokenRules": [],
+   "states": 219,
+   "silent": false
+  }
+ ],
+ "fixDiff": {
+  "newlyAllowed": [],
+  "newlyRefused": []
+ },
+ "findings": [
+  {
+   "id": "F1",
+   "ruleId": "charged_once",
+   "status": "possible",
+   "harm": "The customer pays twice for one page.",
+   "expected": "If one page is charged twice, that is a bug.",
+   "actual": "After 6 steps, last \"The batch screen's job is finished and one credit is charged\": batch's job = Done, credits charged = 2.",
+   "origin": "map",
+   "path": [
+    {
+     "step": "a_asks",
+     "actor": "editor",
+     "label": "The editor asks for the page",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Idle",
+      "batch waits for": "nothing",
+      "editor's job": "Opened",
+      "batch's job": "None",
+      "launch died": false,
+      "credits charged": 0
+     },
+     "changed": [
+      "editor",
+      "editor waits for",
+      "editor's job"
+     ]
+    },
+    {
+     "step": "a_launches",
+     "actor": "editor",
+     "label": "The editor's request puts its job into the queue",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Idle",
+      "batch waits for": "nothing",
+      "editor's job": "Running",
+      "batch's job": "None",
+      "launch died": false,
+      "credits charged": 0
+     },
+     "changed": [
+      "editor's job"
+     ]
+    },
+    {
+     "step": "b_asks",
+     "actor": "batch",
+     "label": "The batch screen asks for the page",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Waiting",
+      "batch waits for": "batch's job",
+      "editor's job": "Running",
+      "batch's job": "Opened",
+      "launch died": false,
+      "credits charged": 0
+     },
+     "changed": [
+      "batch",
+      "batch waits for",
+      "batch's job"
+     ]
+    },
+    {
+     "step": "b_launches",
+     "actor": "batch",
+     "label": "The batch screen's request puts its job into the queue",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Waiting",
+      "batch waits for": "batch's job",
+      "editor's job": "Running",
+      "batch's job": "Running",
+      "launch died": false,
+      "credits charged": 0
+     },
+     "changed": [
+      "batch's job"
+     ]
+    },
+    {
+     "step": "job_a_finishes",
+     "actor": "worker",
+     "label": "The editor's job is finished and one credit is charged",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Waiting",
+      "batch waits for": "batch's job",
+      "editor's job": "Done",
+      "batch's job": "Running",
+      "launch died": false,
+      "credits charged": 1
+     },
+     "changed": [
+      "editor's job",
+      "credits charged"
+     ]
+    },
+    {
+     "step": "job_b_finishes",
+     "actor": "worker",
+     "label": "The batch screen's job is finished and one credit is charged",
+     "state": {
+      "editor": "Waiting",
+      "editor waits for": "editor's job",
+      "batch": "Waiting",
+      "batch waits for": "batch's job",
+      "editor's job": "Done",
+      "batch's job": "Done",
+      "launch died": false,
+      "credits charged": 2
+     },
+     "changed": [
+      "batch's job",
+      "credits charged"
+     ]
+    }
+   ],
+   "refs": [
+    {
+     "file": "examples/double-charge/code/convert.ts",
+     "line": 10
+    },
+    {
+     "file": "examples/double-charge/code/convert.ts",
+     "line": 18
+    },
+    {
+     "file": "examples/double-charge/code/convert.ts",
+     "line": 25
+    }
+   ]
+  }
+ ],
+ "loosened": [],
+ "pendingDecisions": [],
+ "notCovered": [
+  "different settings for the same page",
+  "more than two places at once",
+  "the price itself",
+  "whether a page always arrives, only whether it can"
+ ]
+}

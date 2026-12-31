@@ -1,0 +1,215 @@
+namespace map
+
+// One page, one user, two doors: the editor (A) and the batch screen (B) ask for the same page.
+// The code is in code/convert.ts. Converting a page costs one credit.
+
+@derive(Eq, Hash, Copy, Show)
+pub enum Status { None, Opened, Running, Lost, Done, Closed }
+@derive(Eq, Hash, Copy, Show)
+pub enum Stand { Idle, Waiting, GotPage, Cancelled, Failed, Left }
+@derive(Eq, Hash, Copy, Show)
+pub enum Who { A, B }
+
+/// `Lost`: the row still says 'running', but no worker has the job any more.
+/// `launcher_died`: the request that opened the job died before the job reached the queue.
+@derive(Eq, Hash, Copy)
+pub struct Job { pub status: Status, pub launcher_died: bool }
+@derive(Eq, Hash, Copy)
+pub struct Door { pub at: Stand, pub job: u8, pub asks: u8 }
+
+// j1 is the latest job the editor opened, j2 the latest job the batch screen opened. An earlier one is
+// always over by then, so it can be forgotten.
+@derive(Eq, Hash, Copy)
+pub struct State {
+    pub j1: Job
+    pub j2: Job
+    pub a: Door
+    pub b: Door
+    pub converted: bool   // some job of this page is 'done'
+    pub charges: u8
+}
+
+@derive(Copy)
+pub struct World {
+    pub done_is_free: bool, pub cancel_checks: bool,
+    pub reuse: bool, pub count_waiters: bool, pub take_over: bool,
+    pub queued_jobs_finish: bool, pub asks: u8,
+}
+pub fn switches(mut k: kit.Knobs) -> World {
+    World {
+        done_is_free: k.safeguard("done_is_free"),
+        cancel_checks: k.safeguard("cancel_checks"),
+        reuse: k.planned("reuse"),
+        count_waiters: k.planned("count_waiters"),
+        take_over: k.planned("take_over"),
+        queued_jobs_finish: k.assumption("queued_jobs_finish"),
+        asks: k.bound("asks"),
+    }
+}
+
+pub fn start(_w: World) -> Vec<State> {
+    let none = Job { status: .None, launcher_died: false }
+    let idle = Door { at: .Idle, job: 0, asks: 0 }
+    [State { j1: none, j2: none, a: idle, b: idle, converted: false, charges: 0 }]
+}
+
+pub fn steps() -> Vec<kit.Step<State, World>> {
+    [
+        kit.step("a_asks", a_asks), kit.step("a_launches", a_launches), kit.step("a_dies", a_dies),
+        kit.step("a_polls", a_polls), kit.step("a_gives_up", a_gives_up), kit.step("a_cancels", a_cancels), kit.step("a_leaves", a_leaves),
+        kit.step("b_asks", b_asks), kit.step("b_launches", b_launches), kit.step("b_dies", b_dies),
+        kit.step("b_polls", b_polls), kit.step("b_gives_up", b_gives_up),
+        kit.step("job_a_finishes", job_a_finishes), kit.step("job_b_finishes", job_b_finishes),
+        kit.step("job_a_is_lost", job_a_is_lost), kit.step("job_b_is_lost", job_b_is_lost),
+    ]
+}
+
+// ---- small helpers
+
+fn own(who: Who) -> u8 { if who == Who.A { 1 } else { 2 } }
+fn job(s: State, n: u8) -> Job { if n == 1 { s.j1 } else { s.j2 } }
+fn set_job(mut s: State, n: u8, j: Job) { if n == 1 { s.j1 = j } else { s.j2 = j } }
+fn door(s: State, who: Who) -> Door { if who == Who.A { s.a } else { s.b } }
+fn set_door(mut s: State, who: Who, d: Door) { if who == Who.A { s.a = d } else { s.b = d } }
+fn live(j: Job) -> bool { j.status == Status.Opened || j.status == Status.Running || j.status == Status.Lost }
+fn waits_on(d: Door, n: u8) -> bool { d.at == Stand.Waiting && d.job == n }
+
+// ---- the doors
+
+// ask(): one transaction under the user's row lock, so reading and opening are one step.
+fn asks(mut s: State, who: Who, w: World) -> kit.Did {
+    let d = door(s, who)
+    if d.at == Stand.Waiting || d.at == Stand.GotPage || d.at == Stand.Left { return .No }
+    if d.asks >= w.asks { return .Full("asks") }
+    d.asks += 1
+    if s.converted && w.done_is_free {
+        d.at = .GotPage
+        d.job = 0
+        set_door(mut s, who, d)
+        return .Yes
+    }
+    let n: u8 = 0
+    if w.reuse { if live(s.j1) { n = 1 } else if live(s.j2) { n = 2 } }
+    if n == 0 {
+        n = own(who)
+        if waits_on(s.a, n) || waits_on(s.b, n) { return .No }   // the other door has not yet heard that the old job is over
+        assert !live(job(s, n))
+        set_job(mut s, n, Job { status: .Opened, launcher_died: false })
+    }
+    d.at = .Waiting
+    d.job = n
+    set_door(mut s, who, d)
+    .Yes
+}
+fn launches(mut s: State, who: Who) -> kit.Did {
+    let j = job(s, own(who))
+    if j.status != Status.Opened || j.launcher_died { return .No }
+    set_job(mut s, own(who), Job { status: .Running, ..j })
+    .Yes
+}
+fn dies(mut s: State, who: Who) -> kit.Did {
+    let j = job(s, own(who))
+    if j.status != Status.Opened || j.launcher_died { return .No }
+    set_job(mut s, own(who), Job { launcher_died: true, ..j })
+    .Yes
+}
+// poll(): the job is over, one way or the other.
+fn polls(mut s: State, who: Who) -> kit.Did {
+    let d = door(s, who)
+    if d.at != Stand.Waiting { return .No }
+    let j = job(s, d.job)
+    if j.status == Status.Done { d.at = .GotPage } else if j.status == Status.Closed { d.at = .Failed } else { return .No }
+    d.job = 0
+    set_door(mut s, who, d)
+    .Yes
+}
+// poll(): opened five minutes ago and never queued. Today the door that opened the job closes it and
+// asks again. With `take_over`, whoever waits queues the job instead.
+fn gives_up(mut s: State, who: Who, w: World) -> kit.Did {
+    let d = door(s, who)
+    if d.at != Stand.Waiting { return .No }
+    let j = job(s, d.job)
+    if j.status != Status.Opened || !j.launcher_died { return .No }
+    if w.take_over {
+        set_job(mut s, d.job, Job { status: .Running, launcher_died: false, ..j })
+        return .Yes
+    }
+    if d.job != own(who) { return .No }
+    set_job(mut s, d.job, Job { status: .Closed, ..j })
+    d.at = .Idle
+    d.job = 0
+    set_door(mut s, who, d)
+    .Yes
+}
+// cancel(). Only the editor has the button.
+fn a_cancels(mut s: State, w: World) -> kit.Did {
+    if s.a.at != Stand.Waiting { return .No }
+    let n = s.a.job
+    let j = job(s, n)
+    s.a.at = if j.status == Status.Done && w.cancel_checks { Stand.GotPage } else { Stand.Cancelled }
+    s.a.job = 0
+    if live(j) && !(w.count_waiters && waits_on(s.b, n)) { set_job(mut s, n, Job { status: .Closed, ..j }) }
+    .Yes
+}
+/// The user closes the editor for good. The server hears nothing about it.
+fn a_leaves(mut s: State, _w: World) -> kit.Did {
+    if s.a.at != Stand.Waiting { return .No }
+    s.a.at = .Left
+    s.a.job = 0
+    .Yes
+}
+fn a_asks(mut s: State, w: World) -> kit.Did { asks(mut s, .A, w) }
+fn b_asks(mut s: State, w: World) -> kit.Did { asks(mut s, .B, w) }
+fn a_launches(mut s: State, _w: World) -> kit.Did { launches(mut s, .A) }
+fn b_launches(mut s: State, _w: World) -> kit.Did { launches(mut s, .B) }
+fn a_dies(mut s: State, _w: World) -> kit.Did { dies(mut s, .A) }
+fn b_dies(mut s: State, _w: World) -> kit.Did { dies(mut s, .B) }
+fn a_polls(mut s: State, _w: World) -> kit.Did { polls(mut s, .A) }
+fn b_polls(mut s: State, _w: World) -> kit.Did { polls(mut s, .B) }
+fn a_gives_up(mut s: State, w: World) -> kit.Did { gives_up(mut s, .A, w) }
+fn b_gives_up(mut s: State, w: World) -> kit.Did { gives_up(mut s, .B, w) }
+
+// ---- the worker
+
+// finished(): result and charge in one transaction, only for a job that is still 'running'.
+fn finishes(mut s: State, n: u8) -> kit.Did {
+    let j = job(s, n)
+    if j.status != Status.Running { return .No }
+    set_job(mut s, n, Job { status: .Done, ..j })
+    s.converted = true
+    s.charges += 1
+    .Yes
+}
+fn is_lost(mut s: State, n: u8, w: World) -> kit.Did {
+    let j = job(s, n)
+    if w.queued_jobs_finish || j.status != Status.Running { return .No }
+    set_job(mut s, n, Job { status: .Lost, ..j })
+    .Yes
+}
+fn job_a_finishes(mut s: State, _w: World) -> kit.Did { finishes(mut s, 1) }
+fn job_b_finishes(mut s: State, _w: World) -> kit.Did { finishes(mut s, 2) }
+fn job_a_is_lost(mut s: State, w: World) -> kit.Did { is_lost(mut s, 1, w) }
+fn job_b_is_lost(mut s: State, w: World) -> kit.Did { is_lost(mut s, 2, w) }
+
+pub fn rules() -> Vec<kit.Rule<State>> {
+    [
+        kit.rule_when("charged_once", { s => s.charges > 0 }, { s => s.charges > 1 }),
+        kit.rule_when("page_not_taken_away", { s => s.a.at == Stand.Cancelled }, { s => s.a.at == Stand.Failed || s.b.at == Stand.Failed }),
+        kit.rule_when("cancelled_is_free", { s => s.a.at == Stand.Cancelled }, { s => s.a.at == Stand.Cancelled && s.b.asks == 0 && s.charges > 0 }),
+    ]
+}
+
+/// Nobody looks at a waiting page any more.
+pub fn done(s: State) -> bool { s.a.at != Stand.Waiting && s.b.at != Stand.Waiting }
+
+pub fn show(s: State, mut v: kit.View) {
+    v.name("editor", s.a.at)
+    v.text("editor waits for", whose(s.a.job))
+    v.name("batch", s.b.at)
+    v.text("batch waits for", whose(s.b.job))
+    v.name("editor's job", s.j1.status)
+    v.name("batch's job", s.j2.status)
+    v.flag("launch died", (s.j1.status == Status.Opened && s.j1.launcher_died) || (s.j2.status == Status.Opened && s.j2.launcher_died))
+    v.num("credits charged", s.charges)
+}
+fn whose(n: u8) -> str { if n == 1 { "editor's job" } else if n == 2 { "batch's job" } else { "nothing" } }

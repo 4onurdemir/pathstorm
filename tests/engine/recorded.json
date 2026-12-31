@@ -1,0 +1,106 @@
+{
+ "counters": [
+  {
+   "variant": "before",
+   "verdict": "NO_BUG_PATH",
+   "states": 1000,
+   "edges": 2700,
+   "depth": 27,
+   "ways": {}
+  }
+ ],
+ "counters, 999 states": [
+  {
+   "variant": "before",
+   "verdict": "PARTIAL",
+   "states": 999,
+   "edges": 2697,
+   "depth": 26,
+   "ways": {}
+  }
+ ],
+ "counters, two starts": [
+  {
+   "variant": "before",
+   "verdict": "NO_BUG_PATH",
+   "states": 1000,
+   "edges": 2700,
+   "depth": 26,
+   "ways": {}
+  }
+ ],
+ "template": [
+  {
+   "variant": "before",
+   "verdict": "NO_BUG_PATH",
+   "states": 24,
+   "edges": 28,
+   "depth": 7,
+   "ways": {}
+  }
+ ],
+ "file-upload": [
+  {
+   "variant": "before",
+   "verdict": "POSSIBLE_BUG",
+   "states": 10739,
+   "edges": 39860,
+   "depth": 22,
+   "ways": {
+    "finished_stays": 6,
+    "quota_is_right": 5
+   }
+  },
+  {
+   "variant": "after",
+   "verdict": "NO_BUG_PATH",
+   "states": 4527,
+   "edges": 17592,
+   "depth": 16,
+   "ways": {}
+  }
+ ],
+ "double-charge": [
+  {
+   "variant": "before",
+   "verdict": "POSSIBLE_BUG",
+   "states": 349,
+   "edges": 786,
+   "depth": 13,
+   "ways": {
+    "charged_once": 6
+   }
+  },
+  {
+   "variant": "after",
+   "verdict": "NO_BUG_PATH",
+   "states": 140,
+   "edges": 272,
+   "depth": 9,
+   "ways": {}
+  }
+ ],
+ "double-charge, first fix": [
+  {
+   "variant": "before",
+   "verdict": "POSSIBLE_BUG",
+   "states": 349,
+   "edges": 786,
+   "depth": 13,
+   "ways": {
+    "charged_once": 6
+   }
+  },
+  {
+   "variant": "after",
+   "verdict": "POSSIBLE_BUG",
+   "states": 492,
+   "edges": 894,
+   "depth": 12,
+   "ways": {
+    "page_not_taken_away": 4,
+    "stuck": 4
+   }
+  }
+ ]
+}

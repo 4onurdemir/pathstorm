@@ -1,0 +1,7 @@
+{
+  "name": "pathstorm",
+  "description": "Helps coding agents use model checking correctly: the agent draws a small map of the code, the tool tries every order of steps and judges. Needs the pathstorm command (see docs/install.md).",
+  "license": "SEE LICENSE IN LICENSE",
+  "keywords": ["model-checking", "concurrency", "race-conditions", "testing", "mcp"],
+  "mcpServers": { "pathstorm": { "command": "pathstorm", "args": ["mcp"] } }
+}

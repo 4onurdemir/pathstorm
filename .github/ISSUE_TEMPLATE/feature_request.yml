@@ -1,0 +1,15 @@
+name: Idea
+description: Something the tool should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The situation, and where the tool gets in the way today.
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: If it changes when a result counts as clean, say how a wrong result would still be caught.

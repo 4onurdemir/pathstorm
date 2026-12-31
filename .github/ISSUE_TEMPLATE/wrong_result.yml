@@ -1,0 +1,47 @@
+name: Wrong result
+description: A bug was missed, a correct program was called wrong, or an unfinished run looked clean
+labels: [wrong-result]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports matter most. Please check that the map is free of private code and names before you post it.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What was wrong
+      options:
+        - A path that breaks a rule of the map was not found
+        - A path was reported that the map does not allow
+        - The map did not match the code, and the comparison did not notice
+        - A confirmed bug was not a bug, or a fix that does not work was accepted
+        - A partial, crashed or untested run read as clean
+        - Something else
+    validations: { required: true }
+  - type: textarea
+    id: map
+    attributes:
+      label: The map
+      description: The smallest `map.json` and `map.blood` that show it.
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: result
+    attributes:
+      label: What the tool said
+      description: Verdict, number of states, how it was compared with the code, status of the finding.
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: truth
+    attributes:
+      label: What is true, and how you know
+      description: For example the steps that break the rule, or a test that shows it.
+    validations: { required: true }
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `pathstorm doctor`, or your system, processor and version of the tool.
+      render: text
+    validations: { required: true }

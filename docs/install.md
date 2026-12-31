@@ -1,0 +1,93 @@
+# Install, update, remove
+
+Back to the [README](../README.md). The easiest way is to ask your coding agent; it follows [for-agents.md](for-agents.md). This page is for doing it by hand.
+
+## What you need
+
+| | |
+|---|---|
+| System | Mac with Apple silicon, macOS 15 or newer |
+| Node.js | 22.18 or newer |
+| clang | On a Mac: `xcode-select --install` |
+| Disk and network | The engine is downloaded once, about 140 MB |
+
+To play overlapping requests against real code you also need MySQL 8.4 on your computer (the `mysqld` program). The tool starts its own temporary server and does not use your existing databases.
+
+**Linux** (x64 or arm64, glibc 2.27 or newer, clang 16 or newer) is a target. An engine exists for it, but we have not tested the tool there. **Windows** 10 and 11 (x64) are a target too. The engine has a Windows package, which its makers call experimental, and we have never run it. Linux inside WSL2 may work; nobody has tried that either. **Intel Macs and Alpine Linux** are not supported.
+
+## Install
+
+```sh
+git clone --depth 1 https://github.com/4onurdemir/pathstorm.git
+cd pathstorm && npm pack && npm install -g ./pathstorm-*.tgz
+pathstorm setup
+pathstorm doctor
+pathstorm selftest
+```
+
+`npm pack` builds the tool and its local page into one package file, and that file is installed. Do not install with `npm install -g git+https://...`. You need the folder again only for updates.
+
+`setup` does two things:
+
+1. It installs the engine into the tool's own cache folder, after comparing it with a fixed checksum. Nothing else on your system uses it.
+2. It connects the tool to the coding agents it finds. In a terminal it shows the changes and asks. Without a terminal, for example when an agent runs it, it writes only with `--yes`. `--dry-run` never writes, and `--no-engine` leaves the engine out. It keeps copies of the files it changes, and `setup --undo` takes everything back.
+
+`doctor` looks for missing parts and prints the command that repairs them. `selftest` runs maps with known answers. If it fails, do not trust any result.
+
+Then **start a new session** in your coding agent. A running session usually does not see new tools.
+
+## Which agents
+
+`setup` knows Claude Code, Codex, Cursor, Gemini CLI, Qwen Code and OpenCode. It connects those it finds on your computer. To name them yourself, use `--agent` with `claude`, `codex`, `cursor`, `gemini`, `qwen` or `opencode`, separated by commas.
+
+Each agent gets two things: the skill (its instructions) and the MCP server, which offers the commands as tools. Claude Code reads the skill from `~/.claude/skills/`, the others from `~/.agents/skills/`.
+
+For another agent, copy [`skills/pathstorm`](../skills/pathstorm) as a whole folder, together with `docs/authoring.md` and `docs/binding.md`, to where that agent reads skills. If it supports MCP, the server is started with `pathstorm mcp`:
+
+```json
+{ "mcpServers": { "pathstorm": { "command": "pathstorm", "args": ["mcp"] } } }
+```
+
+## The reminder
+
+Agents forget tools they rarely use. `setup` can add this reminder to your agent's instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `QWEN.md`). It writes it only if you run `pathstorm setup --write-reminder` **in the folder of your project**. The text is:
+
+```
+For every task, choose the way of checking that fits the risk. If the result depends on how things
+interact over time (overlap, interruption, repetition, order, old information) and a mistake would
+matter, consider the pathstorm skill on your own. If a few ordinary tests would settle it, use those.
+```
+
+## In your projects
+
+The tool writes to one folder, `.pathstorm/`. The rules and maps in it are worth keeping with your code. The `runs/` folder inside can be deleted at any time; you lose the old reports.
+
+## Update
+
+```sh
+cd pathstorm
+git pull
+rm -f pathstorm-*.tgz
+npm pack && npm install -g ./pathstorm-*.tgz
+pathstorm setup --yes
+pathstorm selftest
+```
+
+The engine has its own update. `pathstorm update` looks for a newer version that passed this project's checks, installs it beside the old one, tests it, and switches only if the test passes. `pathstorm update --check` only looks. Nothing updates by itself.
+
+## Remove
+
+1. `pathstorm setup --undo` takes back the changes to your agents' settings, the skill and the reminder. Do this first, while the command still exists. What you connected by hand, you also remove by hand.
+2. `npm uninstall -g pathstorm`
+3. Delete the cache folder, by default `~/.cache/pathstorm`.
+4. Delete `.pathstorm/` in your projects if you do not want to keep the rules.
+
+## If something fails
+
+| You see | Do |
+|---|---|
+| clang is missing | Mac: `xcode-select --install`, then run `setup` again |
+| No engine for this system | It is not supported. See the top of this page |
+| The checksum does not match | Do not go around it. Delete the download and try again; if it happens again, open an issue |
+| The agent does not know the tool | Start a new session, then run `doctor` |
+| `selftest` fails | Do not use the results. Open an issue with the output of `doctor` and `selftest` |

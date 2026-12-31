@@ -1,0 +1,103 @@
+/** The shapes of docs/CONTRACT.md. Change the document first. Fields marked "extra" are optional additions of the engine. */
+export type Ref = { file: string; line: number }
+
+export type MapDoc = {
+  schema: 1; id: string; title: string; goal: string; language: string
+  actors: { id: string; label: string; kind: 'person' | 'service' | 'job' | 'store' | 'external' }[]
+  steps: { id: string; label: string; actor: string; kind: 'normal' | 'fault'; refs: Ref[]; writes?: string[]; offReason?: string; /** The step exists only in the code as it is, or only with the fix. */ only?: 'before' | 'after' }[]
+  rules: {
+    id: string; text: string; source: { kind: 'user' | 'doc' | 'test' | 'code'; quote: string; ref?: Ref }[]
+    allowed: string[]; forbidden: string[]; when?: string
+    /** The same normal use in the order the fix gives it, if the fix changes the order of steps. */
+    allowedAfter?: string[]
+    /** The damage to a person when the rule breaks: "the customer pays twice". Required by `check`. */
+    harm?: string
+    /** Why nothing on this map can break the rule. Then `forbidden` is empty, and the rule never counts as passed. */
+    cannotBreak?: string
+  }[]
+  /** Extra: `planned` marks a protection that is not in the code yet, i.e. the fix being tried. */
+  safeguards: { id: string; label: string; refs: Ref[]; planned?: boolean }[]
+  assumptions: { id: string; text: string }[]
+  bounds: { id: string; label: string; value: number; why: string }[]
+  willTry: string[]
+  notCovered: string[]
+}
+
+export type Verdict = 'POSSIBLE_BUG' | 'NO_BUG_PATH' | 'PARTIAL' | 'SAMPLED' | 'UNDECIDED' | 'BROKEN_MAP'
+export type Binding = {
+  state: 'UNBOUND' | 'BOUND_SEQUENTIAL' | 'BOUND_RACE'; checked: number; total: number
+  /** Choices of the agent, listed in the report. */
+  calls?: Record<string, string>; when?: string[]; skip?: string[]; notObserved?: string[]
+  unmappedWrites?: string[]
+}
+export type Colour = 'red' | 'green' | 'invalid' | 'unstable'
+export type Status = 'possible' | 'confirmed' | 'masked' | 'env-insufficient' | 'map-wrong' | 'rule-wrong' | 'accepted' | 'unknown'
+export type StateView = Record<string, string | number | boolean>
+export type PathStep = { step: string; actor: string; label: string; state: StateView; changed: string[] }
+export type SampleNode = { id: number; depth: number; parent: number | null; step: string | null; bad: string[] }
+
+/** Extra: why a verdict is not NO_BUG_PATH, one entry per gate, with a fixed code a UI can translate. */
+export type GateCode =
+  | 'map-json' | 'compile' | 'engine-changed' | 'ids-differ' | 'no-start' | 'crash' | 'engine-mismatch' | 'control-not-caught' | 'allowed-example'
+  | 'stopped' | 'killed' | 'memory' | 'state-limit'
+  | 'step-never-changes' | 'when-never-true' | 'rule-cannot-fail' | 'silent-bound' | 'bound-check-cut' | 'stuck-check-empty' | 'stuck-at-bound'
+  | 'fix-refuses-allowed' | 'step-wrong-variant' | 'claim-wrong' | 'claim-unproven'
+export type Gate = { code: GateCode; ids: string[]; text: string }
+
+export type Exploration = {
+  variant: 'before' | 'after'
+  verdict: Verdict; reason?: string
+  states: number; edges: number; depth: number; elapsedMs: number
+  layers: { depth: number; states: number; bad: number }[]
+  sample: { nodes: SampleNode[]; total: number }
+  rules: {
+    id: string; outcome: 'broken' | 'held' | 'untested'; whenSeen: boolean | null; path?: PathStep[]
+    /** Extra: the state the path starts from. */
+    start?: StateView
+    /** Extra: no variant of this map breaks the rule, so its result says nothing. The reason from map.json. */
+    cannotBreak?: string
+  }[]
+  steps: { id: string; changedState: number }[]
+  boundsHit: { id: string; times: number }[]
+  stuck: { count: number; path?: PathStep[]; start?: StateView; /** Extra: stuck only because a bound was used up. */ atBound?: number }
+  controlRuleCaught: boolean
+  /** Extra. */
+  gates?: Gate[]
+  /** Extra: states that can still move but can never reach a finished state. Null when not computed. */
+  recovery?: { hopeless: number; atBound: number; path?: PathStep[]; start?: StateView } | null
+  /** Extra: planned safeguards switched on in this variant. */
+  fixes?: string[]
+  /** Extra: the way to a crash inside the map. */
+  crash?: { path: string[]; step: string | null; message: string }
+}
+
+export type Finding = {
+  id: string; ruleId: string; status: Status; harm: string; expected: string; actual: string
+  origin: 'map' | 'reading' | 'test' | 'reviewer'; path: PathStep[]; refs: Ref[]
+  proof?: { overlappedOld: Colour; serialOld: Colour; overlappedFixed: Colour; verdict?: string; holds?: { before: string; colour: Colour }[]; output: string }
+  fix?: { summary: string; diff: string; newlyAllowed: string[]; testedOnMapFirst: boolean }
+}
+
+export type Result = {
+  schema: 1; runId: string; /** The engine this run used. */ engine?: { name: 'blood'; version: string }
+  map: MapDoc; mapHash: string; startedAt: string; finishedAt: string
+  explorations: Exploration[]
+  binding: Binding
+  /** Extra: `alreadyBroken`, the alarm says nothing because the rule breaks anyway; `noEffect`, the switch changed nothing at all. */
+  safeguardTable: { safeguard: string; rule: string; alarm: boolean; alreadyBroken?: boolean; noEffect?: boolean }[]
+  assumptionTable: { assumption: string; withoutIt: Verdict; brokenRules: string[]; noEffect?: boolean }[]
+  /** Extra: every bound raised by one. `silent`: the map grew although no step ever said it was full. */
+  boundTable?: { bound: string; tried: number; verdict: Verdict; brokenRules: string[]; states: number; silent: boolean }[]
+  /** Extra: what the fix changed, in both directions. */
+  fixDiff?: { newlyAllowed: string[]; newlyRefused: string[] } | null
+  findings: Finding[]
+  loosened: string[]; pendingDecisions: string[]; notCovered: string[]
+}
+
+export type PhaseName = 'explore' | 'safeguards' | 'assumptions' | 'bind' | 'prove' | 'fix' | 'recheck' | 'report'
+export type RunEvent =
+  | { t: 'started'; runId: string; mapHash: string; at: string; /** Extra. */ pid?: number }
+  | { t: 'progress'; states: number; edges: number; depth: number; elapsedMs: number; /** Layers that are complete, with exact counts. */ layers?: { depth: number; states: number; bad: number }[] }
+  | { t: 'found'; ruleId: string; length: number }
+  | { t: 'phase'; name: PhaseName }
+  | { t: 'finished'; mapHash: string; at: string }

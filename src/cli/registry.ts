@@ -1,0 +1,103 @@
+/** The list of commands: what each takes, for the command line, its help and the MCP server. */
+import { fileURLToPath } from 'node:url'
+import { product } from '../product.ts'
+import * as c from './commands.ts'
+import * as i from './install.ts'
+import { example } from './needed.ts'
+import { BIND_HELP, PROVE_HELP } from './realCode.ts'
+import type { Lang } from './text.ts'
+
+type Flag = { type: 'string' | 'boolean'; value?: string; en: string; tr: string }
+export type Command = {
+  /** Names of the words after the command, in order. */
+  takes: string[]
+  flags: Record<string, Flag>
+  en: string; tr: string
+  /** More for --help, the same in both languages. */
+  more?: string
+  /** All further words go here as they are. */
+  rest?: string
+  /** Offered to agents over MCP. `slow` ones answer after a while with a job number. */
+  mcp?: { slow?: boolean; readOnly?: boolean }
+  run(ctx: c.Ctx, args: c.Args): Promise<c.Outcome>
+}
+const driversDir = fileURLToPath(new URL('../bind/drivers', import.meta.url))
+const text = (value: string, en: string, tr: string): Flag => ({ type: 'string', value, en, tr })
+const yes = (en: string, tr: string): Flag => ({ type: 'boolean', en, tr })
+const show = (v: unknown) => JSON.stringify(v, null, 2)
+const RUN = text('<run>', 'which run; may be left out only while one fits', 'hangi deneme; yalnız tek uyan varken yazılmayabilir')
+
+export const COMMANDS: Record<string, Command> = {
+  setup: {
+    takes: [], en: 'Connect the coding agents on this computer and install the engine. Shows every change first.', tr: 'Bu bilgisayardaki kodlama ajanlarını bağlar ve motoru kurar. Her değişikliği önce gösterir.',
+    flags: {
+      agent: text('a,b', 'only these: claude, codex, cursor, gemini, qwen, opencode', 'yalnız bunlar: claude, codex, cursor, gemini, qwen, opencode'),
+      'dry-run': yes('show the changes, write nothing', 'değişiklikleri göster, hiçbir şey yazma'), yes: yes('write without asking at the terminal; does not cover the reminder', 'terminalde sormadan yaz; hatırlatmayı kapsamaz'),
+      undo: yes('take back everything setup did', 'setup ne yaptıysa geri al'), 'write-reminder': yes('also write the three lines into the agent file of this project; only if the user said yes to them', 'üç satırı bu projenin ajan dosyasına da yaz; yalnız kullanıcı kabul ettiyse'),
+      'no-engine': yes('do not install the engine now', 'motoru şimdi kurma'),
+    }, run: i.setup,
+  },
+  doctor: { takes: [], en: 'Find what is missing here and print the command that repairs it.', tr: 'Eksikleri bulur, düzelten komutu yazar.', flags: { install: yes('install the engine if it is missing', 'motor yoksa kur'), online: yes('also look for a newer engine; uses the network', 'daha yeni bir motor var mı diye de bak; ağı kullanır') }, mcp: { readOnly: true }, run: i.doctor },
+  update: { takes: [], en: 'Look for a newer engine that passed the project\'s checks, install it beside the old one, test it, and switch only if the test passes.', tr: 'Projenin denetimlerinden geçmiş daha yeni bir motor arar, eskisinin yanına kurar, dener ve yalnız deneme geçerse ona geçer.', flags: { check: yes('only say whether there is one', 'yalnız var mı söyle') }, run: i.update },
+  selftest: { takes: [], en: 'Explore maps with known answers: planted faults must be caught, sound twins must pass.', tr: 'Cevabı bilinen haritaları dener: ekili hatalar yakalanmalı, sağlam ikizler geçmeli.', flags: {}, mcp: { slow: true, readOnly: true }, run: i.selftest },
+  needed: {
+    takes: [], en: 'Is a map needed? Without answers it prints the fixed questions, with answers it decides by fixed rules.', tr: 'Harita lazım mı? Cevapsız çağrılınca soruları yazar, cevaplarla sabit kurallara göre karar verir.',
+    flags: { answers: text('<file|->', 'JSON file with the answers, or - for standard input', 'cevapların JSON dosyası, ya da standart girdi için -') }, more: show(example), mcp: { readOnly: true }, run: c.needed,
+  },
+  new: { takes: ['map'], en: 'Make a map folder from the template.', tr: 'Hazır kalıptan bir harita klasörü açar.', flags: {}, mcp: {}, run: c.newMap },
+  check: { takes: ['map'], en: 'Compile the map and play the allowed and forbidden example of each rule. Looks for no bug.', tr: 'Haritayı derler, her kuralın izinli ve yasak örneğini oynatır. Hata aramaz.', flags: {}, mcp: { slow: true, readOnly: true }, run: c.check },
+  propose: { takes: ['map'], en: 'Print the one short message for the user. Then wait for the answer.', tr: 'Kullanıcıya gidecek tek kısa mesajı yazar. Sonra cevap beklenir.', flags: {}, mcp: { slow: true }, run: c.propose },
+  approve: {
+    takes: ['map'], en: 'Record the user\'s own words. One ok covers the work until its final report. The tool cannot check who typed the reply.', tr: 'Kullanıcının kendi sözünü kaydeder. Bir "tamam", son rapora kadar işin tamamını kapsar. Cevabı kimin yazdığını araç denetleyemez.',
+    flags: {
+      reply: text('"<words>"', 'exactly what the user wrote', 'kullanıcının yazdığının aynısı'),
+      message: text('<name>', 'the message the user answered, as propose named it; needed once this work has had more than one message', 'kullanıcının cevapladığı mesajın propose çıktısındaki adı; bu işte birden çok mesaj gönderildiyse gerekli'),
+      'relayed-by': text('<who>', 'who passed the words on, if the user did not type them to you; shown in the report', 'sözü sana kullanıcı yazmadıysa kimin aktardığı; raporda görünür'),
+    }, mcp: {}, run: c.approveMap,
+  },
+  explore: {
+    takes: ['map'], en: 'Try every order of steps. Needs the user\'s ok.', tr: 'Bütün yolları dener. Kullanıcının "tamam"ı gerekir.',
+    flags: { fix: text('a,b', 'planned safeguards that make up the fix; default: all', 'onarımı oluşturan planlı önlemler; verilmezse hepsi'), 'max-states': text('<n>', 'stop after so many states; the result is then partial', 'bu kadar durumdan sonra dur; sonuç o zaman yarımdır') }, mcp: { slow: true }, run: c.explore,
+  },
+  bind: {
+    takes: ['map'], en: 'Compare the map with the real code. Reads bind.json from the map folder.', tr: 'Haritayı gerçek kodla karşılaştırır. Harita klasöründeki bind.json dosyasını okur.',
+    flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN },
+    more: `Driver loops for PHP, Python and TypeScript, to copy next to your own driver: ${driversDir}\n\nbind.json, paths from the project folder. docs/binding.md explains every field and how to write the driver:\n${show(BIND_HELP)}`, mcp: { slow: true }, run: c.bind,
+  },
+  prove: {
+    takes: ['finding'], en: 'Three runs on the real code: old overlapping, old one at a time, fixed overlapping. Reads prove.<finding>.json from the map folder.', tr: 'Gerçek kodda üç koşu: eski kod çakışan, eski kod tek tek, onarımlı kod çakışan. Harita klasöründeki prove.<bulgu>.json dosyasını okur.',
+    flags: { config: text('<file>', 'another settings file', 'başka bir ayar dosyası'), run: RUN }, more: `prove.F1.json, paths from the project folder; leave "fixed" out while there is no fix:\n${show(PROVE_HELP)}`, mcp: { slow: true }, run: c.prove,
+  },
+  report: {
+    takes: ['run'], en: 'The report of a run.', tr: 'Bir denemenin raporu.',
+    flags: {
+      html: text('<file>', 'write one HTML file instead', 'yerine tek bir HTML dosyası yaz'), words: text('<file|->', 'add your own words: {"findings":[{"id","status","harm","expected","actual","origin","fix"}],"pendingDecisions":[]}', 'kendi sözlerini ekle: {"findings":[{"id","status","harm","expected","actual","origin","fix"}],"pendingDecisions":[]}'),
+      final: yes('this ends the work the user agreed to; a map changed later needs a new ok', 'kullanıcının "tamam" dediği iş burada biter; sonradan değişen harita yeni bir "tamam" ister'),
+    }, mcp: {}, run: c.report,
+  },
+  open: {
+    takes: ['run'], en: 'Show runs in a window of their own, served from this computer only.', tr: 'Denemeleri kendi penceresinde gösterir; yalnız bu bilgisayardan sunulur.',
+    flags: { 'no-window': yes('only print the address', 'yalnız adresi yaz'), foreground: yes('serve until stopped, open nothing', 'durdurulana kadar sun, pencere açma') }, mcp: {}, run: i.openPage,
+  },
+  blood: {
+    takes: [], rest: 'words', flags: {}, en: 'The language documents of the engine in use: blood guide <topic>, blood guide list, blood show <symbol>, blood map <namespace>.', tr: 'Kullanılan motorun dil belgeleri: blood guide <konu>, blood guide list, blood show <ad>, blood map <ad alanı>.',
+    mcp: { readOnly: true }, run: i.blood,
+  },
+  mcp: { takes: [], en: 'Serve these commands as MCP tools on standard input and output.', tr: 'Bu komutları MCP aracı olarak standart girdi ve çıktıdan sunar.', flags: {}, run: async (ctx) => (await import('../mcp/server.ts')).serveStdio(ctx) },
+}
+
+const EXITS: Record<Lang, string> = {
+  en: 'Exit codes: 0 fine, 1 a problem was found, 2 wrong use, 3 the user has not agreed, 4 partial or undecided, 5 broken map, 6 something is missing here.',
+  tr: 'Çıkış kodları: 0 sorun yok, 1 bir sorun bulundu, 2 yanlış kullanım, 3 kullanıcı tamam demedi, 4 yarım ya da kararsız, 5 harita bozuk, 6 burada bir şey eksik.',
+}
+export function overview(lang: Lang): string {
+  const width = Math.max(...Object.keys(COMMANDS).map((k) => k.length)) + 2
+  return [`${product.bin} <command> [--json] [--lang en|tr] [--help]`, '', ...Object.entries(COMMANDS).map(([k, v]) => `  ${k.padEnd(width)}${v[lang]}`), '', EXITS[lang]].join('\n')
+}
+export function helpFor(name: string, lang: Lang): string {
+  const k = COMMANDS[name]!, flags = Object.entries(k.flags)
+  return [
+    `${product.bin} ${name}${k.takes.map((t) => ` ${t === 'finding' || name === 'new' ? `<${t}>` : `[${t}]`}`).join('')}${k.rest ? ' ...' : `${flags.map(([f, v]) => ` [--${f}${v.value ? ` ${v.value}` : ''}]`).join('')} [--json] [--lang en|tr]`}`,
+    '', k[lang], ...(flags.length ? ['', ...flags.map(([f, v]) => `  --${f}: ${v[lang]}`)] : []), ...(k.more ? ['', k.more] : []), '', EXITS[lang],
+  ].join('\n')
+}

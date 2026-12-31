@@ -1,0 +1,138 @@
+# Called by ci.yml and engine-update.yml, so that both run the same checks.
+name: Test
+
+on:
+  workflow_call:
+    inputs:
+      engine-update:
+        description: Apply the artifact "engine-patch" of this run first, and keep the results
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # A platform is "supported" when the docs say so, not because it is listed here.
+  platform:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # The Windows result is shown but does not block until it is proven there.
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS Apple silicon, os: macos-15, experimental: false }
+          - { name: Linux x64, os: ubuntu-24.04, experimental: false }
+          - { name: Windows x64 (experimental), os: windows-2025, experimental: true }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Get the engine update
+        if: inputs.engine-update
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-patch
+          path: ${{ runner.temp }}/patch
+      - name: Apply the engine update
+        id: apply
+        if: inputs.engine-update
+        run: git apply --index "$RUNNER_TEMP/patch/engine.patch"
+
+      - name: Install dependencies
+        id: install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefix ui
+      - id: typecheck
+        run: npm run typecheck
+      - id: build
+        run: npm run build
+      - id: build-ui
+        run: npm run build --prefix ui
+      - name: Check the contents of the npm package
+        id: package
+        if: ${{ !cancelled() }}
+        run: node scripts/check-public.mjs --pack
+
+      - name: Install the engine and run the maps with known answers
+        id: selftest
+        if: ${{ !cancelled() }}
+        run: |
+          npm run engine -- setup
+          npm run engine -- selftest
+
+      - name: Compatibility checks for a new engine
+        id: engine-compat
+        if: ${{ !cancelled() && inputs.engine-update }}
+        run: npm run test:engine-compat
+
+      # Tests that need a missing program skip themselves, so give them what they need.
+      - name: MySQL and PHP (macOS)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          brew install mysql@8.4 php
+          echo "PATHSTORM_MYSQLD=$(brew --prefix mysql@8.4)/bin/mysqld" >> "$GITHUB_ENV"
+      - name: MySQL (Linux)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          # The image has MySQL 8.0; its AppArmor profile forbids data folders outside /var/lib/mysql.
+          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld || true; fi
+          /usr/sbin/mysqld --version
+      - name: Database clients for the Python and TypeScript tests
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/clients/py" PyMySQL==1.2.4
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/clients/node" mysql2@3.27.0
+          echo "PATHSTORM_TEST_CLIENTS=$RUNNER_TEMP/clients" >> "$GITHUB_ENV"
+
+      - name: Tests
+        id: tests
+        if: ${{ !cancelled() }}
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+      - name: Show what did not run
+        if: ${{ !cancelled() }}
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          {
+            echo "### $PLATFORM"
+            if [ -f "$RUNNER_TEMP/tests.txt" ]; then
+              echo '```'
+              grep -E '^(#|ℹ) (tests|pass|fail|skipped) ' "$RUNNER_TEMP/tests.txt" || echo 'no totals: the run did not finish'
+              grep -E '# SKIP|^ *﹣' "$RUNNER_TEMP/tests.txt" || true
+              echo '```'
+            else
+              echo 'Tests did not start.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the results of an engine update
+        if: ${{ always() && inputs.engine-update }}
+        env:
+          PLATFORM: ${{ matrix.name }}
+          EXPERIMENTAL: ${{ matrix.experimental }}
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          log="$RUNNER_TEMP/tests.txt"
+          touch "$log"
+          total() { sed -nE "s/^(#|ℹ) $1 ([0-9]+).*/\2/p" "$log" | tail -1; }
+          jq -n --arg platform "$PLATFORM" --argjson experimental "$EXPERIMENTAL" --argjson steps "$STEPS" \
+            --arg pass "$(total pass)" --arg fail "$(total fail)" --arg skipped "$(total skipped)" \
+            '{$platform, $experimental, $pass, $fail, $skipped, steps: ($steps | map_values(.outcome))}' > "$RUNNER_TEMP/result.json"
+      - name: Keep the results of an engine update
+        if: ${{ always() && inputs.engine-update }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-result-${{ matrix.os }}
+          path: ${{ runner.temp }}/result.json
