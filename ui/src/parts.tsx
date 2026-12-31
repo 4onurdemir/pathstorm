@@ -1,4 +1,6 @@
 import type { ComponentChildren } from 'preact'
+import { short, useT } from './i18n/index.ts'
+import { languageName } from './words.ts'
 import type { Binding, Ref, Result, Status, Verdict } from './types.ts'
 
 /**
@@ -31,6 +33,11 @@ export const Refs = ({ refs }: { refs: Ref[] }) => refs.length ? <ul class="refs
 
 export function Notice({ title, children }: { title: string; children?: ComponentChildren }) {
   return <div class="notice"><h1>{title}</h1>{children}</div>
+}
+/** Quiet line for a run whose texts were written in another language. */
+export function Written({ language }: { language?: string }) {
+  const t = useT()
+  return language && short(language) !== t.code ? <p class="written">{t.written(languageName(language, t))}</p> : null
 }
 export const stepLabel = (r: Result, id: string) => r.map.steps.find((s) => s.id === id)?.label ?? id
 export const actorLabel = (r: Result, id: string) => r.map.actors.find((a) => a.id === id)?.label ?? id

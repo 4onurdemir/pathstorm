@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Exploration, Finding, Colour, Result, RunEvent } from '../src/types.ts'
-import { explore, type Explored, type Options, RULE_IDS } from './explore.ts'
+import { explore, type Explored, fieldsOf, type Move, type Options, replay, RULE_IDS, STEP_ACTOR } from './explore.ts'
 import { mapDoc, words } from './words.ts'
 
 const here = import.meta.dirname
@@ -29,7 +29,7 @@ const proof = { overlappedOld: runs[0].colour, serialOld: runs[1].colour, overla
 
 type L = 'en' | 'tr'
 type Size = { uploads: number; chunks: number; restarts: number }
-const clean = (e: Explored): Exploration => { const { progress: _p, found: _f, ...rest } = e; return rest }
+const clean = (e: Explored): Exploration => { const { progress: _p, found: _f, routes: _r, ...rest } = e; return rest }
 
 function build(runId: string, l: L, size: Size, kind: 'fixed' | 'possible' | 'unbound' | 'partial' | 'broken' | 'undecided', startedAt: string) {
   const tr = l === 'tr'
@@ -38,8 +38,9 @@ function build(runId: string, l: L, size: Size, kind: 'fixed' | 'possible' | 'un
   const old: Options = { ...size, conditional: false, discard: false }
   const fixed: Options = { ...size, conditional: true, discard: true }
   const w = words[l]
+  const before = kind === 'fixed' ? explore(old, w, 'before') : null
   const es: Explored[] =
-    kind === 'fixed' ? [explore(old, w, 'before'), explore(fixed, w, 'after')]
+    before ? [before, explore({ ...fixed, keep: before.routes[0] ?? [] }, w, 'after')]
     : kind === 'possible' ? [explore(old, w, 'before')]
     : kind === 'partial' ? [explore({ ...fixed, maxStates: 20000 }, w, 'before')]
     : kind === 'broken' ? [explore({ ...fixed, uploads: 1, controlWorks: false }, w, 'before')]
@@ -65,6 +66,13 @@ function build(runId: string, l: L, size: Size, kind: 'fixed' | 'possible' | 'un
   })
   const more = explore({ ...small, restarts: size.restarts + 3, conditional: kind !== 'possible', discard: kind !== 'possible' }, w, 'after')
 
+  map.fields = fieldsOf(size, w)
+  const named = (m: Move) => ({ step: m.step, actor: STEP_ACTOR[m.step], label: size.uploads > 1 ? `${w.steps[m.step]} (${w.upload(m.u + 1).toLowerCase()})` : w.steps[m.step] })
+  const afterFix = (k: number): Finding['afterFix'] => {
+    if (!before?.routes[k]) return undefined
+    const again = replay(fixed, before.routes[k])
+    return { path: path(k).slice(0, again.done.length), refused: again.refused && named(again.refused), instead: again.instead.map(named) }
+  }
   const path = (k: number) => first.rules[k].path ?? []
   const fix = {
     summary: t('Finishing now only counts if the record is still active. The late side deletes its own file.', 'Bitirme artık yalnız kayıt hâlâ etkinse geçerli. Geç kalan taraf kendi dosyasını siler.'),
@@ -76,12 +84,12 @@ function build(runId: string, l: L, size: Size, kind: 'fixed' | 'possible' | 'un
       harm: t('Someone cancels an upload, and it still shows up as complete.', 'Kişi yüklemeyi iptal ediyor ama yükleme yine de tamamlandı görünüyor.'),
       expected: t('Once cancelled, the upload stays cancelled and its file is gone.', 'İptal edilen yükleme iptal kalır, dosyası da silinir.'),
       actual: t('The server had already checked the record. It overwrites the cancel with “complete”.', 'Sunucu kayda önceden bakmıştı. İptalin üstüne “tamamlandı” yazıyor.'),
-      path: path(0), refs: refIn("{ status: 'complete' }"), ...(kind === 'fixed' ? { proof, fix } : {}) },
+      path: path(0), afterFix: afterFix(0), summary: t('A person cancels an upload, but the server finishes it anyway.', 'Kişi yüklemeyi iptal ediyor, sunucu yine de tamamlıyor.'), refs: refIn("{ status: 'complete' }"), ...(kind === 'fixed' ? { proof, fix } : {}) },
     { id: 'complete-without-file', ruleId: 'complete-has-file', status: 'possible', origin: 'map',
       harm: t('An upload is listed as complete, but opening it finds no file.', 'Yükleme listede tamamlandı görünüyor ama açınca dosya yok.'),
       expected: t('Everything listed as complete can be opened.', 'Tamamlandı görünen her şey açılabilir.'),
       actual: t('The cleanup job deletes the file just before the server writes “complete”.', 'Temizlik görevi dosyayı, sunucu “tamamlandı” yazmadan hemen önce siliyor.'),
-      path: path(2), refs: refIn('for (const row of await rows.where') },
+      path: path(2), afterFix: afterFix(2), summary: t('The cleanup job deletes the file, and the server then lists the upload as complete.', 'Temizlik görevi dosyayı siliyor, sunucu sonra yüklemeyi tamamlandı gösteriyor.'), refs: refIn('for (const row of await rows.where') },
   ]
   const spent = es.reduce((a, e) => a + e.elapsedMs, 0)
   const result: Result = {

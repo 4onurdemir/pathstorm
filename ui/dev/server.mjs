@@ -9,7 +9,7 @@ const read = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }
 const scan = (dir, depth = 3) => !existsSync(dir) || depth < 0 ? [] : readdirSync(dir).flatMap((f) => {
   const p = join(dir, f)
-  return f === 'node_modules' ? [] : statSync(p).isDirectory() ? scan(p, depth - 1) : f === 'result.json' ? [p] : []
+  return f === 'node_modules' ? [] : statSync(p).isDirectory() ? scan(p, depth - 1) : /^result.*\.json$/.test(f) ? [p] : []
 })
 function results() {
   const fx = join(here, '.fixtures')
@@ -28,8 +28,12 @@ const summary = (r) => ({
   runId: r.runId, title: r.map.title, startedAt: r.startedAt, finishedAt: r.finishedAt, state: 'finished', binding: r.binding, ...tally(r),
   states: r.explorations.reduce((a, e) => a + e.states, 0),
 })
+const pages = new Set()
 createServer((q, s) => {
   const url = new URL(q.url, 'http://x'), send = (c, b) => { s.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store' }); s.end(JSON.stringify(b)) }
+  if (url.pathname === '/api/settings') return send(200, { language: process.env.UI_LANGUAGE ?? 'en' })
+  if (url.pathname === '/api/page') { s.writeHead(200, { 'content-type': 'text/event-stream' }); s.write(': open\n\n'); pages.add(s); q.on('close', () => pages.delete(s)); return }
+  if (url.pathname.startsWith('/api/show/')) { for (const p of pages) p.write(`event: show\ndata: ${JSON.stringify({ runId: decodeURIComponent(url.pathname.slice(10)) || null, language: url.searchParams.get('language') ?? process.env.UI_LANGUAGE ?? 'en' })}\n\n`); return send(200, { windows: pages.size }) }
   const m = /^\/api\/runs(?:\/([^/]+))?(\/events)?$/.exec(url.pathname), id = m?.[1] && decodeURIComponent(m[1])
   if (m && !id) {
     if (process.env.EMPTY) return send(200, { runs: [] })

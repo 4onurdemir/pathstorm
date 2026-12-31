@@ -6,7 +6,9 @@ import { join } from 'node:path'
 const here = import.meta.dirname, out = join(here, '../dist/ui')
 const { names: product } = await import('../src/names.ts')
 rmSync(out, { recursive: true, force: true }); mkdirSync(join(out, 'fonts'), { recursive: true })
-const page = readFileSync(join(here, 'index.html'), 'utf8').replace('__NAME__', product.name)
+const icon = (file, type) => `data:${type};base64,${readFileSync(join(here, 'brand', file)).toString('base64')}`
+const icons = `<link rel="icon" type="image/png" sizes="128x128" href="${icon('icon-128.png', 'image/png')}">\n<link rel="icon" type="image/svg+xml" sizes="any" href="${icon('icon.svg', 'image/svg+xml')}">`
+const page = readFileSync(join(here, 'index.html'), 'utf8').replace('<!--icons-->', () => icons).replace('__NAME__', product.name)
 const common = { bundle: true, minify: true, target: 'es2022', jsx: 'automatic', jsxImportSource: 'preact', legalComments: 'none', write: false, logLevel: 'warning' }
 const js = (await build({ ...common, entryPoints: [join(here, 'src/app.tsx')], format: 'esm' })).outputFiles[0].text
 const css = async (loader) => (await build({ ...common, entryPoints: [join(here, 'src/styles.css')], outdir: out, loader: { '.woff2': loader }, assetNames: 'fonts/[name]' })).outputFiles.find((f) => f.path.endsWith('.css')).text

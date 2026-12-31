@@ -1,24 +1,45 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Finding, PathStep, Result, StateView } from '../types.ts'
-import { useT, value } from '../i18n/index.ts'
+import { useT } from '../i18n/index.ts'
 import { actorLabel, Mark, Refs, ruleText, typing } from '../parts.tsx'
-import { fixState, homeOf, ordered, proven } from '../judge.ts'
+import { fixState, homeOf, onlyPlanned, ordered, proven } from '../judge.ts'
+import { fieldLabel, fieldValue, isRaw, wrong } from '../words.ts'
+import { Left, Right } from '../Icons.tsx'
 import { Diff } from '../diff.tsx'
 
 /** Steps without the optional start entry, plus the start state when the data has one. */
 export const split = (path: PathStep[], start: StateView | null = null) => (path[0] && !path[0].step ? { start: path[0].state, steps: path.slice(1) } : { start, steps: path })
 
-export function Bugs({ r, id, at, go, onStep }: { r: Result; id?: string; at: number; go: (p: string) => string; onStep: (n: number) => void }) {
-  const t = useT(), list = ordered(r), f = list.find((x) => x.id === id) ?? list[0]
+export type Telling = 'bug' | 'after'
+
+export function Bugs({ r, id, at, telling, go, onStep }: { r: Result; id?: string; at: number; telling: Telling; go: (p: string) => string; onStep: (n: number) => void }) {
+  const t = useT(), list = ordered(r), f = list.find((x) => x.id === id) ?? list[0], k = list.indexOf(f)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]')) return
+      const to = e.key === 'n' ? list[k + 1] : e.key === 'p' ? list[k - 1] : undefined
+      if (to) location.hash = go(`bugs/${to.id}`)
+    }
+    addEventListener('keydown', key); return () => removeEventListener('keydown', key)
+  }, [r, k])
   if (!f) return <><h1>{t.bug.none}</h1><p><a href={go('unchecked')}>{t.bug.noneBody}</a></p></>
+  const step = (to: Finding | undefined, label: string, icon: ComponentChildren) => to ? <a class="arrow" href={go(`bugs/${to.id}`)} aria-label={label} title={label}>{icon}</a> : <span class="arrow off" aria-hidden="true">{icon}</span>
+  const raw = isRaw(f), last = split(f.path).steps.at(-1), home = homeOf(f, r)
+  const steps = split(f.path).steps, was = steps.length > 1 ? steps[steps.length - 2].state : home.start
   return <>
+    {list.length > 1 && <nav class="bug-switch" aria-label={t.bug.list}>
+      <p>{step(list[k - 1], t.bug.previousBug, <Left />)}<b>{t.bug.which(k + 1, list.length)}</b>{step(list[k + 1], t.bug.nextBug, <Right />)}</p>
+      <ol>{list.map((x) => <li key={x.id}><a href={go(`bugs/${x.id}`)} aria-current={x === f ? 'true' : undefined}><Mark kind={x.status} /><span>{x.harm}</span></a></li>)}</ol>
+    </nav>}
     <article key={f.id}>
-      <h1>{f.harm}</h1>
-      <p class="standing"><Mark kind={f.status} /><span><b>{t.status[f.status]}.</b> {t.statusLong[f.status]} {(f.fix || f.status === 'confirmed') && <b>{t.fixState[fixState(f, r)]}.</b>} {homeOf(f, r).side === 'after' && `${t.bug.withFix} `}<span class="quiet">{t.origin[f.origin]}.</span></span></p>
-    {list.length > 1 && <nav class="picker" aria-label={t.bug.list}><span>{t.bug.others}</span>{list.filter((x) => x !== f).map((x) => <a key={x.id} href={go(`bugs/${x.id}`)}>
-      <Mark kind={x.status} /><span>{x.harm} <small>{t.status[x.status]}</small></span></a>)}</nav>}
-      <div class="versus"><div><h2>{t.bug.happens}</h2><p>{f.actual}</p></div><div><h2>{t.bug.should}</h2><p>{f.expected}</p></div></div>
-      {split(f.path).steps.length ? <Player r={r} path={f.path} start={homeOf(f, r).start} at={at} onStep={onStep} rule={ruleText(r, f.ruleId)} /> : <p class="quiet">{t.bug.noPath}</p>}
+      <h1>{wrong(f)}</h1>
+      <p class="standing"><Mark kind={f.status} /><span><b>{t.status[f.status]}.</b> {t.statusLong[f.status]} {(f.fix || f.status === 'confirmed') && <b>{t.fixState[fixState(f, r)]}.</b>} {home.side === 'after' && `${t.bug.withFix} `}<span class="quiet">{t.origin[f.origin]}.</span></span></p>
+      {steps.length ? <Player r={r} f={f} at={at} telling={telling} go={go} onStep={onStep} /> : <p class="quiet">{t.bug.noPath}</p>}
+      <div class="versus">
+        <div><h2>{t.bug.happens}</h2>{!raw ? <p>{f.actual}</p> : last && <><p>{t.bug.lastly(steps.length, last.label)}</p><ul class="facts">{last.changed.map((c) => <li key={c}>{fieldLabel(r.map, c)}: {was?.[c] !== undefined && <><s>{fieldValue(r.map, c, was[c], t)}</s> </>}<b>{fieldValue(r.map, c, last.state[c], t)}</b></li>)}</ul></>}</div>
+        <div><h2>{f.automatic?.includes('expected') || f.expected === ruleText(r, f.ruleId) ? t.bug.rule : t.bug.should}</h2><p>{f.expected}</p></div>
+      </div>
       {!!f.refs.length && <section><h2>{t.bug.where}</h2><Refs refs={f.refs} /></section>}
       <Proof f={f} />
       <Fix f={f} r={r} />
@@ -26,8 +47,9 @@ export function Bugs({ r, id, at, go, onStep }: { r: Result; id?: string; at: nu
   </>
 }
 
-export function Player({ r, path, start: from, at, onStep, rule }: { r: Result; path: PathStep[]; start?: StateView; at: number; onStep: (n: number) => void; rule: string }) {
-  const t = useT(), { start, steps } = split(path, from), n = steps.length
+function Player({ r, f, at, telling, go: href, onStep }: { r: Result; f: Finding; at: number; telling: Telling; go: (p: string) => string; onStep: (n: number) => void }) {
+  const t = useT(), home = homeOf(f, r), after = telling === 'after', again = f.afterFix
+  const { start, steps } = after ? split(again?.path ?? [], home.start) : split(f.path, home.start), n = steps.length
   const [play, setPlay] = useState(false), [all, setAll] = useState(false)
   const go = (k: number) => onStep(Math.max(0, Math.min(n, k)))
   const ref = useRef({ at, go, n }); ref.current = { at, go, n }
@@ -42,28 +64,38 @@ export function Player({ r, path, start: from, at, onStep, rule }: { r: Result; 
     }
     addEventListener('keydown', key); return () => removeEventListener('keydown', key)
   }, [])
+  useEffect(() => { setPlay(false) }, [telling])
   useEffect(() => {
     if (!play) return
     if (at >= n) { setPlay(false); return }
-    const id = setTimeout(() => go(at + 1), 1100); return () => clearTimeout(id)
+    const id = setTimeout(() => go(at + 1), 1300); return () => clearTimeout(id)
   }, [play, at])
-  const actors = r.map.actors.filter((a) => steps.some((s) => s.actor === a.id))
+  const extra = after && again ? [...(again.refused ? [again.refused.actor] : []), ...again.instead.map((x) => x.actor)] : []
+  const actors = r.map.actors.filter((a) => steps.some((s) => s.actor === a.id) || extra.includes(a.id)), lane = (id: string) => ({ '--lane': Math.max(0, actors.findIndex((a) => a.id === id)) })
   const cur = at > 0 ? steps[at - 1] : null, prev = at > 1 ? steps[at - 2].state : start
   const keys = Object.keys(cur?.state ?? start ?? {}), hit = keys.filter((k) => cur?.changed.includes(k)), rest = keys.filter((k) => !cur?.changed.includes(k))
-  const show = (v?: string | number | boolean) => (v === undefined ? t.bug.unknownBefore : value(v, t))
-  const line = (k: string, on: boolean) => <tr key={k} class={on ? 'on' : ''}><th scope="row">{k}</th><td>{show(prev?.[k])}</td><td>{show((cur?.state ?? start)?.[k])}</td></tr>
-  return <section class="player" aria-label={t.bug.steps}>
-    <h2>{t.bug.steps}</h2>
+  const line = (k: string, on: boolean) => <tr key={k} class={on ? 'on' : ''}><th scope="row">{fieldLabel(r.map, k)}</th><td>{fieldValue(r.map, k, prev?.[k], t)}</td><td>{fieldValue(r.map, k, (cur?.state ?? start)?.[k], t)}</td></tr>
+  const second = r.explorations.find((e) => e.variant === 'after'), held = second?.rules.find((x) => x.id === f.ruleId)?.outcome === 'held', planned = onlyPlanned(r)
+  const title = after ? (planned ? t.bug.titlePlanned : t.bug.titleAfter) : t.bug.titleBug
+  return <section class={`player${after ? ' is-after' : ''}`} aria-label={title}>
+    <header><h2>{title}</h2><p>{wrong(f)}</p></header>
+    {second && home.side === 'before' && <div class="switch" role="group" aria-label={t.bug.tellings}>
+      <a href={href(`bugs/${f.id}`)} aria-current={!after ? 'true' : undefined}>{t.bug.viewBug}</a><a href={href(`bugs/${f.id}/${again?.path.length ?? 0}/after`)} aria-current={after ? 'true' : undefined}>{planned ? t.bug.viewPlanned : t.bug.viewAfter}</a>
+    </div>}
+    {after && !again ? <p class="lead">{second && held ? t.bug.heldEverywhere(t.n(second.states)) : t.bug.notHeld} <span class="quiet">{t.bug.notReplayed}</span></p> : <>
     <div class="lanes" style={{ '--n': actors.length }}>
       <div class="lane-heads" aria-hidden="true">{actors.map((a) => <span key={a.id}>{a.label}</span>)}</div>
       <ol>{steps.map((s, i) => {
-        const lane = Math.max(0, actors.findIndex((a) => a.id === s.actor)), k = i + 1
-        return <li key={i} class={`${k === at ? 'now ' : ''}${k > at ? 'later ' : ''}${k === n ? 'last' : ''}`} style={{ '--lane': lane }}>
+        const k = i + 1
+        return <li key={i} class={`${k === at ? 'now ' : ''}${k > at ? 'later ' : ''}${k === n && !after ? 'last' : ''}`} style={lane(s.actor)}>
           <button type="button" onClick={() => { setPlay(false); go(k) }} aria-current={k === at ? 'step' : undefined}>
             <span class="num">{k}</span><span class="what"><span class="who">{actorLabel(r, s.actor)}</span>{s.label}</span>
           </button>
         </li>
-      })}</ol>
+      })}
+        {after && again?.refused && <li class="refused" style={lane(again.refused.actor)}><div><span class="num"><Mark kind="BROKEN_MAP" /></span><span class="what"><span class="who">{actorLabel(r, again.refused.actor)}</span><s>{again.refused.label}</s><small>{t.bug.refused}</small></span></div></li>}
+        {after && again?.instead.map((x) => <li class="instead" key={x.step} style={lane(x.actor)}><div><span class="num" /><span class="what"><span class="who">{actorLabel(r, x.actor)}</span>{x.label}<small>{t.bug.instead}</small></span></div></li>)}
+      </ol>
     </div>
     <div class="controls">
       <button type="button" onClick={() => { setPlay(false); go(at - 1) }} disabled={at <= 0}>{t.bug.prev}</button>
@@ -72,13 +104,14 @@ export function Player({ r, path, start: from, at, onStep, rule }: { r: Result; 
       <input type="range" min={0} max={n} value={at} aria-label={t.bug.scrub} aria-valuetext={cur ? `${t.bug.of(at, n)}: ${cur.label}` : t.bug.start} onInput={(e) => { setPlay(false); go(+e.currentTarget.value) }} />
       <span class="where">{at ? t.bug.of(at, n) : t.bug.start}</span>
     </div>
-    {at === n && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {rule}</span></p>}
+    {at === n && !after && <p class="breaks"><Mark kind="broken" /><span><b>{t.bug.ruleBreaks}.</b> {wrong(f)}</span></p>}
+    {at === n && after && <p class="stops"><Mark kind="held" /><span><b>{again?.refused ? t.bug.stopsHere : t.bug.endsWell}</b> {held ? t.bug.heldEverywhere(t.n(second!.states)) : t.bug.notHeld}</span></p>}
     {cur && <div class="state" aria-live="polite">
       <table><caption>{t.bug.state}</caption><thead><tr><td /><th scope="col">{t.bug.was}</th><th scope="col">{t.bug.now}</th></tr></thead>
         <tbody>{hit.map((k) => line(k, true))}{!hit.length && <tr><td colSpan={3}>{t.bug.nothing}</td></tr>}{all && rest.map((k) => line(k, false))}</tbody></table>
       {!!rest.length && <button type="button" class="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t.bug.restHide : t.bug.rest(rest.length)}</button>}
     </div>}
-    <p class="quiet keys">{t.bug.keys}</p>
+    <p class="quiet keys">{t.bug.keys}</p></>}
   </section>
 }
 

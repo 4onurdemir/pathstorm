@@ -8,8 +8,10 @@ export type Options = {
   uploads: number; chunks: number; restarts: number
   conditional: boolean      // finish only when the row is still active
   discard: boolean          // the loser removes its own file
+  keep?: Move[]              // an order of steps that must be in the drawn sample as far as it is possible
   maxStates?: number; controlWorks?: boolean; sampleCap?: number; seed?: number
 }
+export type Move = { step: string; u: number }
 export type Words = {
   steps: Record<string, string>; vars: { row: string; server: string; file: string; chunks: string; restarts: string }
   row: string[]; server: string[]; file: string[]; upload: (n: number) => string
@@ -63,7 +65,39 @@ function broken(n: number): number {
 }
 
 export type Progress = { states: number; edges: number; depth: number; elapsedMs: number; layers?: { depth: number; states: number; bad: number }[] }
-export type Explored = Exploration & { progress: Progress[]; found: { ruleId: string; length: number; atStates: number }[] }
+export type Explored = Exploration & { progress: Progress[]; found: { ruleId: string; length: number; atStates: number }[]; routes: (Move[] | null)[] }
+
+const CODES = { row: ['none', 'active', 'cancelled', 'complete'], server: ['idle', 'receiving', 'checked', 'saved', 'finished'] }
+/** Words for the codes above, in the shape of map.fields. */
+export function fieldsOf(o: { uploads: number }, words: Words): Record<string, { label: string; values?: Record<string, string> }> {
+  const out: Record<string, { label: string; values?: Record<string, string> }> = { restarts: { label: words.vars.restarts } }
+  const pair = (codes: string[], names: string[]) => Object.fromEntries(codes.map((c, i) => [c, names[i]]))
+  for (let u = 1; u <= o.uploads; u++) {
+    const p = o.uploads > 1 ? `${words.upload(u)}, ` : ''
+    out[`u${u}.row`] = { label: p + words.vars.row, values: pair(CODES.row, words.row) }
+    out[`u${u}.server`] = { label: p + words.vars.server, values: pair(CODES.server, words.server) }
+    out[`u${u}.chunks`] = { label: p + words.vars.chunks }
+    out[`u${u}.file`] = { label: p + words.vars.file, values: { false: words.file[0], true: words.file[1] } }
+  }
+  return out
+}
+const apply = (key: number, mv: Move, o: Options): number | null => {
+  const top = SIZE ** o.uploads, used = Math.floor(key / top), unit = SIZE ** mv.u, local = Math.floor((key % top) / unit) % SIZE
+  const m = moves(local, o).find((x) => STEP_IDS[x.step] === mv.step)
+  return !m || (m.restart && used >= o.restarts) ? null : key + (m.to - local) * unit + (m.restart ? top : 0)
+}
+function replayKeys(o: Options, list: Move[]): number[] {
+  const keys = [0]
+  for (const mv of list) { const next = apply(keys.at(-1)!, mv, o); if (next === null) break; keys.push(next) }
+  return keys
+}
+/** Plays an order of steps on another variant until a step is not possible there. Says what the same upload's server or user could do instead. */
+export function replay(o: Options, list: Move[]): { done: Move[]; refused: Move | null; instead: Move[] } {
+  const keys = replayKeys(o, list), done = list.slice(0, keys.length - 1), refused = list[done.length] ?? null
+  const key = keys.at(-1)!
+  const instead = refused ? STEP_IDS.filter((s) => s !== 'restart' && s !== refused.step && STEP_ACTOR[s] === STEP_ACTOR[refused.step]).map((step) => ({ step, u: refused.u })).filter((mv) => apply(key, mv, o) !== null) : []
+  return { done, refused, instead }
+}
 
 export function explore(o: Options, words: Words, variant: 'before' | 'after'): Explored {
   const t0 = performance.now()
@@ -129,15 +163,12 @@ export function explore(o: Options, words: Words, variant: 'before' | 'after'): 
     let rest = key % top
     for (let u = 0; u < o.uploads; u++) {
       const s = unpack(rest % SIZE); rest = Math.floor(rest / SIZE)
-      const p = o.uploads > 1 ? `${words.upload(u + 1)}, ` : ''
-      out[p + words.vars.row] = words.row[s.row]
-      out[p + words.vars.server] = words.server[s.w]
-      out[p + words.vars.chunks] = s.c
-      out[p + words.vars.file] = words.file[s.file]
+      out[`u${u + 1}.row`] = CODES.row[s.row]; out[`u${u + 1}.server`] = CODES.server[s.w]; out[`u${u + 1}.chunks`] = s.c; out[`u${u + 1}.file`] = !!s.file
     }
-    out[words.vars.restarts] = Math.floor(key / top)
+    out.restarts = Math.floor(key / top)
     return out
   }
+  const route = (id: number): Move[] => { const out: Move[] = []; for (let i = id; i > 0; i = parent[i]) out.unshift({ step: STEP_IDS[via[i]], u: who[i] }); return out }
   const pathTo = (id: number): PathStep[] => {
     const ids: number[] = []
     for (let i = id; i > 0; i = parent[i]) ids.unshift(i)
@@ -155,6 +186,7 @@ export function explore(o: Options, words: Words, variant: 'before' | 'after'): 
   const want = new Set<number>()
   const keep = (id: number) => { for (let i = id; i >= 0 && !want.has(i); i = parent[i]) want.add(i) }
   first.forEach((id) => id >= 0 && keep(id))
+  for (let k = 1; k <= (o.keep?.length ?? 0); k++) { const id = seen.get(replayKeys(o, o.keep!.slice(0, k)).at(-1)!); if (id !== undefined) keep(id) }
   let seed = o.seed ?? 7
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)
   const target = Math.min(o.sampleCap ?? 3600, keys.length)
@@ -179,6 +211,6 @@ export function explore(o: Options, words: Words, variant: 'before' | 'after'): 
       ...(restartWanted ? [{ id: 'restarts', times: restartWanted }] : []),
       ...(cut ? [{ id: 'max-states', times: 1 }] : []),
     ],
-    stuck: { count: stuck }, controlRuleCaught: control, progress, found,
+    stuck: { count: stuck }, controlRuleCaught: control, progress, found, routes: first.map((id) => (id >= 0 ? route(id) : null)),
   }
 }

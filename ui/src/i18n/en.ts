@@ -2,16 +2,23 @@ const n = (v: number) => v.toLocaleString('en-US')
 const s = (v: number, one: string, many = one + 's') => `${n(v)} ${v === 1 ? one : many}`
 
 const en = {
-  code: 'en', n, yes: 'yes', no: 'no',
-  nav: { overview: 'Overview', bugs: 'Bugs', rules: 'Rules', changes: 'Code changes', unchecked: 'Not checked', map: 'Map', runs: 'All runs', search: 'Search', main: 'Run sections', language: 'Language' },
+  code: 'en', n, written: (language: string) => `This run was written in ${language}.`, yes: 'yes', no: 'no',
+  nav: { overview: 'Overview', bugs: 'Bugs', rules: 'Rules', changes: 'Code changes', unchecked: 'Not checked', map: 'Map', runs: 'All runs', search: 'Search', main: 'Run sections' },
   opening: {
     replay: (t: string) => `Replay of a finished search. The real one took ${t}.`,
     reached: 'different situations reached', skip: 'Skip', skipHint: 'Any key or click skips',
-    shortest: (k: number) => `The shortest order that breaks this rule: ${s(k, 'step')}`,
+    shortest: (k: number) => `The shortest order of events that leads there: ${s(k, 'step')}`,
     again: 'The fixed map, searched again', againPlanned: 'The map with the planned fix',
     tried: (v: string) => `${v} steps tried`,
   },
+  hands: {
+    group: 'Move around the storm', nearer: 'Nearer', farther: 'Farther', reset: 'Back to the first view', bigger: 'Fill the window', smaller: 'Back beside the text',
+    mouse: 'Drag to turn it. Scroll to come nearer. Drag with the right button to move.', touch: 'Swipe sideways to turn it. Use two fingers to come nearer or to move.',
+    keys: 'W, A, S and D turn it, plus and minus zoom, Shift with W, A, S or D moves it, R goes back to the first view',
+  },
+  situation: { title: 'One situation', close: 'Close', fine: 'No rule is broken here.', how: 'How one gets here', more: 'Click for the whole story' },
   plate: {
+    shape: 'Farther out: more steps taken. Higher and brighter: more different situations.', shapeFlat: 'Farther out: more steps taken. Brighter: more different situations.',
     before: 'Before the fix', after: 'After the fix', planned: 'With the planned fix', both: 'Side by side', only: 'The search', show: 'Which search to show',
     situations: (v: number) => s(v, 'situation'), broke: (v: number) => v ? `${n(v)} break a rule` : 'none breaks a rule', stopped: 'nothing known past the dashed line',
     brokenNote: 'not usable',
@@ -76,17 +83,17 @@ const en = {
     decisions: 'Waiting for your decision', loosened: 'Rules that were loosened after you agreed', assumptions: 'This holds only if', bounds: 'Sizes used', took: (t: string) => `The search took ${t}.`,
   },
   bug: {
-    others: 'Also in this run', withFix: 'It only appears with the planned fix.', list: 'Bugs in this run', none: 'No bugs in this run', noneBody: 'See what was not checked before relying on this.', happens: 'What happens', should: 'What should happen',
-    steps: 'Step by step', prev: 'Previous', next: 'Next', play: 'Play', pause: 'Pause', of: (a: number, b: number) => `Step ${a} of ${b}`, start: 'Start', scrub: 'Move through the steps',
+    which: (k: number, of: number) => `Bug ${n(k)} of ${n(of)}`, previousBug: 'Previous bug', nextBug: 'Next bug', titleBug: 'How this bug happens', titleAfter: 'The same order after the fix', titlePlanned: 'The same order with the planned fix', tellings: 'Which run of these events to show', viewBug: 'How it goes wrong', viewAfter: 'After the fix', viewPlanned: 'With the planned fix', saysAfter: 'The same order of events, on the fixed map', refused: 'not possible any more', instead: 'happens instead', stopsHere: 'The order stops here.', endsWell: 'The order runs to its end without harm.', heldEverywhere: (v: string) => `With the fix the rule held in all ${v} situations, so this order cannot end in the bug.`, notHeld: 'With the fix this rule was not shown to hold.', notReplayed: 'This run did not record at which step the order stops.', lastly: (k: number, label: string) => `After step ${n(k)} (“${label}”) this has changed:`, withFix: 'It only appears with the planned fix.', list: 'Bugs in this run', none: 'No bugs in this run', noneBody: 'See what was not checked before relying on this.', happens: 'What happens', should: 'What should happen',
+    prev: 'Previous', next: 'Next', play: 'Play', pause: 'Pause', of: (a: number, b: number) => `Step ${a} of ${b}`, start: 'Start', scrub: 'Move through the steps',
     state: 'What this step changed', was: 'Before this step', now: 'After this step', unknownBefore: 'not recorded', nothing: 'Nothing changed in this step.', rest: (k: number) => `Show the ${n(k)} that stayed the same`, restHide: 'Hide what stayed the same',
-    ruleBreaks: 'Here the rule breaks', rule: 'Rule', where: 'Where in the code', proof: 'Proof in the real code', noProof: 'The real code has not been run in this order.',
+    ruleBreaks: 'This is where it goes wrong', rule: 'Rule', where: 'Where in the code', proof: 'Proof in the real code', noProof: 'The real code has not been run in this order.',
     runs: { overlappedOld: 'Old code, events overlapping', serialOld: 'Old code, one event at a time', overlappedFixed: 'Fixed code, events overlapping' },
     colour: { red: 'Rule broken', green: 'Rule held', invalid: 'Could not be compared', unstable: 'Different result each time' },
     meaning: {
       good: 'Only the overlap breaks the old code, and the same overlap no longer breaks the fixed code.', unfixed: 'The overlap breaks the old code. The fix has not been shown to stop it.',
       plain: 'The old code breaks even without overlap. This is an ordinary bug.', weak: 'These runs do not prove the bug.',
     },
-    output: 'Output of the three runs', change: 'The fix', allows: 'What the fix newly allows', refuses: 'What the fix no longer allows', triedFirst: 'Tried on the map before the code was changed.', notTried: 'Not tried on the map before the code was changed.', noFix: 'No fix yet.', noPath: 'No steps were recorded for this one.', keys: 'Arrow keys move, space plays',
+    output: 'Output of the three runs', change: 'The fix', allows: 'What the fix newly allows', refuses: 'What the fix no longer allows', triedFirst: 'Tried on the map before the code was changed.', notTried: 'Not tried on the map before the code was changed.', noFix: 'No fix yet.', noPath: 'No steps were recorded for this one.', keys: 'Arrow keys move through the steps, space plays, N and P change the bug',
     fromStuck: 'Work that can never finish',
   },
   rules: {

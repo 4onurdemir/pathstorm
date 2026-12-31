@@ -3,16 +3,14 @@ import { useContext } from 'preact/hooks'
 import en, { type Messages } from './en.ts'
 import tr from './tr.ts'
 
+/** To add a language: copy en.ts, translate it, add it here. TypeScript names every missing text. */
 export const LANGS = { en, tr } as Record<string, Messages>
 export const Lang = createContext<Messages>(en)
 export const useT = () => useContext(Lang)
 
-export const saved = () => { try { return localStorage.getItem('lang') } catch { return null } }
-export const save = (l: string) => { try { localStorage.setItem('lang', l) } catch { /* private window */ } }
-/** A chosen language wins, then the language of the map, then the browser. */
-export const pick = (mapLanguage?: string) => [saved(), mapLanguage, navigator.language].map((l) => l?.slice(0, 2)).find((l) => l && LANGS[l]) ?? 'en'
-
-export const value = (v: string | number | boolean, t: Messages) => (typeof v === 'boolean' ? (v ? t.yes : t.no) : typeof v === 'number' ? t.n(v) : v)
+export const short = (l?: string | null) => l?.toLowerCase().slice(0, 2)
+/** The language chosen at installation. Without a server (a single file) the map decides, then the browser. */
+export const pick = (...wanted: (string | null | undefined)[]) => [...wanted, navigator.language].map(short).find((l) => l && LANGS[l]) ?? 'en'
 
 const unit = (v: number, u: string, t: Messages, digits = 0) => new Intl.NumberFormat(t.code, { style: 'unit', unit: u, unitDisplay: 'long', maximumFractionDigits: digits }).format(v)
 export function duration(ms: number, t: Messages): string {

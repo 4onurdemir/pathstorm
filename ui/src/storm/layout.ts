@@ -19,6 +19,7 @@ export type Layout = {
   bad: Uint8Array             // breaks a rule
   leads: Uint8Array           // on the way to a state that breaks a rule for the first time
   density: Float32Array       // rows * BINS, states per degree
+  log: Float32Array           // the same on the log scale that colour and height share
   peak: number
   cum: number[]               // states up to and including each depth
 }
@@ -87,7 +88,7 @@ export function layout(ex: Exploration, maxDepth: number): Layout {
     }
     for (const v of row) if (v > peak) peak = v
   }
-  return { ex, maxDepth, rows, angle, depth, parent, bad, leads, density, peak, cum }
+  return { ex, maxDepth, rows, angle, depth, parent, bad, leads, density, log: density.map((v) => Math.log10(1 + v)), peak, cum }
 }
 
 /** Exact running count at a fractional depth. Whole numbers of rings are exact, in between the ring is being filled. */
@@ -123,15 +124,50 @@ export function chain(l: Layout, i: number): number[] {
 }
 
 const near = (a: number, b: number) => b - a - Math.round(b - a)
-/** Points along the drawn threads between consecutive dots, SEG per step. */
-export const SEG = 14
-export function polyline(l: Layout, idx: number[]): Float32Array {
-  const pts: number[] = []
-  for (let k = 0; k < idx.length; k++) {
-    if (!k) { pts.push(...place(l.angle[idx[0]], l.depth[idx[0]], l.maxDepth)); continue }
-    const p = idx[k - 1], c = idx[k], da = near(l.angle[p], l.angle[c])
-    for (let s = 1; s <= SEG; s++) pts.push(...place(l.angle[p] + (da * s) / SEG, l.depth[p] + ((l.depth[c] - l.depth[p]) * s) / SEG, l.maxDepth))
-  }
-  return new Float32Array(pts)
-}
 export { near }
+
+/** Height of the storm where it is fullest, in storm radii. Height and colour use the same scale: ten times more situations, one equal step up. */
+export const RELIEF = 0.46
+/** How full the storm is at an angle (0..1 around the ring) and a depth, from 0 to 1. Exact on a ring, in between it is interpolated. */
+export function fullness(l: Layout, a: number, d: number, peak: number): number {
+  const last = l.ex.depth
+  if (d < 0 || d > last + 0.6) return 0
+  const u = (a - Math.floor(a)) * BINS - 0.5, b0 = (Math.floor(u) + BINS) % BINS, b1 = (b0 + 1) % BINS, fu = u - Math.floor(u)
+  const d0 = Math.min(last, Math.floor(d)), d1 = Math.min(last, d0 + 1), fd = d - d0
+  const at = (row: number, bin: number) => l.log[row * BINS + bin]
+  const v0 = at(d0, b0) * (1 - fu) + at(d0, b1) * fu, v1 = at(d1, b0) * (1 - fu) + at(d1, b1) * fu
+  const f = Math.min(1, fd)
+  return ((v0 * (1 - f) + v1 * f) / Math.log10(1 + peak)) * (1 - Math.min(1, Math.max(0, (d - last - 0.3) / 0.3)))
+}
+export function heightAt(l: Layout, x: number, y: number, peak: number): number {
+  const r = Math.hypot(x, y); if (r > 1.05) return 0
+  return RELIEF * fullness(l, (Math.atan2(y, x) - swirl(r)) / (Math.PI * 2), Math.pow(r, 1 / 0.82) * l.maxDepth, peak)
+}
+/** A sampled situation in space. `relief` is 0 on the plain canvas, which draws the storm flat. */
+export function spot(l: Layout, i: number, peak: number, relief: number): [number, number, number] {
+  const [x, y] = place(l.angle[i], l.depth[i], l.maxDepth)
+  return [x, y, relief ? RELIEF * fullness(l, l.angle[i], l.depth[i], peak) : 0]
+}
+
+/** Points per step on the bug path. */
+export const SEG = 16
+/** One smooth line through the dots of a path (centripetal Catmull-Rom, which cannot loop or form a cusp). */
+export function smoothLine(p: [number, number, number][]): Float32Array {
+  const out: number[] = [...(p[0] ?? [])]
+  for (let k = 0; k + 1 < p.length; k++) {
+    const b = p[k], c = p[k + 1]
+    const ends = (q: number[], r: number[]) => q.map((v, i) => 2 * v - r[i])
+    const a = p[k - 1] ?? ends(b, c), d = p[k + 2] ?? ends(c, b)
+    const gap = (q: number[], r: number[]) => Math.max(1e-4, Math.sqrt(Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2])))
+    const t0 = 0, t1 = t0 + gap(a, b), t2 = t1 + gap(b, c), t3 = t2 + gap(c, d)
+    for (let s = 1; s <= SEG; s++) {
+      const t = t1 + ((t2 - t1) * s) / SEG
+      for (let i = 0; i < 3; i++) {
+        const m = (x: number, y: number, u: number, v: number) => (x * (v - t) + y * (t - u)) / (v - u)
+        const A1 = m(a[i], b[i], t0, t1), A2 = m(b[i], c[i], t1, t2), A3 = m(c[i], d[i], t2, t3)
+        out.push(m(m(A1, A2, t0, t2), m(A2, A3, t1, t3), t1, t2))
+      }
+    }
+  }
+  return new Float32Array(out)
+}

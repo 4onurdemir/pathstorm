@@ -1,4 +1,4 @@
-import type { MapDoc, Result, RunDetail, RunEvent, RunSummary, Verdict } from './types.ts'
+import type { MapDoc, Result, RunDetail, RunEvent, RunSummary, Settings, Verdict } from './types.ts'
 
 export class ApiError extends Error { constructor(readonly kind: 'offline' | 'denied' | 'missing' | 'bad-data', message = kind as string) { super(message) } }
 
@@ -33,6 +33,11 @@ async function json<T>(path: string): Promise<T> {
   try { return (await r.json()) as T } catch { throw new ApiError('bad-data') }
 }
 
+/** The language belongs to the installation, not to this page. Null when the server does not know the address yet. */
+export const getSettings = async (): Promise<Settings | null> => {
+  if (embedded) return { language: embedded.map.language }
+  try { return await json<Settings>('/api/settings') } catch { return null }
+}
 export const listRuns = async (): Promise<RunSummary[]> => (await json<{ runs: (RunSummary & { verdict?: Verdict | null; confirmed?: number; possible?: number })[] }>('/api/runs')).runs
   // A server from before this shape: its counts are kept, and nothing is claimed as fixed.
   .map((r) => r.findings ? r : { ...r, before: r.verdict ?? null, after: null, findings: { confirmed: r.confirmed ?? 0, possible: r.possible ?? 0 }, fixed: 0, codeChanged: true })
@@ -43,15 +48,18 @@ export const getRun = async (id: string): Promise<RunDetail> => {
   return d
 }
 
-/** Follows a run. Uses fetch instead of EventSource so the token stays out of the address. Reconnects from the last event. */
-export function follow(id: string, on: { event: (e: RunEvent) => void; link: (up: boolean) => void; end: () => void }): () => void {
+/**
+ * Reads an event stream and stays with it. Uses fetch instead of EventSource so the token stays out of the address.
+ * Reconnects from the last event. `take` returns false when nothing more is to come.
+ */
+function listen(path: string, take: (name: string, data: string) => boolean, link: (up: boolean) => void): () => void {
   const stop = new AbortController()
   let lastId = ''
   void (async () => {
     while (!stop.signal.aborted) {
       try {
-        const r = await get(`/api/runs/${encodeURIComponent(id)}/events`, { signal: stop.signal, headers: { accept: 'text/event-stream', ...(lastId ? { 'last-event-id': lastId } : {}) } })
-        on.link(true)
+        const r = await get(path, { signal: stop.signal, headers: { accept: 'text/event-stream', ...(lastId ? { 'last-event-id': lastId } : {}) } })
+        link(true)
         const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader()
         let buf = ''
         for (;;) {
@@ -66,15 +74,25 @@ export function follow(id: string, on: { event: (e: RunEvent) => void; link: (up
               else if (line.startsWith('event:')) name = line.slice(6).trim()
               else if (line.startsWith('data:')) data += line.slice(5).trim()
             }
-            if (name === 'end') { stop.abort(); on.end(); return }
-            if (data) on.event(JSON.parse(data) as RunEvent)
+            if ((name || data) && !take(name, data)) { stop.abort(); return }
           }
         }
-      } catch { if (stop.signal.aborted) return }
-      on.link(false)
+      } catch (e) { if (stop.signal.aborted || (e instanceof ApiError && e.kind === 'missing')) return }
+      link(false)
       await new Promise((r) => setTimeout(r, 1500))
     }
   })()
   return () => stop.abort()
 }
+
+export const follow = (id: string, on: { event: (e: RunEvent) => void; link: (up: boolean) => void; end: () => void }) =>
+  listen(`/api/runs/${encodeURIComponent(id)}/events`, (name, data) => {
+    if (name === 'end') { on.end(); return false }
+    if (data) on.event(JSON.parse(data) as RunEvent)
+    return true
+  }, on.link)
+
+/** Every open page holds this line, so that `open` finds the window that is already there and sends it to the right run. */
+export const heldOpen = (show: (to: { runId: string | null; language?: string }) => void) => embedded ? () => {} :
+  listen('/api/page', (name, data) => { if (name === 'show' && data) show(JSON.parse(data) as { runId: string | null; language?: string }); return true }, () => {})
 export type { MapDoc }

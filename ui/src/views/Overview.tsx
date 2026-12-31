@@ -1,6 +1,7 @@
 import type { Result } from '../types.ts'
 import { duration, useT } from '../i18n/index.ts'
 import { bindingPart, Mark } from '../parts.tsx'
+import { wrong } from '../words.ts'
 import { cannotBreak, fixState, onlyPlanned, ordered, reasons, summary } from '../judge.ts'
 
 export function headline(r: Result, t: ReturnType<typeof useT>): string {
@@ -31,7 +32,7 @@ export function Overview({ r, go }: { r: Result; go: (path: string) => string })
     <a class="jump" href={go('unchecked')}>{t.overview.unchecked}: {t.n(r.notCovered.length + untested.length + (s.bound ? 0 : 1))}</a>
     {!!r.findings.length && <ul class="harms">
       {ordered(r).slice(0, 4).map((f) => <li key={f.id}><a href={go(`bugs/${f.id}`)}>
-        <Mark kind={f.status} /><span><b>{f.harm}</b><small>{t.status[f.status]}{f.fix || f.status === 'confirmed' ? `. ${t.fixState[fixState(f, r)]}.` : '.'}</small></span>
+        <Mark kind={f.status} /><span><b>{wrong(f)}</b><small>{t.status[f.status]}{f.fix || f.status === 'confirmed' ? `. ${t.fixState[fixState(f, r)]}.` : '.'}</small></span>
       </a></li>)}
     </ul>}
     <dl class="three">

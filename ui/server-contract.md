@@ -1,6 +1,6 @@
 # What the command line tool must serve
 
-The interface is the folder `dist/ui`. It is static, loads nothing from the internet and only calls the three addresses below.
+The interface is the folder `dist/ui`. It is static, loads nothing from the internet and only calls the addresses below.
 
 ## Files
 
@@ -17,6 +17,18 @@ The interface is the folder `dist/ui`. It is static, loads nothing from the inte
 ## Token
 
 Open `http://127.0.0.1:<port>/?token=<token>#/run/<runId>`. Without `#/run/<runId>` the list of runs opens. The page takes the token out of the address, keeps it for the tab, and sends `Authorization: Bearer <token>` with every `/api` request, the event stream included. Static files need no token. Answer `401` when it is missing or wrong.
+
+## `GET /api/settings`
+
+```ts
+{ language: string }              // chosen at installation, for example 'tr'
+```
+
+The whole frame of the page uses this language; there is no switch. A language the page has no texts for falls back to English. When a run was written in another language (`map.language`), the page says so in one quiet line and leaves its texts alone. A `404` is accepted: then the language of the run decides, and after it the browser.
+
+## `GET /api/page`
+
+Held open by every page as long as it lives. `event: show` with `data: {runId: string | null, language}` leads the page to that run (`null`: the list) and sets the language. A `404` is accepted and not tried again.
 
 ## `GET /api/runs`
 
@@ -92,11 +104,32 @@ Replace `null` with the result as JSON, with every `<` written as `\u003c`. Use 
 ## How the page reads a result
 
 - `explorations` with `variant: 'before'` is the main storm; `'after'` is drawn beside it on the same scale.
+- Shape of the storm: distance from the middle is `depth`; height and colour are both the number of situations per 360th of a ring, on a log scale; the place around the ring comes from the parent links of the sample.
 - A verdict is never shown cleaner than its data: `NO_BUG_PATH` is shown as a broken map without `controlRuleCaught`, and as undecided when no rule held, or with an untested rule (one with an accepted `cannotBreak` is listed apart and never called held) or a step that changed nothing and has no `offReason`.
 - "Fixed" follows the rule given under `GET /api/runs`.
 - The state before the first step comes from `rules[].start`. Without it the page says it was not recorded.
 - A path is lit on the storm by following `sample` from the start, matching `step` ids, to a dot whose `bad` contains the rule (any dot for `stuck`). A finding made only with the planned fix is drawn on the second storm. The sample should therefore always include the shortest path of every broken rule. If it does not, the steps still work and the page says the path is not among the drawn dots.
 - `finding.path` holds steps only, each with the state after it. A first entry with an empty `step` is accepted as the start state.
+
+## Plain words
+
+- `map.fields` gives names and values of states their words. Without an entry the raw name is shown.
+- `finding.summary` is the sentence shown as title of a bug, in the player, beside the storm and in the opening. Without it the page uses `harm`.
+- `finding.actual` is shown as it is, unless `automatic` names it or it is a raw list like `A = Expired, file A = false`. Then the page says which values the last step changed, using `map.fields`.
+
+## Wanted: the same order after the fix
+
+The page has a second view of a bug: the same order of events on the fixed map, up to where it stops. The sample cannot answer this, because a step that is missing in a sample may still be possible. So the engine has to say it, as an optional field of a finding:
+
+```ts
+afterFix?: {
+  path: PathStep[]                                             // the steps of finding.path that are still possible, in order, with their new states
+  refused: { step: string; actor: string; label: string } | null   // the first step that is not possible any more; null when the whole order still runs
+  instead: { step: string; actor: string; label: string }[]    // what the same actor can do at that point; [] when nothing
+}
+```
+
+The states along `afterFix.path` should be part of `sample` of the `after` exploration, so that the path can be drawn. While the field is missing, the page says that the rule held in all situations of the fixed map, and that the step at which the order stops was not recorded.
 
 ## Development
 
@@ -104,4 +137,4 @@ Replace `null` with the result as JSON, with every `<` written as `\u003c`. Use 
 npm install && npm run fixtures && npm run build && npm run dev     # http://127.0.0.1:4177
 ```
 
-`dev/server.mjs` serves the fixtures and any `examples/**/result.json`. `EMPTY=1` shows the empty list, `GAP=30` speeds up the live run, `?nowebgl` in the address forces the plain canvas, `/export/<runId>` serves the single file.
+`dev/server.mjs` serves the fixtures and any `examples/**/result.json`. `UI_LANGUAGE=tr` sets the language, `EMPTY=1` shows the empty list, `GAP=30` speeds up the live run, `?nowebgl` in the address forces the plain canvas, `/export/<runId>` serves the single file.

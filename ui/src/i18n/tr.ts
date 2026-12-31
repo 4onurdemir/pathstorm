@@ -2,15 +2,22 @@ import type { Messages } from './en.ts'
 const n = (v: number) => v.toLocaleString('tr-TR')
 
 const tr: Messages = {
-  code: 'tr', n, yes: 'evet', no: 'hayır',
-  nav: { overview: 'Özet', bugs: 'Hatalar', rules: 'Kurallar', changes: 'Kod değişiklikleri', unchecked: 'Denetlenmeyenler', map: 'Harita', runs: 'Tüm denemeler', search: 'Ara', main: 'Deneme bölümleri', language: 'Dil' },
+  code: 'tr', n, written: (language) => `Bu denemenin metinleri şu dilde: ${language}.`, yes: 'evet', no: 'hayır',
+  nav: { overview: 'Özet', bugs: 'Hatalar', rules: 'Kurallar', changes: 'Kod değişiklikleri', unchecked: 'Denetlenmeyenler', map: 'Harita', runs: 'Tüm denemeler', search: 'Ara', main: 'Deneme bölümleri' },
   opening: {
     replay: (t) => `Bitmiş bir denemenin tekrarı. Gerçeği ${t} sürdü.`,
     reached: 'farklı duruma ulaşıldı', skip: 'Geç', skipHint: 'Herhangi bir tuş ya da tıklama geçer',
-    shortest: (k) => `Bu kuralı bozan en kısa sıra: ${n(k)} adım`,
+    shortest: (k) => `Buraya götüren en kısa olay sırası: ${n(k)} adım`,
     again: 'Düzeltilmiş harita yeniden deneniyor', againPlanned: 'Planlanan düzeltmeyle harita', tried: (v) => `${v} adım denendi`,
   },
+  hands: {
+    group: 'Fırtınada gezin', nearer: 'Yaklaş', farther: 'Uzaklaş', reset: 'İlk görünüşe dön', bigger: 'Pencereyi kapla', smaller: 'Metnin yanına dön',
+    mouse: 'Çevirmek için sürükle. Yaklaşmak için tekerleği kullan. Kaydırmak için sağ tuşla sürükle.', touch: 'Çevirmek için yana kaydır. Yaklaşmak ve taşımak için iki parmağını kullan.',
+    keys: 'W, A, S, D çevirir, artı ve eksi yaklaştırır, Shift ile W, A, S, D kaydırır, R ilk görünüşe döner',
+  },
+  situation: { title: 'Bir durum', close: 'Kapat', fine: 'Burada bozulan kural yok.', how: 'Buraya nasıl gelinir', more: 'Tamamı için tıkla' },
   plate: {
+    shape: 'Dışa doğru: daha çok adım atıldı. Daha yüksek ve parlak: daha çok farklı durum var.', shapeFlat: 'Dışa doğru: daha çok adım atıldı. Daha parlak: daha çok farklı durum var.',
     before: 'Düzeltmeden önce', after: 'Düzeltmeden sonra', planned: 'Planlanan düzeltmeyle', both: 'Yan yana', only: 'Deneme', show: 'Hangi deneme gösterilsin',
     situations: (v) => `${n(v)} durum`, broke: (v) => (v ? `${n(v)} tanesi kuralı bozuyor` : 'hiçbiri kuralı bozmuyor'), stopped: 'kesik çizginin ötesi bilinmiyor', brokenNote: 'kullanılamaz',
     replay: 'Yeniden oynat', few: 'Az durum', many: 'çok', exact: 'Kesin sayılar', exactHelp: 'Her halka 360 eşit dilime bölünür. Sayılar bir dilime kaç durum düştüğünü söyler.', hot: 'Kuralı bozuyor', rings: 'Her beş adımda bir ince halka var.',
@@ -60,12 +67,12 @@ const tr: Messages = {
     more: 'Büyük deneme daha güvenli demek değildir. Yalnız haritadakini kapsar.', decisions: 'Kararını bekleyenler', loosened: 'Sen tamam dedikten sonra gevşetilen kurallar', assumptions: 'Yalnız şu doğruysa geçerli', bounds: 'Kullanılan sayılar', took: (t) => `Deneme ${t} sürdü.`,
   },
   bug: {
-    others: 'Bu denemede ayrıca', withFix: 'Yalnız planlanan düzeltmeyle ortaya çıkıyor.', list: 'Bu denemedeki hatalar', none: 'Bu denemede hata yok', noneBody: 'Buna güvenmeden önce neyin denetlenmediğine bak.', happens: 'Olan', should: 'Olması gereken', steps: 'Adım adım', prev: 'Önceki', next: 'Sonraki', play: 'Oynat', pause: 'Durdur',
+    which: (k, of) => `Hata ${n(k)} / ${n(of)}`, previousBug: 'Önceki hata', nextBug: 'Sonraki hata', titleBug: 'Bu hata nasıl oluyor', titleAfter: 'Düzeltmeden sonra aynı sıra', titlePlanned: 'Planlanan düzeltmeyle aynı sıra', tellings: 'Olayların hangi hâli gösterilsin', viewBug: 'Nasıl bozuluyor', viewAfter: 'Düzeltmeden sonra', viewPlanned: 'Planlanan düzeltmeyle', saysAfter: 'Aynı olay sırası, düzeltilmiş haritada', refused: 'artık mümkün değil', instead: 'bunun yerine olan', stopsHere: 'Sıra burada duruyor.', endsWell: 'Sıra zarar vermeden sonuna varıyor.', heldEverywhere: (v) => `Düzeltmeyle kural ${v} durumun hepsinde tuttu. Bu yüzden bu sıra artık hataya varamaz.`, notHeld: 'Düzeltmeyle bu kuralın tuttuğu gösterilmedi.', notReplayed: 'Sıranın hangi adımda durduğu bu denemede kaydedilmemiş.', lastly: (k, label) => `${n(k)}. adımdan (“${label}”) sonra değişenler:`, withFix: 'Yalnız planlanan düzeltmeyle ortaya çıkıyor.', list: 'Bu denemedeki hatalar', none: 'Bu denemede hata yok', noneBody: 'Buna güvenmeden önce neyin denetlenmediğine bak.', happens: 'Olan', should: 'Olması gereken', prev: 'Önceki', next: 'Sonraki', play: 'Oynat', pause: 'Durdur',
     of: (a, b) => `${b} adımın ${a}. adımı`, start: 'Başlangıç', scrub: 'Adımlar arasında gez', state: 'Bu adımın değiştirdikleri', was: 'Adımdan önce', now: 'Adımdan sonra', unknownBefore: 'kaydedilmedi', nothing: 'Bu adımda bir şey değişmedi.',
-    rest: (k) => `Aynı kalan ${n(k)} değeri göster`, restHide: 'Aynı kalanları gizle', ruleBreaks: 'Kural burada bozuluyor', rule: 'Kural', where: 'Koddaki yeri', proof: 'Gerçek koddaki kanıt', noProof: 'Gerçek kod bu sırayla çalıştırılmadı.',
+    rest: (k) => `Aynı kalan ${n(k)} değeri göster`, restHide: 'Aynı kalanları gizle', ruleBreaks: 'İşler burada bozuluyor', rule: 'Kural', where: 'Koddaki yeri', proof: 'Gerçek koddaki kanıt', noProof: 'Gerçek kod bu sırayla çalıştırılmadı.',
     runs: { overlappedOld: 'Eski kod, olaylar iç içe', serialOld: 'Eski kod, olaylar tek tek', overlappedFixed: 'Düzeltilmiş kod, olaylar iç içe' }, colour: { red: 'Kural bozuldu', green: 'Kural tuttu', invalid: 'Karşılaştırılamadı', unstable: 'Her seferinde farklı sonuç' },
     meaning: { good: 'Eski kodu yalnız olayların iç içe geçmesi bozuyor. Aynı durum düzeltilmiş kodu artık bozmuyor.', unfixed: 'Olaylar iç içe geçince eski kod bozuluyor. Düzeltmenin bunu önlediği gösterilmedi.', plain: 'Eski kod olaylar tek tek gelince de bozuluyor. Bu sıradan bir hata.', weak: 'Bu koşular hatayı kanıtlamıyor.' },
-    output: 'Üç koşunun çıktısı', change: 'Düzeltme', allows: 'Düzeltmenin yeni izin verdikleri', refuses: 'Düzeltmenin artık izin vermedikleri', triedFirst: 'Kod değişmeden önce haritada denendi.', notTried: 'Kod değişmeden önce haritada denenmedi.', noFix: 'Henüz düzeltme yok.', noPath: 'Bu bulgu için adım kaydı yok.', keys: 'Ok tuşları gezer, boşluk oynatır', fromStuck: 'Hiç bitemeyen iş',
+    output: 'Üç koşunun çıktısı', change: 'Düzeltme', allows: 'Düzeltmenin yeni izin verdikleri', refuses: 'Düzeltmenin artık izin vermedikleri', triedFirst: 'Kod değişmeden önce haritada denendi.', notTried: 'Kod değişmeden önce haritada denenmedi.', noFix: 'Henüz düzeltme yok.', noPath: 'Bu bulgu için adım kaydı yok.', keys: 'Ok tuşları adımlarda gezer, boşluk oynatır, N ve P hatayı değiştirir', fromStuck: 'Hiç bitemeyen iş',
   },
   rules: {
     harm: 'Bozulursa', apart: 'Bu haritanın sınayamadığı kurallar', apartBody: 'Bu haritada bu kuralları bozabilecek bir şey yok. Bu yüzden tutmaları bir şey söylemez.', cannot: 'Bu haritada bozulamaz, bu yüzden bir şey söylemez', title: 'Kurallar', broken: 'Bozuldu', held: 'Tuttu', untested: 'Sınanmadı', before: 'Düzeltmeden önce', after: 'Düzeltmeden sonra', only: 'Haritada', seen: (w) => `Şu durumda sınandı: ${w}.`, notSeen: (w) => `Hiç sınanmadı, çünkü şu hiç olmadı: ${w}.`,
