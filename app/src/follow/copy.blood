@@ -29,25 +29,34 @@ priv fn count_bytes(path: str) -> u64 needs { std.sys.Fs } {
 /// Installed packages are most of the files of a project, and many drivers need none of them. So they are copied only when they are missed.
 priv fn packages_in(home: str) -> Vec<str> needs { std.sys.Fs } { [n.clone() for n in ["vendor", ".venv", "venv", "node_modules"] if is_dir("$home/$n")] }
 
-/// `.Some`: why there is no copy.
-priv fn copy_project(own: Own, home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, std.sys.IoError } {
+/// The project without its packages, and with no link that leads out of the copy. `.Some`: why there is no copy.
+priv fn copy_project(own: Own, home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside } {
     // Else the copy would copy itself.
     if is_within(home, own.place) { return .Some(.NoCopy { why: "TMPDIR: ${own.place}" }) }
     let later = packages_in(home)
-    own.folder(target)?
-    copy_entries(own, home, [e.name.clone() for e in std.sys.Fs.list(home)? if !LEFT_BEHIND.split(" ").contains(e.name) && !later.contains(e.name)], target)?
+    let names = [e.name.clone() for e in std.sys.Fs.list(home) ?? [] if !LEFT_BEHIND.split(" ").contains(e.name) && !later.contains(e.name)]
+    try { own.folder(target)? } catch { std.sys.IoError { kind, path } => { return .Some(.NoCopy { why: "$path: ${kind.message()}" }) }, _ => ? }
+    copy_entries(own, home, names, target)?
 }
-priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, std.sys.IoError } {
+priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside } {
     let files: u64 = 0
     for n in names { files += count_files("$home/$n", MOST_FILES) }
     if files > MOST_FILES { return .Some(.TooMuchToCopy { files: MOST_FILES, megabytes: 0 }) }
-    let rest: Vec<str> = []
-    for n in names { if !own.clone_in("$home/$n", "$target/$n")? { rest.push(n.clone()) } }
-    if rest.is_empty() { return .None }
-    // Now it costs its bytes.
-    let bytes: u64 = 0
-    for n in rest { bytes += count_bytes("$home/$n") }
-    if bytes > MOST_BYTES { return .Some(.TooMuchToCopy { files, megabytes: bytes / 1_000_000 }) }
-    for n in rest { own.copy_by_system("$home/$n", "$target/$n")? }
-    .None
+    try {
+        let rest: Vec<str> = []
+        for n in names { if !own.clone_in("$home/$n", "$target/$n")? { rest.push(n.clone()) } }
+        // What is left costs its bytes.
+        let bytes: u64 = 0
+        for n in rest { bytes += count_bytes("$home/$n") }
+        if bytes > MOST_BYTES { return .Some(.TooMuchToCopy { files, megabytes: bytes / 1_000_000 }) }
+        for n in rest { own.copy_by_system("$home/$n", "$target/$n")? }
+        let left = MOST_FILES - files
+        let root = std.sys.Fs.resolve(target)?
+        own.shut_in(home, root, root, home, mut left, 0)?
+        .None
+    } catch {
+        TooMuch { files } => .Some(.TooMuchToCopy { files, megabytes: 0 })
+        std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" })
+        _ => ?
+    }
 }

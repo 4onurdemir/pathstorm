@@ -59,15 +59,14 @@ priv fn without_code(own: Own, home: str, plan: pathstorm.plan.PlanFile, setting
     let probes = probes_of(routes, settings.not_played)
     let stage = Stage { own: own.clone(), folder: copy.clone(), tmp: own.path("copy-tmp"), plan: plan.clone(), settings: settings.clone() }
     Progress.say(both_ways("In a copy of the project: does the exam need the code?", "Projenin kopyasında: sınav koda gerçekten bakıyor mu?"))
-    let why = copy_project(own, home, copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }), _ => ? }
+    let why = copy_project(own, home, copy)?
     if why.is_none() && probes.is_empty() { why = .Some(.NoMoves) }
-    // Every file of the code has to lie in the copy itself before anything is taken away from it.
+    // Where each file of the code is in the copy. No other path is written to below.
     let paths: Vec<str> = []
     if why.is_none() {
         for f in settings.code {
-            try { paths.push(own.bring_in(home, copy, f)?) } catch {
+            try { paths.push(own.place_in(copy, f)?) } catch {
                 Outside { path, real } => { why = .Some(.LeadsOut { path, real }) }
-                TooMuch { files } => { why = .Some(.TooMuchToCopy { files, megabytes: 0 }) }
                 std.sys.IoError { kind, path } => { why = .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
             }
         }
@@ -78,7 +77,7 @@ priv fn without_code(own: Own, home: str, plan: pathstorm.plan.PlanFile, setting
         why = first_look(stage, probes)?
         for p in packages_in(home) {
             if why.is_none() || why == .Some(.NotTheSameInCopy) { break }
-            why = copy_entries(own, home, [p.clone()], copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }), _ => ? }
+            why = copy_entries(own, home, [p.clone()], copy)?
             began = std.sys.Clock.now()
             if why.is_none() { why = first_look(stage, probes)? }
         }
