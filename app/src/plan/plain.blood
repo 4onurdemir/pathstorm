@@ -1,0 +1,109 @@
+/// The whole file without parties: what each part becomes, who dies alone, what people call them, and the way back to what somebody wrote.
+namespace pathstorm.plan
+
+/// A plan file with every party written out.
+pub struct Plain { priv v: std.json.Value, priv spelling: Spelling, priv processes: Vec<Process> }
+
+/// `.None`: the file has no parties, and nothing changes.
+priv fn plain_of(v: std.json.Value, mut wrong: Vec<Sentence>) -> Option<Plain> {
+    if v.get_view("parties").is_none() { return .None }
+    let s = Spelling { parties: parties_in(v.get("parties") ?? .Null, mut wrong) }
+    let processes: Vec<Process> = []
+    let lonely: Vec<(str, std.json.Value)> = []
+    let all: Vec<(str, str)> = []
+    for (key, x) in pairs(v) {
+        match key {
+            "parties" | "words" => {},
+            "types" => all.push((key.clone(), if x.is_object() { object_of([(k.clone(), s.members(y, "types.$k")) for (k, y) in pairs(x)]) } else { x.encode() })),
+            "steps" | "others" | "notes" | "promises" | "cases" => all.push((key.clone(), s.list(x, key))),
+            "flows" => {
+                let flows: Vec<str> = []
+                let items = items_of(x)
+                for i in 0..items.len() { flows.push(if items[i].is_object() { object_of([(k.clone(), if k == "entries" { s.list(y, "flows[$i].entries") } else { y.encode() }) for (k, y) in pairs(items[i])]) } else { items[i].encode() }) }
+                all.push((key.clone(), if x.is_array() { "[${std.text.join(flows, ",")}]" } else { x.encode() }))
+            },
+            "dies" => {
+                let rest: Vec<(str, str)> = []
+                for (k, y) in pairs(x) { if k == "each" { lonely = pairs(y) } else { rest.push((k.clone(), if k == "forgets" { s.names_of(y, Copy {}, "dies.forgets") } else { y.encode() })) } }
+                if rest.is_empty() && x.is_object() { rest.push(("forgets", "[]")) }
+                all.push((key.clone(), if x.is_object() { object_of(rest) } else { x.encode() }))
+            },
+            _ => all.push((key.clone(), x.encode())),
+        }
+    }
+    for (name, forgets) in lonely {
+        let place = "dies.each.$name"
+        let .Some(party) = s.party(name) else { s.wrong.push(placed(place, "there is no party \"$name\"", "\"$name\" diye bir taraf yok")); continue }
+        if !forgets.is_array() { s.wrong.push(placed(place, "a list of the facts that it forgets is needed, not ${shown(forgets)}", "unuttuğu olguların listesi gerekiyor, ${shown(forgets)} değil")); continue }
+        for m in 0..s.parties[party].members.len() {
+            let names = std.json.decode<Vec<str>>(s.names_of(forgets, Copy { own: [(party, m)] }, place)) ?? []
+            processes.push(Process { name: s.parties[party].members[m].clone(), forgets: names, steps: [x.0.clone() for x in s.steps if x.1 == party && x.2 == m] })
+        }
+    }
+    if v.get_view("words").is_some() { all.push(("words", s.words_of(v.get("words") ?? .Null))) }
+    wrong.append_cloned(s.wrong)
+    .Some(Plain { v: std.json.Value.parse(object_of(all)) ?? .Null, spelling: s, processes })
+}
+priv fn Spelling.names_of(mut s: Spelling, v: std.json.Value, c: Copy, at: str) -> str {
+    let all: Vec<str> = []
+    for x in items_of(v) { if x.as_str() is .Some(text) { for name in s.names(c, text, at) { all.push(in_quotes(name)) } } else { all.push(x.encode()) } }
+    if v.is_array() { "[${std.text.join(all, ",")}]" } else { v.encode() }
+}
+priv fn parties_in(v: std.json.Value, mut wrong: Vec<Sentence>) -> Vec<Party> {
+    let all: Vec<Party> = []
+    if !v.is_object() { wrong.push(placed("parties", "an object is needed, such as {\"request\": [\"first\", \"second\"]}, not ${shown(v)}", "bir nesne gerekiyor, örneğin {\"istek\": [\"birinci\", \"ikinci\"]}, ${shown(v)} değil")) }
+    for (name, x) in pairs(v) {
+        let place = "parties.$name"
+        let members: Vec<str> = [y.as_str() ?? "" for y in items_of(x)]
+        if !is_name(name) { wrong.push(bad_name(place)) }
+        if members.is_empty() { wrong.push(placed(place, "a list with at least one name is needed, not ${shown(x)}", "en az bir adlı bir liste gerekiyor, ${shown(x)} değil")) }
+        for i in 0..members.len() {
+            if !is_name(members[i]) { wrong.push(bad_name("$place[$i]")) }
+            if stands_before(members, i) { wrong.push(placed("$place[$i]", "\"${members[i]}\" stands there twice", "\"${members[i]}\" iki kez yazılmış")) }
+        }
+        all.push(Party { name: name.clone(), members })
+    }
+    all
+}
+
+// ---------- What people call them
+
+/// `{request}` in the words for `request.work` is what people call that request. Without words of its own, `first.work` is "the first request: work".
+priv fn Spelling.words_of(s: Spelling, v: std.json.Value) -> str {
+    let all: Vec<(str, str)> = []
+    let people = pairs(v)
+    for (key, x) in people {
+        let member = s.parties.any({ p => p.members.contains(key) })
+        if member && !s.parties.any({ p => p.members.contains(key) && s.valued.contains(p.name) }) { continue }
+        let .Some((_, party, rest)) = s.spoken_of(key) else { all.push((key.clone(), x.encode())); continue }
+        for m in s.parties[party].members { all.push(("$m.$rest", if x.as_str() is .Some(text) { in_quotes(text.replace("{${s.parties[party].name}}", word_for(people, m))) } else { x.encode() })) }
+    }
+    for (name, member, rest) in s.made { if !all.any({ x => x.0 == name }) && people.any({ x => x.0 == member }) { all.push((name.clone(), in_quotes("${word_for(people, member)}: ${plain(rest)}"))) } }
+    object_of(all)
+}
+priv fn word_for(people: Vec<(str, std.json.Value)>, name: str) -> str { if people.find({ x => x.0 == name }) is .Some(x) { (x.1.as_str() ?? name).clone() } else { plain(name) } }
+
+// ---------- Back to what stands in the file
+
+/// The same sentence with the place that somebody wrote.
+pub fn PlanFile.at_written(p: PlanFile, place: str) -> str {
+    for w in p.written { if place.starts_with(w.at) { return "${w.place}${place[w.at.len()..place.len()]}" } }
+    place.clone()
+}
+/// The same about a part that the result speaks of, with the one that it is about.
+pub fn PlanFile.place_for(p: PlanFile, place: str) -> str { if p.written.find({ w => w.at == place }) is .Some(w) { if w.who == "" { w.place.clone() } else { "${w.place} (${w.who})" } } else { place.clone() } }
+/// Each mistake once, at its place in the file and with the names that stand there.
+pub fn PlanFile.as_written(p: PlanFile, all: Vec<Sentence>, parties: Vec<Party>) -> Vec<Sentence> {
+    if p.written.is_empty() { return all.clone() }
+    let found: Vec<Sentence> = []
+    for s in all {
+        let one = both(named_back(p.at_written(s.en), parties), named_back(p.at_written(s.tr), parties))
+        if !found.contains(one) { found.push(one) }
+    }
+    found
+}
+priv fn named_back(text: str, parties: Vec<Party>) -> str {
+    let all = text.clone()
+    for p in parties { for m in p.members { for before in ["\"", ".", " "] { all = all.replace("$before$m.", "$before${p.name}.") } } }
+    all
+}

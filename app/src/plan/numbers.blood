@@ -46,6 +46,8 @@ pub struct Numbers {
     priv named: Vec<(u64, str)>
     /// The facts that the death of each process sets back. Empty: nothing can die.
     priv processes: Vec<Vec<u64>>
+    /// What the move is called that is the death of each process.
+    priv deaths: Vec<str>
     /// The process that does each step. `.None`: that one can't die.
     priv doer: Vec<Option<u64>>
     /// The steps that have an order, and with it a place in the walk: all but those of the single cases.
@@ -74,14 +76,17 @@ pub fn Numbers.of(p: PlanFile) -> Numbers {
         let form = form_of(p, c.response.name)
         cases.push(CaseRule { id: i, criterion: criterion_of(c.criterion, c.promises, mut criteria, mut named), step: step_of(p, c.step), form, parts: gifts_of(slots, p.answers[form].parts, c.response.parts) })
     }
+    // The process that everything else belongs to comes first.
+    let alone: Vec<Process> = if p.dies is .Forgets(names) { [Process { name: DIES.clone(), forgets: names.clone(), steps: [] }] } else { [] }
+    for x in p.processes { alone.push(Process { name: "${x.name}.$DIES", forgets: x.forgets.clone(), steps: [] }) }
     Numbers {
         plan: p.clone()
         start: [place_of(s.values, s.start) for s in slots]
         product: [s.by == .Product for s in p.steps]
         notes: [note_rule_of(p, slots, n) for n in p.lines]
         promises: [PromiseRule { when: x.when, never: conds_of(slots, slots, x.never) } for x in p.promises]
-        processes: match p.dies { .Forgets(names) => [[slot_of(slots, name) for name in names]], .Cannot(_) => [] }
-        doer: [if p.dies is .Forgets(_) { .Some(0) } else { .None } for _ in p.steps]
+        processes: [[slot_of(slots, name) for name in x.forgets] for x in alone], deaths: [x.name.clone() for x in alone]
+        doer: [alone.find_index({ x => x.name == p.death_of(s.name) }) for s in p.steps]
         walked: [s for s in 0..p.steps.len() if !cases.any({ c => c.step == s })]
         is_own: [p.steps[s].by == .Product && !cases.any({ c => c.step == s }) for s in 0..p.steps.len()]
         facts: p.facts.len()

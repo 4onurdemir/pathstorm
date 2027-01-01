@@ -87,7 +87,7 @@ pub fn World.storm(mut w: World, n: Numbers, p: Product, walk: Walk, ways: Vec<V
         }
         bad.push(is_bad)
         let far = c.walk.far[i]
-        let said = match act_of(c.walk.by[i]) { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies(_) => DIES.len() + 2 }
+        let said = match act_of(c.walk.by[i]) { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies(k) => n.deaths[k].len() + 2 }
         cost.push(BARE_DOT + said + digits(i) + digits(c.walk.from[i]) + digits(far) + if is_bad { all_names } else { 0 })
         while layers.len() <= far { layers.push(Layer { depth: layers.len(), states: 0, bad: 0 }) }
         layers[far].states += 1

@@ -15,6 +15,7 @@ priv fn Net.is_open(t: Net, at: u64) -> bool { t.made[at] < t.edges[at].len() }
 pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
     let mistakes = mistakes_in(plan)
     if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
+    if !plan.processes.is_empty() { fail BadPlan.of([placed("dies.each", "this is for plan alone: follow runs one program, and it can't let one of several processes die", "bu yalnız plan için: follow tek bir program çalıştırır, birkaç süreçten yalnız birini öldüremez")]) }
     let n = Numbers.of(plan)
     let w = World.of(n)
     let p = Product.right(n)

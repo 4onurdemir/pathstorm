@@ -6,7 +6,7 @@ pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult n
     let mistakes = mistakes_in(plan)
     if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
     let doc = PlanDoc.read(plan, folder)?
-    let misplaced = source_mistakes(plan, doc)
+    let misplaced = plan.as_written(source_mistakes(plan, doc), [])
     if !misplaced.is_empty() { fail BadPlan.of(misplaced) }
     let tried = Tried.of(plan, limits.situations)
     let r = tried.judged(open_sentences(plan, doc), stamp_of(plan, doc))
@@ -114,7 +114,25 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
         all.push(Found { what: .NeverEnds { way: w.turns(n, p, start, acts).0, circle: w.turns(n, p, e.walk.list[c.at], steps).0 }, way: hops })
     }
     all.sort_by { a, b => (length(a.what) * 4 + rank(a.what)).cmp(length(b.what) * 4 + rank(b.what)) }
+    if n.plan.written.is_empty() { return all }
+    // What breaks for the first one breaks for the second one in the same way. What was written once is told once.
+    let told: Vec<str> = []
+    all.retain { f =>
+        let place = n.plan.written_of(f.what)
+        let new = place == "" || !told.contains(place)
+        if new { told.push(place) }
+        new
+    }
     all
+}
+/// Where the promise that breaks or the step without an entry stands in a file with parties. Empty: it isn't written once for several.
+pub fn PlanFile.written_of(p: PlanFile, f: Finding) -> str {
+    let at: Option<str> = match f {
+        .Breaks { promise, .. } => if p.promises.find_index({ x => x == promise }) is .Some(i) { .Some("promises[$i]") } else { .None },
+        .Hole { move_, .. } => if p.steps.find_index({ x => x.name == move_.step }) is .Some(i) { .Some("steps[$i]") } else { .None },
+        .Disagree { .. } | .NeverEnds { .. } => .None,
+    }
+    if at is .Some(place) && p.written.find({ w => w.at == place }) is .Some(w) && w.who != "" { w.place.clone() } else { "" }
 }
 /// Everything that disagrees about this move here: entries, lines of the notes, or single cases.
 pub fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashAt) -> Vec<Clash> {
@@ -188,7 +206,7 @@ pub fn Numbers.hears(n: Numbers, w: Wrong, way: Vec<Turn>) -> bool {
         let other = wrong.play(now, t.move_, true)
         if i + 1 == way.len() { return if other is .Goes(o) { o.answer != t.answer } else { t.answer.name != n.plan.answers[SILENT].name } }
         // A step that can't happen in the wrong product changes nothing there, but the process still dies.
-        let next = if t.move_.stop.is_some() && !(other is .Goes(_)) { wrong.play(now, Move { step: DIES.clone(), stop: .None }, true) } else { other }
+        let next = if t.move_.stop.is_some() && !(other is .Goes(_)) { wrong.play(now, Move { step: n.plan.death_of(t.move_.step), stop: .None }, true) } else { other }
         if next is .Goes(o) { now = o.to.clone() }
     }
     false

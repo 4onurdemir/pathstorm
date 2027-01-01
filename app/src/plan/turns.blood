@@ -16,7 +16,7 @@ priv fn move_of(n: Numbers, act: Act) -> Move {
         .Does(s) => Move { step: n.plan.steps[s].name.clone(), stop: .None },
         .Answers(s) => Move { step: n.plan.steps[s].name.clone(), stop: .Some(.AfterAnswer) },
         .Writes(s) => Move { step: n.plan.steps[s].name.clone(), stop: .Some(.AfterWrite) },
-        .Dies(_) => Move { step: DIES.clone(), stop: .None },
+        .Dies(k) => Move { step: n.deaths[k].clone(), stop: .None },
     }
 }
 /// One move from this situation, and where it leads. `.None`: it leads nowhere.

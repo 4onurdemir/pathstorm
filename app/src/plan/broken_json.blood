@@ -1,0 +1,22 @@
+/// A file that is no JSON: what its line needs, in words for people.
+namespace pathstorm.plan
+
+/// What a line of a broken file needs, in words for people. Only "str" is a word of Blood: it stands for a key, and for a text with a wrong \ in it.
+priv fn needed(expected: str, found: std.json.Token) -> Sentence {
+    if expected != "str" {
+        let tr = match expected { "a JSON value" => "bir JSON değeri", "the end of the input" => "dosyanın sonu", _ => expected.replace(" or ", " ya da ").replace("at most ", "en çok ").replace("levels of nesting", "iç içe düzey") }
+        return both(expected, tr)
+    }
+    match found {
+        .Str => both("\\\\ in place of \\ in its text", "metindeki \\ yerine \\\\"),
+        // An object can be empty, so only a comma in front of the end asks for one more key.
+        .Close => both("a key in quotes, or no comma in front of the }", "tırnak içinde bir ad ya da } işaretinden önceki virgülün silinmesi"),
+        _ => both("a key in quotes", "tırnak içinde bir ad"),
+    }
+}
+/// The line of this byte, from 1 on.
+priv fn line_of(text: str, at: u64) -> u64 {
+    let line: u64 = 1
+    for k in 0..std.num.min(at, text.len()) { if text.byte(k) == '\n' { line += 1 } }
+    line
+}

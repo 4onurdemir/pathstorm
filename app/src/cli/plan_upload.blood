@@ -1,0 +1,153 @@
+/// The example `file-upload`: what the program writes, in both languages. REMOVES, WORDS and CANNOT are filled in.
+namespace pathstorm.cli
+
+const UPLOAD_PLAN: str = r#"{
+ "name": "file-upload",
+ "doc": "plan.md",
+ "parties": {"upload": ["A", "B"]},
+ "types": {
+  "facts": {
+   "upload.row": {"values": ["None", "Running", "Late", "Ready", "Cancelled", "Expired"], "start": "None"},
+   "upload.file": {"values": [false, true], "start": false},
+   "upload.request": {"values": ["Gone", "Writing", "Written"], "start": "Gone"},
+   "upload.listed": {"values": [false, true], "start": false},
+   "upload.given_back": {"values": ["Never", "Once", "Twice"], "start": "Never"}
+  },
+  "notes": {"upload.told": {"values": [false, true], "start": false}},
+  "answers": {"Nothing": {}, "Finished": {}}
+ },
+ "dies": {"cannot": "CANNOT"},
+ "steps": [
+  {"name": "upload.Begins", "by": "Others", "source": {"number": "U1", "line": 4}},
+  {"name": "upload.IsCancelled", "by": "Others", "source": {"number": "U2", "line": 5}},
+  {"name": "upload.TakesLong", "by": "Others", "source": {"number": "U3", "line": 6}},
+  {"name": "upload.RequestDies", "by": "Others", "source": {"number": "U4", "line": 7}},
+  {"name": "CleanupDies", "by": "Others", "source": {"number": "U5", "line": 8}},
+  {"name": "upload.WritesFile", "by": "Product", "source": {"number": "AC2", "line": 12}},
+  {"name": "upload.Ends", "by": "Product", "answers": ["Finished"], "source": {"number": "AC3", "line": 13}},
+  {"name": "CleanupReads", "by": "Product", "source": {"number": "AC6", "line": 16}},
+  {"name": "CleanupRemoves", "by": "Product", "source": {"number": "AC7", "line": 17}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P2"], "entries": [
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": "Gone", "upload.listed": false}, "next": {"upload.row": "Running", "upload.request": "Writing", "upload.file": false, "upload.given_back": "Never"}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["Running", "Late", "Ready"]}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": {"not": "Gone"}}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": "Gone", "upload.listed": true}, "source": {"number": "AC1", "line": 11}}
+  ]},
+  {"criterion": "AC2", "promises": ["P3"], "entries": [
+   {"step": "upload.WritesFile", "status": {"upload.request": "Writing"}, "next": {"upload.file": true, "upload.request": "Written"}, "source": {"number": "AC2", "line": 12}},
+   {"step": "upload.WritesFile", "status": {"upload.request": {"not": "Writing"}}, "source": {"number": "AC2", "line": 12}}
+  ]},
+  {"criterion": "AC3", "promises": ["P1", "P3"], "entries": [
+   {"step": "upload.Ends", "status": {"upload.request": "Written", "upload.row": ["Running", "Late"]}, "response": "Finished", "next": {"upload.row": "Ready", "upload.request": "Gone"}, "source": {"number": "AC3", "line": 13}},
+   {"step": "upload.Ends", "status": {"upload.request": "Written", "upload.row": {"not": ["Running", "Late"]}}, "next": {"upload.file": false, "upload.request": "Gone"}, "source": {"number": "AC3", "line": 13}},
+   {"step": "upload.Ends", "status": {"upload.request": {"not": "Written"}}, "source": {"number": "AC3", "line": 13}}
+  ]},
+  {"criterion": "AC4", "promises": ["P2"], "entries": [
+   {"step": "upload.IsCancelled", "status": {"upload.row": ["Running", "Late"]}, "next": {"upload.row": "Cancelled", "upload.file": false, "upload.given_back": {"after": "upload.given_back"}}, "source": {"number": "AC4", "line": 14}},
+   {"step": "upload.IsCancelled", "status": {"upload.row": {"not": ["Running", "Late"]}}, "source": {"number": "AC4", "line": 14}}
+  ]},
+  {"criterion": "AC5", "entries": [
+   {"step": "upload.TakesLong", "status": {"upload.row": "Running"}, "next": {"upload.row": "Late"}, "source": {"number": "AC5", "line": 15}},
+   {"step": "upload.TakesLong", "status": {"upload.row": {"not": "Running"}}, "source": {"number": "AC5", "line": 15}}
+  ]},
+  {"criterion": "AC6", "entries": [
+   {"step": "CleanupReads", "status": {"every upload.listed": false, "upload.row": "Late"}, "next": {"upload.listed": true}, "source": {"number": "AC6", "line": 16}},
+   {"step": "CleanupReads", "status": {"every upload.listed": false, "every upload.row": {"not": "Late"}}, "source": {"number": "AC6", "line": 16}},
+   {"step": "CleanupReads", "status": {"some upload.listed": true}, "source": {"number": "AC6", "line": 16}}
+  ]},
+  {"criterion": "AC7", "promises": ["P2"], "entries": [
+REMOVES,
+   {"step": "CleanupRemoves", "status": {"every upload.listed": false}, "source": {"number": "AC7", "line": 17}}
+  ]}
+ ],
+ "others": [
+  {"step": "upload.RequestDies", "status": {"upload.row": ["Running", "Late"], "upload.request": {"not": "Gone"}}, "next": {"upload.request": "Gone"}, "source": {"number": "U4", "line": 7}},
+  {"step": "upload.RequestDies", "status": {"upload.row": ["Running", "Late"], "upload.request": "Gone"}, "source": {"number": "U4", "line": 7}},
+  {"step": "upload.RequestDies", "status": {"upload.row": {"not": ["Running", "Late"]}}, "source": {"number": "U4", "line": 7}},
+  {"step": "CleanupDies", "status": {"some upload.listed": true}, "next": {"every upload.listed": false}, "source": {"number": "U5", "line": 8}},
+  {"step": "CleanupDies", "status": {"every upload.listed": false}, "source": {"number": "U5", "line": 8}}
+ ],
+ "notes": [
+  {"steps": ["upload.Ends"], "response": "Finished", "next": {"upload.told": true}, "source": {"number": "P1", "line": 20}}
+ ],
+ "promises": [
+  {"promise": "P1", "when": "Always", "never": {"upload.told": true, "upload.row": {"not": "Ready"}}, "source": {"number": "P1", "line": 20}},
+  {"promise": "P2", "when": "Always", "never": {"upload.given_back": "Twice"}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P2", "when": "Always", "never": {"upload.row": ["Running", "Late", "Ready"], "upload.given_back": {"not": "Never"}}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P2", "when": "Always", "never": {"upload.row": ["Cancelled", "Expired"], "upload.given_back": "Never"}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P3", "when": "Always", "never": {"upload.file": true, "upload.row": ["Cancelled", "Expired"], "upload.request": "Gone"}, "source": {"number": "P3", "line": 22}}
+ ],
+ "words": {
+WORDS
+ }
+}"#
+/// The cleanup job trusts its list, and then it looks again.
+const UPLOAD_TRUSTS: str = r#"   {"step": "CleanupRemoves", "status": {"some upload.listed": true}, "next": {"that upload.listed": false, "that upload.row": "Expired", "that upload.file": false, "that upload.given_back": {"after": "that upload.given_back"}}, "source": {"number": "AC7", "line": 17}}"#
+const UPLOAD_LOOKS: str = r#"   {"step": "CleanupRemoves", "status": {"some upload.listed": true, "that upload.row": ["Running", "Late"]}, "next": {"that upload.listed": false, "that upload.row": "Expired", "that upload.file": false, "that upload.given_back": {"after": "that upload.given_back"}}, "source": {"number": "AC7", "line": 17}},
+   {"step": "CleanupRemoves", "status": {"some upload.listed": true, "that upload.row": {"not": ["Running", "Late"]}}, "next": {"that upload.listed": false}, "source": {"number": "AC7", "line": 17}}"#
+const UPLOAD_WORDS_EN: str = r#"  "A": "upload A", "B": "upload B", "C": "upload C",
+  "upload.Begins": "{upload} begins", "upload.IsCancelled": "the user cancels {upload}", "upload.TakesLong": "{upload} is still running after an hour", "upload.RequestDies": "the request of {upload} dies",
+  "upload.WritesFile": "the request of {upload} writes the file", "upload.Ends": "the request of {upload} ends",
+  "CleanupReads": "the cleanup reads its list", "CleanupRemoves": "the cleanup removes the next one on its list", "CleanupDies": "the cleanup dies",
+  "upload.row": "{upload}", "upload.file": "file of {upload}", "upload.request": "request of {upload}", "upload.listed": "{upload} is on the list", "upload.given_back": "place of {upload} given back", "upload.told": "the user saw {upload} as finished",
+  "None": "not there", "Running": "running", "Late": "running for over an hour", "Ready": "finished", "Cancelled": "cancelled", "Expired": "expired",
+  "Gone": "gone", "Writing": "writes", "Written": "has written", "Never": "never", "Once": "once", "Twice": "twice", "Finished": "Finished""#
+const UPLOAD_WORDS_TR: str = r#"  "A": "A yüklemesi", "B": "B yüklemesi", "C": "C yüklemesi",
+  "upload.Begins": "{upload} başlar", "upload.IsCancelled": "kullanıcı iptal eder: {upload}", "upload.TakesLong": "{upload} bir saat geçtiği hâlde sürüyor", "upload.RequestDies": "{upload}: isteği ölür",
+  "upload.WritesFile": "{upload}: isteği dosyayı yazar", "upload.Ends": "{upload}: isteği işini bitirir",
+  "CleanupReads": "temizlik işi listesini okur", "CleanupRemoves": "temizlik işi listesindeki sıradakini kaldırır", "CleanupDies": "temizlik işi ölür",
+  "upload.row": "{upload}", "upload.file": "{upload}: dosyası", "upload.request": "{upload}: isteği", "upload.listed": "{upload} listede", "upload.given_back": "{upload}: yeri geri verildi", "upload.told": "kullanıcı bitti diye gördü: {upload}",
+  "None": "yok", "Running": "sürüyor", "Late": "bir saatten uzun sürüyor", "Ready": "bitti", "Cancelled": "iptal", "Expired": "süresi doldu",
+  "Gone": "yok", "Writing": "yazıyor", "Written": "yazdı", "Never": "hiç", "Once": "bir kez", "Twice": "iki kez", "Finished": "Bitti""#
+const UPLOAD_CANNOT_EN: str = r#"each death that matters is a step of its own here (U4, U5); left out is a request that dies after its upload was cancelled or has expired, and before it deletes the file"#
+const UPLOAD_CANNOT_TR: str = r#"önemli olan ölümler burada ayrı birer adım (U4, U5); dışarıda bırakılan: yüklemesi iptal edildikten ya da süresi dolduktan sonra, dosyayı silmeden ölen istek"#
+const UPLOAD_TEXT_EN: str = r#"# Uploading files
+
+## Use
+- **U1** A user uploads several files at once.
+- **U2** The user can cancel an upload.
+- **U3** An upload can be so slow that it is still running after an hour.
+- **U4** The request that carries the file can die while its upload is running.
+- **U5** The cleanup job can die between two uploads. The rest of its list is forgotten then.
+
+## Criteria
+- **AC1** When an upload begins, it takes one place of the quota, and its request starts to send the file. An upload that is running or finished does not begin again, and neither does one whose request is still there or that is on the list of the cleanup job.
+- **AC2** The request writes the file to the disk.
+- **AC3** When the file is written and the upload is still running, the upload is finished and the user reads that. If it was cancelled or has expired in the meantime, the request deletes the file.
+- **AC4** When the user cancels an upload that is running, its file goes away and its place is given back. Nothing else can be cancelled.
+- **AC5** An upload that is running for more than an hour looks abandoned.
+- **AC6** The cleanup job reads a list of all uploads that look abandoned. While it has one, it reads no new one.
+- **AC7** REMOVES
+
+## Promises
+- **P1** An upload that the user saw as finished is never taken away.
+- **P2** An upload takes one place of the quota while it is running or finished, and gives it back exactly once after that.
+- **P3** No file is left on the disk that belongs to no upload."#
+const UPLOAD_TEXT_TR: str = r#"# Dosya yükleme
+
+## Kullanım
+- **U1** Bir kullanıcı aynı anda birkaç dosya yükler.
+- **U2** Kullanıcı bir yüklemeyi iptal edebilir.
+- **U3** Bir yükleme o kadar yavaş olabilir ki bir saat sonra hâlâ sürer.
+- **U4** Dosyayı taşıyan istek, yüklemesi sürerken ölebilir.
+- **U5** Temizlik işi iki yükleme arasında ölebilir. Listesinin kalanı o zaman unutulur.
+
+## Ölçütler
+- **AC1** Yükleme başlayınca kotadan bir yer alır ve isteği dosyayı göndermeye başlar. Süren ya da bitmiş bir yükleme yeniden başlamaz; isteği hâlâ duran ya da temizlik işinin listesinde olan da başlamaz.
+- **AC2** İstek dosyayı diske yazar.
+- **AC3** Dosya yazıldığında yükleme hâlâ sürüyorsa yükleme biter ve kullanıcı bunu okur. Bu arada iptal edildiyse ya da süresi dolduysa istek dosyayı siler.
+- **AC4** Kullanıcı süren bir yüklemeyi iptal edince dosyası gider, yeri geri verilir. Başka hiçbir şey iptal edilemez.
+- **AC5** Bir saatten uzun süren yükleme terk edilmiş görünür.
+- **AC6** Temizlik işi, terk edilmiş görünen bütün yüklemelerin listesini okur. Elinde liste varken yenisini okumaz.
+- **AC7** REMOVES
+
+## Sözler
+- **P1** Kullanıcının bitti diye gördüğü bir yükleme hiçbir zaman elinden alınmaz.
+- **P2** Yükleme, sürerken ve bittikten sonra kotadan bir yer tutar; sonrasında onu tam bir kez geri verir.
+- **P3** Diskte hiçbir yüklemeye ait olmayan dosya kalmaz."#
+const UPLOAD_TRUSTS_EN: str = r#"It takes the uploads on its list one after the other, marks each one as expired, deletes its file and gives its place back."#
+const UPLOAD_LOOKS_EN: str = r#"It takes the uploads on its list one after the other and looks at each one again. Only if it is still running, the job marks it as expired, deletes its file and gives its place back."#
+const UPLOAD_TRUSTS_TR: str = r#"Listesindeki yüklemeleri sırayla alır; her birinin süresini doldu sayar, dosyasını siler ve yerini geri verir."#
+const UPLOAD_LOOKS_TR: str = r#"Listesindeki yüklemeleri sırayla alır ve her birine yeniden bakar. Yalnız hâlâ sürüyorsa süresini doldu sayar, dosyasını siler ve yerini geri verir."#

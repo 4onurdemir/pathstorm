@@ -16,10 +16,11 @@ pub fn mistakes_in(p: PlanFile) -> Vec<Sentence> {
             if names[i] != "" && stands_before(names, i) { wrong.push(placed(at, "\"${names[i]}\" stands there twice", "\"${names[i]}\" iki kez yazılmış")) }
         }
     }
+    for x in p.processes { for i in 0..x.forgets.len() { let _ = p.slot_named(x.forgets[i], .Facts, "dies.each", mut wrong) } }
     for i in 0..p.steps.len() {
         let s = p.steps[i]
-        if s.name != "" && !is_name(s.name) { wrong.push(bad_name("steps[$i].name")) }
-        if s.name == DIES { wrong.push(placed("steps[$i].name", "\"$DIES\" is the name of what the tool itself does; take another one", "\"$DIES\" aracın kendi hareketinin adı; başka bir ad seç")) }
+        if s.name != "" && !p.is_name(s.name) { wrong.push(bad_name("steps[$i].name")) }
+        if is_death(s.name) { wrong.push(placed("steps[$i].name", "\"$DIES\" is the name of what the tool itself does; take another one", "\"$DIES\" aracın kendi hareketinin adı; başka bir ad seç")) }
         for k in 0..i { if s.name != "" && p.steps[k].name == s.name { wrong.push(placed("steps[$i].name", "\"${s.name}\" stands there twice", "\"${s.name}\" iki kez yazılmış")) } }
         for k in 0..s.answers.len() { if s.answers[k] != "" && p.answer_named(s.answers[k]).is_none() { wrong.push(no_answer("steps[$i].answers[$k]", s.answers[k])) } }
     }
@@ -52,7 +53,7 @@ priv fn check_types(p: PlanFile, mut wrong: Vec<Sentence>) {
     }
     for (at, slots) in lists {
         for s in slots {
-            if !is_name(s.name) { wrong.push(bad_name("$at.${s.name}")) }
+            if !p.is_name(s.name) { wrong.push(bad_name("$at.${s.name}")) }
             for k in 0..s.values.len() { if stands_before(s.values, k) { wrong.push(placed("$at.${s.name}", "${s.values[k].json()} stands there twice", "${s.values[k].json()} iki kez yazılmış")) } }
         }
     }
@@ -66,6 +67,8 @@ priv fn stands_before<T: Eq>(all: Vec<T>, at: u64) -> bool {
     for k in 0..at { if all[k] == all[at] { return true } }
     false
 }
+/// The same for a part of a plan with parties, where `first.work` is the plain name of `request.work`.
+priv fn PlanFile.is_name(p: PlanFile, name: str) -> bool { if p.written.is_empty() { is_name(name) } else { name.split(".").all({ x => is_name(x) }) } }
 /// A letter first, also one like ş or 名, so that a name never looks like a number or a sign.
 priv fn is_name(name: str) -> bool {
     let first = true
@@ -177,6 +180,7 @@ priv fn PlanFile.check_note_line(p: PlanFile, n: NoteLine, at: str, mut wrong: V
 /// A wrong name would tell a wrong story about a right result. So each one has to be in the plan, and two things that stand side by side never have the same words.
 priv fn PlanFile.check_words(p: PlanFile, mut wrong: Vec<Sentence>) {
     let kinds: Vec<Vec<str>> = [[s.name.clone() for s in p.steps], [a.name.clone() for a in p.answers]]
+    for x in p.processes { kinds[0].push("${x.name}.$DIES") }
     let slots = p.facts.clone()
     slots.append_cloned(p.notes)
     kinds.push([s.name.clone() for s in slots])

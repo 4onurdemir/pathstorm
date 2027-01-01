@@ -83,8 +83,20 @@ priv fn PlanFile.notes_after(p: PlanFile, step: str, at: Situation, answer: Answ
     for (_, h) in wrote { set(mut notes, h.name, h.value) }
     .Ok(notes)
 }
-priv fn PlanFile.forget(p: PlanFile, mut facts: Vec<Has>) {
-    if p.dies is .Forgets(names) { for name in names { if p.facts.find({ s => s.name == name }) is .Some(s) { set(mut facts, name, s.start) } } }
+/// The death of the process that does this step, or this death itself.
+pub fn PlanFile.death_of(p: PlanFile, step: str) -> str {
+    if is_death(step) { return step.clone() }
+    for x in p.processes { if x.steps.contains(step) { return "${x.name}.$DIES" } }
+    DIES.clone()
+}
+/// The facts that the process of this step forgets when it dies. `.None`: it can't die.
+pub fn PlanFile.forgotten_by(p: PlanFile, step: str) -> Option<Vec<str>> {
+    let death = p.death_of(step)
+    for x in p.processes { if death == "${x.name}.$DIES" { return .Some(x.forgets.clone()) } }
+    if death == DIES && p.dies is .Forgets(names) { .Some(names.clone()) } else { .None }
+}
+priv fn PlanFile.forget(p: PlanFile, step: str, mut facts: Vec<Has>) {
+    for name in p.forgotten_by(step) ?? [] { if p.facts.find({ s => s.name == name }) is .Some(s) { set(mut facts, name, s.start) } }
 }
 /// The first values of every part, and those that the entry gives. `.None`: one of them is the value after the last one.
 priv fn PlanFile.whole_answer(p: PlanFile, says: Vec<Says>, name: str, all: Vec<Has>) -> Option<Answer> {
@@ -95,10 +107,10 @@ priv fn PlanFile.whole_answer(p: PlanFile, says: Vec<Says>, name: str, all: Vec<
 
 /// One move from one situation. `anyway`: let the process die there also if the plan would not.
 pub fn PlanFile.play(p: PlanFile, from: Situation, move_: Move, anyway: bool) -> Played {
-    if (move_.step == DIES || move_.stop.is_some()) && p.dies is .Cannot(_) { return .NoMove }
-    if move_.step == DIES {
+    if (is_death(move_.step) || move_.stop.is_some()) && p.forgotten_by(move_.step).is_none() { return .NoMove }
+    if is_death(move_.step) {
         let facts = from.facts.clone()
-        p.forget(mut facts)
+        p.forget(move_.step, mut facts)
         return .Goes(Turn { move_: move_.clone(), from: from.clone(), answer: p.silence(), to: Situation { facts, notes: from.notes.clone() }, sources: [] })
     }
     let here = [Fitting { entry: e.clone(), others: true } for e in p.others if e.step == move_.step && fit(e.status, from.facts)]
@@ -131,7 +143,7 @@ pub fn PlanFile.play(p: PlanFile, from: Situation, move_: Move, anyway: bool) ->
         if !anyway && (one_thing || after == world || ruled_out) { return .NoMove }
         // What follows outside from a step of the product doesn't happen if nothing went out. What others do by themselves came first.
         after = match stop { .AfterAnswer => world.clone(), .AfterWrite => if by_product { own.clone() } else { after.clone() } }
-        p.forget(mut after)
+        p.forget(move_.step, mut after)
         if stop == .AfterWrite { answer = p.silence() }
     }
     let sources: Vec<Source> = []
@@ -177,7 +189,7 @@ pub fn PlanFile.proves(p: PlanFile, f: Finding) -> bool {
         .Disagree { move_, at, first, second, .. } => end == at && p.disagree(end, move_, first, second),
         .NeverEnds { circle, .. } => {
             let .Some(last) = p.replayed(end, circle) else { return false }
-            !circle.is_empty() && last.facts == end.facts && circle.all({ t => t.move_.stop.is_none() && t.move_.step != DIES && t.from.facts != t.to.facts })
+            !circle.is_empty() && last.facts == end.facts && circle.all({ t => t.move_.stop.is_none() && !is_death(t.move_.step) && t.from.facts != t.to.facts })
         },
     }
 }

@@ -18,7 +18,7 @@ priv fn plain(name: str) -> str {
     let words: Vec<str> = [""]
     for i in 0..codes.len() {
         let code: u32 = codes[i]
-        if code == 0x5f || code == 0x20 { words.push(""); continue }
+        if code == 0x5f || code == 0x20 || code == 0x2e { words.push(""); continue }
         let begins = i > 0 && is_big(codes[i]) && (!is_big(codes[i - 1]) || i + 1 < codes.len() && is_small(codes[i + 1]))
         if begins && words[words.len() - 1] != "" { words.push("") }
         words[words.len() - 1].push_char(codes[i])
