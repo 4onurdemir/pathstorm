@@ -25,6 +25,12 @@ darq-twin 0.2.2 (commit 07f2449), changed for this tool. The example plans in `t
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
+The page of `pathstorm open` (`src/page/made.blood`, made from `../ui`) holds two works of others:
+
+- preact 10, MIT License, Copyright (c) 2015-present Jason Miller. The same terms as above apply to it, under this name.
+- The fonts Sofia Sans, Sofia Sans Extra Condensed and Spline Sans Mono, SIL Open Font License 1.1. Their notices and the licence are in
+  `../ui/assets/fonts/*.LICENSE.txt`.
+
 Only ideas, no code, came from these:
 
 - FizzBee (Apache-2.0): the process dies by itself at every moment, and the plan says what is forgotten.

@@ -47,4 +47,4 @@ export function Written({ language }: { language?: string }) {
 export const stepLabel = (r: Result, id: string) => r.map.steps.find((s) => s.id === id)?.label ?? id
 export const actorLabel = (r: Result, id: string) => r.map.actors.find((a) => a.id === id)?.label ?? id
 export const ruleText = (r: Result, id: string) => r.map.rules.find((x) => x.id === id)?.text ?? r.findings.find((f) => f.ruleId === id)?.expected ?? id
-export const typing = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; return !!el?.closest?.('input:not([type=range]), textarea, select, [contenteditable]') }
+export { typing } from './typing.ts'

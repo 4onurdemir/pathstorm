@@ -26,10 +26,11 @@ const en = {
     begin: (w: string) => `starts: ${w}`, at: (w: string) => `stands still. Done so far: ${w}`, waited: 'waits for the other one', killed: 'dies', expired: 'loses its lock and still works', arrived: 'gets the late answer', exhausted: 'has used up its tries',
     end: (w: string) => `is through: ${w}`, left: (w: string) => `Left by the old version: ${w}`, holds: 'The rule holds', broken: 'The rule is broken', finished: 'The work is done', refused: 'The work was refused', 'handed-over': 'Somebody has to take over', stuck: 'The work stays undone',
   },
+  theirs: { kept: 'The one in between: its work is still there', refused: 'The one in between was refused', lost: 'The one in between lost its work' } as Record<string, string>,
   repeats: (n: number) => n === 1 ? 'Run once. It does not count, so it was not repeated.' : `${n} runs, the same each time.`, differ: 'The runs differ.', calmOk: 'Without the disturbance everything was fine, so this order is the reason.', calmBad: 'Without the disturbance it does not work either, so this order is not shown to be the reason.',
   again: 'Play this order again', copy: 'Copy', copied: 'Copied', output: 'Last output', why: 'Why', doubt: (x: string) => `Look again: ${x} seems to speak of it.`,
   noReason: 'No order and no reason was given.', claim: 'This speaks only of the tried orders, on this computer. The steps are reported by the test itself. It does not say that the code is correct.', partly: { 'not-counted': 'What should have come in between did not happen, or the run gave no usable answer.' },
-  side: { holds: 'Stood', broken: 'Broke', stuck: 'Work undone', 'stuck-before': 'Work undone', empty: 'Does not count', 'other-reason': 'Failed for another reason', hung: 'No answer', 'no-verdict': 'No usable answer', unstable: 'Unstable', 'always-broken': 'Broken in any order', 'no-control': 'Control run fails', 'not-run': 'Not run' } as Record<SideKind, string>,
+  side: { holds: 'Stood', broken: 'Broke', lost: 'Work lost', stuck: 'Work undone', 'stuck-before': 'Work undone', empty: 'Does not count', 'other-reason': 'Failed for another reason', hung: 'No answer', 'no-verdict': 'No usable answer', unstable: 'Unstable', 'always-broken': 'Broken in any order', 'no-control': 'Control run fails', 'not-run': 'Not run' } as Record<SideKind | 'lost', string>,
 }
 export type HoldsMessages = typeof en
 const tr: HoldsMessages = {
@@ -55,9 +56,10 @@ const tr: HoldsMessages = {
     begin: (w) => `başlar: ${w}`, at: (w) => `durur. Şu ana kadar: ${w}`, waited: 'ötekini bekler', killed: 'ölür', expired: 'kilidini kaybeder, çalışmaya devam eder', arrived: 'geç cevabı alır', exhausted: 'denemelerini tüketir',
     end: (w) => `biter: ${w}`, left: (w) => `Eski sürümden kalan: ${w}`, holds: 'Kural tutuyor', broken: 'Kural bozuldu', finished: 'İş yapıldı', refused: 'İş geri çevrildi', 'handed-over': 'İşi başkası devralacak', stuck: 'İş ortada kaldı',
   },
+  theirs: { kept: 'Araya girenin yazdığı yerinde', refused: 'Araya giren geri çevrildi', lost: 'Araya girenin yazdığı kayboldu' },
   repeats: (n) => n === 1 ? 'Bir kez koşuldu. Sayılmadığı için yinelenmedi.' : `${n} koşu, hepsinde aynı.`, differ: 'Koşular birbirini tutmuyor.', calmOk: 'Araya bir şey girmeyince her şey yolunda, yani neden bu sıra.', calmBad: 'Araya bir şey girmeyince de çalışmıyor, yani nedenin bu sıra olduğu gösterilemedi.',
   again: 'Bu sırayı yeniden koş', copy: 'Kopyala', copied: 'Kopyalandı', output: 'Son çıktı', why: 'Neden', doubt: (x) => `Yeniden bak: ${x} bundan söz ediyor gibi.`,
   noReason: 'Ne sırası ne nedeni verildi.', claim: 'Bu sonuç yalnız denenen sıralar için ve bu bilgisayarda geçerli. Adımları testin kendisi bildirir. Kodun doğru olduğunu söylemez.', partly: { 'not-counted': 'Araya girmesi gereken şey olmadı ya da koşu işe yarar bir cevap vermedi.' },
-  side: { holds: 'Dayandı', broken: 'Bozuldu', stuck: 'İş ortada', 'stuck-before': 'İş ortada', empty: 'Sayılmaz', 'other-reason': 'Başka nedenle hata', hung: 'Cevap yok', 'no-verdict': 'İşe yarar cevap yok', unstable: 'Kararsız', 'always-broken': 'Her sırada bozuk', 'no-control': 'Denetim koşusu bozuk', 'not-run': 'Koşulmadı' },
+  side: { holds: 'Dayandı', broken: 'Bozuldu', lost: 'İşi kayboldu', stuck: 'İş ortada', 'stuck-before': 'İş ortada', empty: 'Sayılmaz', 'other-reason': 'Başka nedenle hata', hung: 'Cevap yok', 'no-verdict': 'İşe yarar cevap yok', unstable: 'Kararsız', 'always-broken': 'Her sırada bozuk', 'no-control': 'Denetim koşusu bozuk', 'not-run': 'Koşulmadı' },
 }
 export const heldWords: Record<string, HoldsMessages> = { en, tr }

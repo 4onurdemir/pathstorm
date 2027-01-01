@@ -233,6 +233,18 @@ test "a result that comes from a loose file says that nobody compared it with th
         assert sheet.word == "TUTUYOR" && sheet.untried.any({ x => x.contains("kimse bakmadı") })
     }? }
 }
+test "open makes the page with doors, and with --plain a page of text without a script; both speak of the same result" {
+    provide { std.sys.Host } {
+        let file = if there("tests/page/holds-table.json") { "tests/page/holds-table.json" } else { "app/tests/page/holds-table.json" }
+        let stored = load_result(Project { root: "/nobody" }, .Some(file))?
+        let .Some(doors) = page_of(stored, false, .Tr) else { assert false; return }
+        let .Some(plain) = page_of(stored, true, .Tr) else { assert false; return }
+        assert doors.contains("<script type=\"application/json\" id=\"result\">") && doors.contains("pathstorm open --plain holds-table")
+        assert !plain.contains("<script") && plain.contains("class=\"word bad\"")
+        assert doors.contains("<title>TUTMADI: ") && plain.contains("<title>TUTMADI: ")
+        assert say(["open", "--help", "--lang", "tr"], "/nobody").out.contains("--plain: yalnız yazı")
+    }
+}
 test "an old result counts only for the plan it was made from" {
     provide { std.sys.Host } { std.test.with_temp_dir("ps-status") { dir =>
         let p = Project { root: dir.clone() }

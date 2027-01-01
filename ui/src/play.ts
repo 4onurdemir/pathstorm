@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { pressPlay } from './moves.ts'
-import { typing } from './parts.tsx'
+import { typing } from './typing.ts'
 
 /** Going through the steps of an order: buttons, arrow keys, the space key and the clock. `back`: told from the result to its beginning. */
 export function usePlay({ at, n, onStep, back = false, pace = 1300, self = false }: { at: number; n: number; onStep: (n: number) => void; back?: boolean; pace?: number; /** Begins by itself, once. */ self?: boolean }) {
