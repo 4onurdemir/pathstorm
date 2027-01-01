@@ -1,0 +1,97 @@
+/// An agent takes a call back while `follow` has a program of the project running.
+namespace pathstorm.mcp
+
+/// Is it there within this time?
+fn comes(path: str, ms: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < until {
+        if pathstorm.cli.there(path) { return true }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    false
+}
+
+test "a command that is stopped gets the time to tidy up, and nobody waits for it" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-stop") { dir =>
+        // Like `follow` with a large copy to remove.
+        let slow = "#!/bin/sh\ntrap 'sleep 2.5; echo tidy > tidied-'$$1'; exit 130' INT\necho on > began-$$1\nwhile :; do sleep 0.1; done\n"
+        std.sys.write_text("$dir/slow.sh", slow)?
+        let _ = std.sys.Process.run(std.sys.shell_command("chmod +x '$dir/slow.sh'"))?
+        let jobs = Jobs.new("$dir/slow.sh", dir)
+        let first = jobs.start(Call { args: ["1"], folder: dir.clone(), answers: .None }) ?? 0
+        let second = jobs.start(Call { args: ["2"], folder: dir.clone(), answers: .None }) ?? 0
+        let both = comes("$dir/began-1", 5000) && comes("$dir/began-2", 5000)
+        let before = std.sys.Clock.now()
+        jobs.stop(first)
+        let took = (std.sys.Clock.now() - before) / 1_000_000
+        let told = jobs.find(first)
+        // The server ends while the first one still tidies up and the second one does not know yet.
+        Jobs.close(move jobs)
+        let whole = (std.sys.Clock.now() - before) / 1_000_000
+        assert both && first == 1 && second == 2
+        assert took < 500
+        assert told is .Some(job) && job.done && job.text.contains("stopped before")
+        assert pathstorm.cli.there("$dir/tidied-1") && pathstorm.cli.there("$dir/tidied-2")
+        // Both at the same time.
+        assert whole < 4500
+    }? }
+}
+
+/// Processes whose command line has these words, which no other test has.
+fn running(words: str) -> str needs { std.sys.Process, std.sys.Env } {
+    try { std.sys.Process.run_status(std.sys.shell_command("ps -axww -o pid=,command= | grep -F '$words' | grep -v -e grep -e 'ps -ax' || true"))?.stdout } catch { std.sys.IoError { .. } => "?" }
+}
+/// Waits until such a process is there.
+fn shows_up(words: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let until = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < until {
+        if !running(words).is_empty() { return true }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    false
+}
+/// Everything between the start and the end of the server. `.Ok`: what is still there some seconds after the call was taken back.
+fn take_back(mut t: Talk, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    t.send("{\"id\":70,\"method\":\"tools/call\",\"params\":{\"name\":\"follow\",\"arguments\":{\"follow\":\"follow.json\",\"project\":\"$dir/shop\"}}}")?
+    if !shows_up("silent $dir") { return "the driver never ran: ${running(dir)}" }
+    t.send("{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":70}}")?
+    // The server goes on talking at once.
+    let now = std.sys.Clock.now()
+    if pathstorm.cli.text_in(t.ask("{\"id\":\"here\",\"method\":\"ping\"}")?, "id") != "here" || std.sys.Clock.now() - now > 1_000_000_000 { return "the server fell silent" }
+    let end = std.sys.Clock.now() + 10_000_000_000
+    let left = ""
+    while std.sys.Clock.now() < end {
+        left = "${running("silent $dir")}${running("follow follow.json --lang")}${std.text.join([e.name.clone() for e in std.sys.Fs.list("$dir/home")? if e.name.starts_with("follow-")], " ")}"
+        if left.is_empty() { return "" }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    left
+}
+test "a call of follow that is taken back ends the command, its driver and its folder" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-back") { dir =>
+        let path = program(dir)?
+        for d in ["home", "shop/.git"] { std.sys.Fs.make_dir_all("$dir/$d")? }
+        let _ = std.sys.Process.run(std.sys.shell_command("cd '$dir/shop' && '$path' follow --init node"))?
+        // A driver that says nothing, and has a child that says nothing either.
+        std.sys.write_text("$dir/shop/quiet.mjs", "import { spawn } from 'node:child_process'\nif (!process.argv[4]) spawn(process.execPath, [...process.argv.slice(1), 'child'])\nsetTimeout(() => {}, 60000)\n")?
+        std.sys.write_text("$dir/shop/follow.json", "{\"plan\": \"plan.json\", \"command\": \"node quiet.mjs silent $dir\", \"code\": [\"pay.mjs\"], \"timeoutSeconds\": 60}")?
+        let t = Talk.start(path, "$dir/home", "$dir/shop")?
+        let left = try take_back(mut t, dir)
+        let Talk { child, .. } = move t
+        let over = std.sys.IoChild.close(move child)?
+        std.test.assert_msg(left is .Ok(x) && x.is_empty(), if left is .Ok(x) { x.clone() } else { "it broke" })
+        assert over.status == .Code { code: 0 } && over.stderr == ""
+
+        // The same by hand, with Ctrl+C: an end with a code of its own, and a reason.
+        let cmd = std.sys.command(path)
+        for a in ["follow", "follow.json", "--json", "--lang", "en"] { std.sys.arg(mut cmd, a) }
+        std.sys.in_dir(mut cmd, "$dir/shop")
+        let tool = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: "$dir/out" }, stderr: .File { path: "$dir/err" }, own_group: true, reset_sigpipe: true })?
+        let ran = shows_up("silent $dir")
+        std.sys.Process.kill(tool.pid().to_u64(), std.sys.Signal.Int.number()) ?? ()
+        let end = tool.wait_within(10_000_000_000) ?? .None
+        std.sys.IoChild.abort(move tool)
+        assert ran && end == .Some(.Code { code: 130 }) && running("silent $dir").is_empty()
+        assert std.sys.Fs.read_text("$dir/out")? == "{\"code\":130,\"error\":\"Stopped. There is no result. The plan, the driver and the code are as they were, and the temporary folder is gone.\",\"changed\":[]}\n"
+    }? }
+}

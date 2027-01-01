@@ -115,13 +115,13 @@ fn part_of(job: Job, offset: u64, page: u64) -> str {
 }
 
 /// The agent no longer wants this answer. Whoever only asked for "more" doesn't end the command.
-fn Server.give_up(mut s: Server, request: str) needs { std.sys.Process } {
+fn Server.give_up(mut s: Server, request: str) needs { std.sys.Process, std.sys.Clock } {
     for w in s.waiting.clone() { if w.request == request && w.began { s.jobs.stop(w.job) } }
     s.waiting.retain { w => w.request != request }
 }
 
 /// Ends whatever still runs.
-pub fn Server.close(move s: Server) needs { std.sys.Process } {
+pub fn Server.close(move s: Server) needs { std.sys.Process, std.sys.Clock } {
     let Server { jobs, .. } = move s
     Jobs.close(move jobs)
 }

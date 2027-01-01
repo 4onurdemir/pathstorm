@@ -5,7 +5,8 @@ namespace pathstorm.mcp
 /// A command and what is known about it.
 pub struct Job { pub id: u64, pub out: str, pub err: str, pub done: bool = false, pub code: u64 = 0, pub text: str = "" }
 
-struct Running { id: u64, child: std.sys.IoChild }
+/// `until`: it was asked to end, and then it is ended. 0: nobody has asked.
+struct Running { id: u64, child: std.sys.IoChild, until: u64 }
 
 pub struct Jobs {
     priv program: str
@@ -47,7 +48,7 @@ pub fn Jobs.start(mut j: Jobs, call: Call) -> u64 needs { std.sys.Fs, std.sys.Pr
     if !call.folder.is_empty() { std.sys.in_dir(mut cmd, call.folder) }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: job.out.clone() }, stderr: .File { path: job.err.clone() }, own_group: true, reset_sigpipe: true }
     let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { kind, path } => fail BadCall { text: "$path: ${kind.message()}" } }
-    std.Vec.push_linear(mut j.running, Running { id, child: move child })
+    std.Vec.push_linear(mut j.running, Running { id, child: move child, until: 0 })
     j.all.push(job)
     j.forget_old()
     id
@@ -62,14 +63,18 @@ fn Jobs.forget_old(mut j: Jobs) {
 }
 
 /// Looks which commands have ended since the last time.
-pub fn Jobs.look(mut j: Jobs) needs { std.sys.Fs, std.sys.Process } {
+pub fn Jobs.look(mut j: Jobs) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let before = std.mem.replace(mut j.running, move std.Vec.new_linear<Running>())
     for r in move before {
-        let Running { id, child } = move r
+        let Running { id, child, until } = move r
         let over = try { child.try_wait()?.is_some() } catch { std.sys.IoError { .. } => true }
-        if !over { std.Vec.push_linear(mut j.running, Running { id, child: move child }); continue }
+        if !over {
+            if until != 0 && std.sys.Clock.now() > until { std.sys.IoChild.abort(move child) } else { std.Vec.push_linear(mut j.running, Running { id, child: move child, until }) }
+            continue
+        }
         let exit = std.sys.IoChild.close_exit(move child) catch { std.sys.IoError { .. } => .Unknown }
-        j.ended(id, exit)
+        // Nobody waits for the answer of a stopped one.
+        if until == 0 { j.ended(id, exit) }
     }
 }
 
@@ -82,6 +87,7 @@ fn Jobs.ended(mut j: Jobs, id: u64, exit: std.sys.Exit) needs { std.sys.Fs } {
         x.code = if exit is .Code { code } { code.to_u64() } else { pathstorm.cli.BROKEN.to_u64() }
         // An answer stands in the output; only a failure is told on the other side.
         x.text = std.text.trim(if out.trim().is_empty() { err } else { out })
+        if x.code == pathstorm.cli.STOPPED.to_u64() { continue }
         if x.code > pathstorm.cli.MISSING.to_u64() || !(exit is .Code { .. }) { x.text = "The tool itself broke; this says nothing about the plan or the code.\n${x.text}" }
     }
 }
@@ -95,32 +101,41 @@ pub fn Job.progress(x: Job) -> str needs { std.sys.Fs } {
     last
 }
 
-/// Ends one command with everything it started.
-pub fn Jobs.stop(mut j: Jobs, wanted: u64) needs { std.sys.Process } {
+/// Asks one command to end, with everything it started. It tidies up while the server goes on.
+pub fn Jobs.stop(mut j: Jobs, wanted: u64) needs { std.sys.Process, std.sys.Clock } {
     let before = std.mem.replace(mut j.running, move std.Vec.new_linear<Running>())
     for r in move before {
-        let Running { id, child } = move r
-        if id != wanted { std.Vec.push_linear(mut j.running, Running { id, child: move child }); continue }
-        end(move child)
-        for x in mut j.all { if x.id == id { x.done = true; x.code = pathstorm.cli.UNSURE.to_u64(); x.text = "stopped before it had a result" } }
+        let Running { id, child, until } = move r
+        let asked = if id == wanted { ask_to_end(child, until) } else { until }
+        std.Vec.push_linear(mut j.running, Running { id, child: move child, until: asked })
     }
+    for x in mut j.all { if x.id == wanted && !x.done { x.done = true; x.code = pathstorm.cli.UNSURE.to_u64(); x.text = "stopped before it had a result" } }
 }
 
-/// Ends all of them.
-pub fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
+/// Ends all of them, and waits until they are gone.
+pub fn Jobs.close(move j: Jobs) needs { std.sys.Process, std.sys.Clock } {
     let Jobs { running, .. } = move j
+    // First all are asked, so that they tidy up at the same time.
+    let asked = std.Vec.new_linear<Running>()
     for r in move running {
-        let Running { child, .. } = move r
-        end(move child)
+        let Running { id, child, until } = move r
+        let end = ask_to_end(child, until)
+        std.Vec.push_linear(mut asked, Running { id, child: move child, until: end })
+    }
+    for r in move asked {
+        let Running { child, until, .. } = move r
+        let now = std.sys.Clock.now()
+        if until > now { let _ = child.wait_within(until - now) ?? .None }
+        std.sys.IoChild.abort(move child)
     }
 }
 
-/// How long a command may tidy up: `follow` and `holds` have programs of the project running.
-const TIDY_UP: u64 = 1500000000
+/// How long a command may tidy up: `follow` and `holds` have programs of the project running, and a large copy takes seconds to remove.
+const TIDY_UP: u64 = 15_000_000_000
 
-/// Asks first, as Ctrl+C would, and then ends it with everything in its group.
-fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
+/// As Ctrl+C would. Only once: a second time could break off the tidying. Returns when it has to be gone.
+fn ask_to_end(child: std.sys.IoChild, until: u64) -> u64 needs { std.sys.Process, std.sys.Clock } {
+    if until != 0 { return until }
     let asked = try std.sys.Process.kill(child.pid().to_u64(), std.sys.Signal.Int.number())
-    if asked.is_ok() { let _ = child.wait_within(TIDY_UP) ?? .None }
-    std.sys.IoChild.abort(move child)
+    std.sys.Clock.now() + if asked.is_ok() { TIDY_UP } else { 1 }
 }
