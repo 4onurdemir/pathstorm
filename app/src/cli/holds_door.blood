@@ -30,6 +30,6 @@ fn holds_today(move stored: Stored, project: Project) -> Stored needs { std.sys.
 fn both(en: str, tr: str) -> str { let w = Writing.new(); w.text("en", en); w.text("tr", tr); w.done() }
 fn with_member(v: std.json.Value, key: str, raw: str) -> std.json.Value {
     let out = Writing.new()
-    for m in members_of(v) { out.raw(m.0, if m.0 == key { raw.clone() } else { m.1.encode() }) }
+    for m in members_of(v) { if m.0 == key { out.raw(key, raw) } else { out.raw(m.0, m.1.encode()) } }
     std.json.Value.parse(out.done()) ?? .Null
 }
