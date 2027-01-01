@@ -13,7 +13,7 @@ A trial version, and a new program: written again in Blood, one file without ins
 - `pathstorm holds` makes the table of encounters itself: everybody who writes the same data, and every death, right after every write. As long as one of them was neither tried nor given a reason, the answer is not HELD. The test also says whether the work of the other one was still there; if it got lost, that stands first, as a question for the user.
 - New: `pathstorm pick`: six questions, fixed rules, and "none, because ..." is an answer.
 - Results know the files they belong to. If the plan or the code changes, the old result counts no more.
-- `pathstorm open` shows all three on one page with the doors, in English and Turkish, light and dark.
+- `pathstorm open` shows every result on one plain page, in English and Turkish, light and dark. The page with the doors and the storm of maps are still in the older tool; they come next.
 - A server for coding agents (`pathstorm mcp`), and an installer that can be taken back.
 - macOS (Apple silicon) and Linux (x64, arm64). Windows has not been tried.
 

@@ -11,7 +11,7 @@
 
 Pathstorm is for people who write software with a coding agent such as Claude Code, Codex, Cursor, Gemini CLI or Qwen Code. It is about work where the order of things matters: payments, credits, queues, retries, cancel, sync. There, something can come twice, stop halfway, overlap or arrive late.
 
-![A plan that is silent about one moment: the question for you, the steps that lead there, and a door for every sentence of the plan](docs/assets/plan.jpg)
+![A plan that is silent about one moment: the question for you, and the steps that lead there](docs/assets/plan.jpg)
 
 ## What it does
 

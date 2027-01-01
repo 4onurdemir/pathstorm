@@ -11,7 +11,7 @@
 
 Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code gibi bir kodlama ajanıyla geliştirenler için. Konusu sıranın önemli olduğu işler: ödeme, kredi, kuyruk, yeniden deneme, iptal, eşitleme. Bu işlerde bir şey iki kez gelebilir, yarıda kalabilir, üst üste binebilir ya da geç gelebilir.
 
-![Bir anı unutmuş plan: size sorulan soru, oraya götüren adımlar ve planın her cümlesi için bir kapı](assets/plan-tr.jpg)
+![Bir anı unutmuş plan: size sorulan soru ve oraya götüren adımlar](assets/plan-tr.jpg)
 
 ## Ne yapar?
 

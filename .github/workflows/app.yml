@@ -1,4 +1,4 @@
-# The program in app/, written in Blood: checks it on every system we give it to, and builds the packages. A tag v0.5.0 and so on makes a release.
+# The program in app/, written in Blood: checks it on every system we give it to, and builds the packages. A tag such as v0.5.0 puts them into its release.
 name: Program
 
 on:
@@ -93,11 +93,19 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - name: Make the release
+      # The release may be there already, with a package that was built and tried by hand. Only what is missing is added; nothing is replaced.
+      - name: Add the packages that are missing
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          cd out && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Pathstorm ${TAG#v} (trial)" \
-            --notes "What is new: [CHANGELOG](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md). Installing: [for agents and by hand](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/for-agents.md)." ./*.tar.gz SHA256SUMS.txt
+          cd out
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease --title "Pathstorm ${TAG#v} (trial)" \
+            --notes "What is new: [CHANGELOG](https://github.com/$GH_REPO/blob/$TAG/CHANGELOG.md). Installing: [for agents and by hand](https://github.com/$GH_REPO/blob/$TAG/docs/for-agents.md)."
+          there=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for f in *.tar.gz; do
+            if grep -qx "$f" <<< "$there"; then echo "$f is there already"; continue; fi
+            sha256sum "$f" > "$f.sha256"
+            gh release upload "$TAG" "$f" "$f.sha256"
+          done

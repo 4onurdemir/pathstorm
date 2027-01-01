@@ -21,12 +21,12 @@ Work in a temporary folder, not in the user's project. Take the newest release; 
 tag=$(curl -fsSL 'https://api.github.com/repos/4onurdemir/pathstorm/releases?per_page=1' | grep -m1 '"tag_name"' | cut -d'"' -f4)
 name=pathstorm-macos-arm64            # from the table
 base=https://github.com/4onurdemir/pathstorm/releases/download/$tag
-curl -fsSLO "$base/$name.tar.gz" && curl -fsSLO "$base/SHA256SUMS.txt"
-grep " $name.tar.gz\$" SHA256SUMS.txt | shasum -a 256 -c -     # Linux: sha256sum -c -
+curl -fsSLO "$base/$name.tar.gz" && curl -fsSLO "$base/$name.tar.gz.sha256"
+shasum -a 256 -c "$name.tar.gz.sha256"     # Linux: sha256sum -c
 tar -xzf "$name.tar.gz" && cd "$name"
 ```
 
-If the sum does not fit, stop. Do not go on with the file.
+If the sum does not fit, stop. Do not go on with the file. If there is no package for this system in the newest release, say so; building it is described in [app/README.md](../app/README.md).
 
 ## 3. Install
 
