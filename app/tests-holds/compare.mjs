@@ -18,12 +18,24 @@ const main = join(import.meta.dirname, '../../src/cli/main.ts')
 const programs = { ts: [process.execPath, '--disable-warning=ExperimentalWarning', main, 'holds'], blood: [door] }
 /** Where the two are meant to differ, and why. Each takes the difference out of both sides. */
 const MEANT = [
+  // 0.5 asks after the work of every second writer. The old tests do not speak of it, so here each of these orders has a reason (`withReason`).
+  [/,"mayLose":"[^"]*"/g, ''], [/\n- [\w.-]+: (whoever comes in between may lose what it wrote|araya giren, yazdığını kaybedebilir): [^\n]*/g, ''],
+  [/, "mayLose"(?=\])/g, ''],
   // The reason comes from the JSON reader of the language; the file and the exit code are the same.
   [/(is not valid JSON: ).*?(?="\}|$)/gs, '$1<reader>'],
   // `--help` belongs to the command line, which adds it behind this message.
   [/(: too many words)(\\n|\n)[\s\S]*?(?="\}|$)/g, '$1'],
 ]
 
+const REASON = 'the tests of 0.4.0 do not look'
+/** The settings for 0.5: a reason for each second writer. What is no order stays as it is, so that the mistakes stay the same. */
+function withReason(text) {
+  try {
+    const s = JSON.parse(text), orders = [s.breaking, ...(Array.isArray(s.neighbours) ? s.neighbours : [])]
+    for (const o of orders) if (o && typeof o === 'object' && !Array.isArray(o) && o.kind === 'second-writer') o.mayLose ??= REASON
+    return JSON.stringify(s)
+  } catch { return text }
+}
 const run = (words, cwd, env) => new Promise((done) => {
   execFile(words[0], words.slice(1), { cwd, env, maxBuffer: 1 << 28 }, (e, stdout, stderr) => done({ code: e ? e.code ?? e.signal : 0, stdout, stderr }))
 })
@@ -39,7 +51,8 @@ async function given(program, scenario, modes) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'compare-'))), out = {}
   try {
     scenario.make(dir)
-    const cwd = scenario.below ? join(dir, scenario.below) : dir
+    const cwd = scenario.below ? join(dir, scenario.below) : dir, file = scenario.words[0] && join(cwd, scenario.words[0])
+    if (program === 'blood' && file?.endsWith('.json') && existsSync(file)) writeFileSync(file, withReason(readFileSync(file, 'utf8')))
     for (const [mode, lang, flags] of modes) {
       const r = await run([...programs[program], ...scenario.words, ...flags], cwd, { ...process.env, ...scenario.env, HOME: dir, PATHSTORM_LANG: lang })
       out[`${mode} exit`] = String(r.code); out[mode] = plain(r.stdout, dir)

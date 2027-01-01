@@ -1,0 +1,56 @@
+/// A result belongs to the files it was made from: a change while the orders are played leaves no verdict, and a change afterwards takes it away.
+namespace pathstorm.cli
+
+/// A project whose fix holds: the new code is the folder itself. `beside`: a shell line that the test runs in the order "twice" on the new code.
+priv fn fixed_project(at: str, beside: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    for dir in ["old/src", "src", "test"] { std.sys.Fs.make_dir_all("$at/$dir")? }
+    for f in ["old/src/pay.mjs", "src/pay.mjs"] { std.sys.write_text("$at/$f", "one\ntwo\nthree\nfour\n")? }
+    std.sys.write_text("$at/src/helper.mjs", "help\n")?
+    std.sys.write_text("$at/README.md", "words\n")?
+    let lines = "case $$PATHSTORM_CASE$$PATHSTORM_CALM in *1) ;; overlap) n=2; echo 'begin a x\nat a charged\nbegin b checkout\nend b ok\nend a ok';; twice) $beside\n echo 'begin a x\nend a ok\nbegin b x\nend b ok';; esac"
+    let play = "{ $lines\n[ -z \"$$PATHSTORM_CALM\" ] || echo 'begin a x\nend a ok'\n[ -e old ] && echo 'rule holds n=1' || { [ \"$$n\" = 2 ] && echo 'rule broken n=2' || echo 'rule holds n=1'; }\necho 'work finished x'; } >> $$PATHSTORM_EVIDENCE\n! grep -q broken $$PATHSTORM_EVIDENCE\n"
+    std.sys.write_text("$at/test/play.sh", play)?
+    let s = pathstorm.holds.shop_with("{\"command\": \"sh test/play.sh\", \"new\": \".\", \"neighbours\": [{\"id\": \"twice\", \"kind\": \"twice\", \"steps\": [\"x\"]}], \"notPossible\": {\"expires\": \"only in this test\", \"exhausted\": \"only in this test\", \"late\": \"only in this test\", \"leftover\": \"only in this test\", \"dies:charged\": \"only in this test\", \"dies:marked\": \"only in this test\", \"second-writer:retry-job\": \"only in this test\"}}")?
+    std.sys.write_text("$at/holds.json", std.json.encode(s))?
+}
+priv fn run_it(at: str) -> Outcome needs { pathstorm.holds.World } { let o = pathstorm.holds.holds_command(["holds.json"], at, "en"); Outcome { code: o.code, text: o.text, json: o.json } }
+/// The word on the page of the newest result.
+priv fn page_word(at: str) -> str needs { std.sys.Fs } {
+    let p = Project { root: at.clone() }
+    let stored = try { load_result(p, .None)? } catch { n => { return n.text(.En) } }
+    let .Some(sheet) = pathstorm.page.sheet_of(holds_today(move stored, p), .En) else { return "no page" }
+    "${sheet.word}: ${std.text.join(sheet.untried, "; ")}"
+}
+
+test "files that change while the orders are played leave no verdict" {
+    provide { std.sys.Host } {
+        for (beside, file) in [("", ""), ("echo x >> README.md; echo x > notes.db", ""), ("echo five >> src/pay.mjs", "src/pay.mjs"), ("echo more >> src/helper.mjs", "src/helper.mjs"), ("echo '# x' >> test/play.sh", "test/play.sh"), ("echo ' ' >> holds.json", "holds.json"), ("rm -f src/helper.mjs", "src/helper.mjs")] {
+            let t = std.r#test.TempDir.with_prefix("stamps-")?
+            defer t.close()?
+            let at = std.sys.Fs.resolve(t.path())?
+            fixed_project(at, beside)?
+            let r = run_it(at)
+            std.r#test.assert_eq(beside, r.code, if file.is_empty() { 0 } else { 4 })
+            assert file.is_empty() || (r.text.starts_with("UNKNOWN\n") && r.text.contains("these files changed while the orders were played, so nobody knows which code each run saw: $file\n") && r.json.contains("{\"key\":\"changed\",\"parts\":[\"$file\"]}"))
+        }
+    }
+}
+test "the page of an old result says when its files have changed since" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("today-")?
+        defer t.close()?
+        let at = std.sys.Fs.resolve(t.path())?
+        fixed_project(at, "")?
+        assert run_it(at).code == 0 && page_word(at).starts_with("HELD: ")
+        for file in ["src/pay.mjs", "test/play.sh", "holds.json"] {
+            let was = std.sys.Fs.read_text("$at/$file")?
+            std.sys.write_text("$at/$file", "$was\n")?
+            assert page_word(at).starts_with("UNKNOWN: Changed or gone since this result was made: $file.")
+            std.sys.write_text("$at/$file", was)?
+            assert page_word(at).starts_with("HELD: ")
+        }
+        // What nobody named is not part of the result.
+        std.sys.write_text("$at/src/helper.mjs", "other\n")?
+        assert page_word(at).starts_with("HELD: ")
+    }
+}

@@ -2,7 +2,7 @@
 namespace pathstorm.holds
 
 /// The shop's settings with some parts replaced or added. `change`: an object.
-priv fn shop_with(change: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn shop_with(change: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let all = std.json.Value.parse(std.sys.Fs.read_text("tests-holds/shop.json")?)?
     let other = std.json.Value.parse(change)?
     let parts: Vec<(str, std.json.Value)> = [ (k.clone(), at_key(other, k)) for k in keys_of(other) ]
@@ -116,7 +116,7 @@ test "mistakes of the caller come back together, with exit code 2, and nothing r
     }
 }
 
-/// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0.
+/// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0, and what 0.5 adds was read by hand.
 test "the whole result stays as it was, in both languages and as JSON" {
     provide { std.sys.Host } {
         for (lang, kind) in [("en", "result.json"), ("en", "result.en.txt"), ("tr", "result.tr.txt")] {
@@ -124,7 +124,9 @@ test "the whole result stays as it was, in both languages and as JSON" {
             defer t.close()?
             shop(t.path(), std.sys.Fs.read_text("tests-holds/golden/holds.json")?)?
             let r = holds_command(["holds.json"], t.path(), lang)
-            let got = if kind.ends_with(".json") { r.json } else { r.text }
+            // The stamps of the files are those of this run.
+            let cut = r.json.find(",\"files\":{") ?? { fail std.NotFound {} }
+            let got = if kind.ends_with(".json") { "${r.json[..cut]}${r.json[(r.json.find_from("}", cut)?) + 1..]}" } else { r.text }
             let files = std.sys.Fs.list("${t.path()}/.pathstorm/holds")?
             let id = files[files.len() - 1].name.replace(".json", "")
             std.r#test.assert_eq(kind, "${got.replace(id, "<ID>")}\n", std.sys.Fs.read_text("tests-holds/golden/$kind")?)
@@ -137,7 +139,7 @@ priv fn a_side(state: State) -> Side { Side { state, runs: 2, ..nothing() } }
 priv fn weighed(new: Vec<State>, change: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let s = settings_of(shop_with(change)?).0
     let tried = [ Tried { order: s.neighbours[i].clone(), new: a_side(new[i]), old: .None } for i in 0..new.len() ]
-    let r = weigh(s, Tried { order: s.breaking.clone(), new: a_side(.Holds), old: .Some(a_side(.Broken)) }, tried, [], false)
+    let r = weigh(s, Tried { order: s.breaking.clone(), new: a_side(.Holds), old: .Some(a_side(.Broken)) }, tried, [], [], false)
     "${r.verdict.name()} ${std.text.join([ x.key() for x in r.reasons ], " ")}"
 }
 test "what counts, what is important, and how much is enough" {

@@ -17,10 +17,12 @@ pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { 
     if args.contains("--help") || args.contains("-h") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
     try {
         let asked = asked_for(args)?
-        let project = project_of(folder)
+        // "." says nothing about the folders above.
+        let here = std.sys.Fs.resolve(folder)?
+        let project = project_of(here)
         if asked.init is .Some(language) { return begin(project, language, l)? }
         let .Some(given) = asked.settings else { fail Misused { message: say(l, "<settings.json> is missing", "<settings.json> eksik") } }
-        play(project, std.path.join(folder, given), given, asked.only, l)?
+        play(project, std.path.join(here, given), given, asked.only, l)?
     } catch {
         Misused { message } | BadSettings { message } => failed(2, message),
         Stopped { signal } => failed((128 + signal.number()).to_u8(), "stopped"),
@@ -72,13 +74,16 @@ priv fn begin(project: str, language: str, l: Lang) -> Outcome needs { std.sys.F
 
 /// `given`: the settings file as the user wrote it.
 priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lang) -> Outcome needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
-    let settings = read_settings(std.path.normalize(file))?
+    let at = std.path.normalize(file)
+    // Before it is read: a change in between must not go unseen.
+    let stamp = Stamp { file: std.path.relative(project, at), sha: stamp_of(at) }
+    let settings = read_settings(at)?
     let again = "pathstorm holds $given"
     let started = std.sys.Clock.wall()
     let id = new_run_id(started)
     let watch = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move watch) ?? ()
-    let report = examine(settings, project, only, l, watch)?
+    let report = examine(settings, stamp, project, only, l, watch)?
     let fields = report.fields()
     save_result(project, id, object_value([
         ("schema", number_value(1)), ("runId", text_value(id)), ("startedAt", text_value(moment(started))), ("finishedAt", text_value(moment(std.sys.Clock.wall()))),

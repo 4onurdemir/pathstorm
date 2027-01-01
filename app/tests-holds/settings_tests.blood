@@ -117,5 +117,7 @@ test "the project is the nearest folder with results, else the repository, else 
         assert project_of("$at/repo/a/b") == "$at/repo"
         std.sys.Fs.make_dir_all("$at/repo/a/.pathstorm")?
         assert project_of("$at/repo/a/b") == "$at/repo/a"
+        // The command line says "." for the folder it was started in.
+        assert holds_command(["no/such.json"], ".", "en").text == "${std.sys.Fs.resolve(".")?}/no/such.json does not exist"
     }
 }

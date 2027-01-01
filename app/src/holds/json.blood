@@ -52,7 +52,7 @@ priv fn reason_value(r: Reason) -> std.json.Value {
         .Important(what) => [text_value(what)],
         .Few { did, of } => [number_value(did), number_value(of)],
         .Unclear { id, .. } => [text_value(id)],
-        .Writers(lines) => [text_value(lines)],
+        .Writers(lines) | .Changed(lines) => [text_value(lines)],
     }
     let o: Vec<(str, std.json.Value)> = [("key", text_value(r.key())), ("parts", list_value(move parts))]
     if r is .OldNotRed(side) { o.push(("why", side_value(side))) }
@@ -78,6 +78,7 @@ pub fn Report.fields(r: Report) -> Vec<(str, std.json.Value)> {
     ]
     if r.shortest is .Some(t) { o.push(("shortest", tried_value(t))) }
     o.push(("doubts", reasons_value(r.doubts)))
+    o.push(("files", object_value([ (f.file.clone(), text_value(f.sha)) for f in r.files ])))
     o
 }
 

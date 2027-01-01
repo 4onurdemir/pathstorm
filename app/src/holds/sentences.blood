@@ -32,6 +32,7 @@ pub fn Reason.key(r: Reason) -> str {
         .NoNeighbour => "noNeighbour",
         .Unclear { .. } => "unclear",
         .Writers(_) => "writers",
+        .Changed(_) => "changed",
     }
 }
 pub fn Reason.text(r: Reason, l: Lang) -> str {
@@ -44,6 +45,7 @@ pub fn Reason.text(r: Reason, l: Lang) -> str {
         .Few { did, of } => say(l, "of $of further kinds that can happen here, $did were tried", "burada olabilecek öteki $of türden $did tanesi denendi, en az yarısı gerekir"),
         .NoNeighbour => say(l, "no neighbouring order was tried", "hiçbir komşu sıra denenmedi"),
         .Unclear { id, side } => say(l, "\"$id\" gave a sign of trouble that does not count: ${side.text(l)}", "\"$id\" sayılmayan bir sorun işareti verdi: ${side.text(l)}"),
+        .Changed(files) => say(l, "these files changed while the orders were played, so nobody knows which code each run saw: $files", "sıralar oynatılırken şu dosyalar değişti, hangi koşunun hangi kodu gördüğü bilinmiyor: $files"),
         .Writers(lines) => say(l, "these lines seem to write the same data and are neither in \"writers\" nor in \"notWriters\": $lines", "şu satırlar aynı veriye yazıyor gibi, ama ne \"writers\" ne \"notWriters\" içinde: $lines"),
     }
 }

@@ -1,0 +1,49 @@
+/// A result belongs to the files it was made from. Each of them gets a stamp; when one changes, while the orders are played or afterwards, the verdict
+/// no longer speaks of the code that is there.
+namespace pathstorm.holds
+
+/// `file`: from the folder of the project. `sha`: SHA-256 of what is in it.
+@derive(Eq)
+pub struct Stamp { pub file: str, pub sha: str }
+const GONE: str = "gone"
+
+priv fn stamp_of(path: str) -> str needs { std.sys.Fs } { try { std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(path)?)) } catch { std.sys.IoError { .. } => GONE.clone() } }
+pub fn stamps_of(root: str, files: Vec<str>) -> Vec<Stamp> needs { std.sys.Fs } { [ Stamp { file: f.clone(), sha: stamp_of(anchor(root, f)) } for f in files ] }
+/// The files that are not what they were.
+pub fn changed_since(root: str, stamps: Vec<Stamp>) -> Vec<str> needs { std.sys.Fs } { [ s.file.clone() for s in stamps if stamp_of(anchor(root, s.file)) != s.sha ] }
+
+/// The files a result stands on: the settings, the test and the named files of the new code. A commit does not change, so its files are not among them.
+pub fn files_of_result(s: Settings, root: str, settings_file: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = [settings_file.clone()]
+    for c in s.carry { code_below(anchor(root, c), mut all) }
+    for word in s.command.split(" ") {
+        let path = anchor(root, word.replace("'", "").replace("\"", ""))
+        if kind_at(path) is .Some(.File) && is_inside(root, path) { all.push(path) }
+    }
+    let new = anchor(root, s.new)
+    if is_folder(new) { for p in s.places() { all.push(anchor(new, p.file())) } }
+    once_each([ std.path.relative(root, f) for f in all ])
+}
+/// All other code of the project, if the test runs in the project folder itself: a helper that changes in the middle counts as well. Only for the time
+/// of the run; afterwards a change somewhere else says nothing about this result.
+pub fn code_around(root: str, known: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } { [ f.clone() for f in files_of(root) if is_code(f) && !known.contains(f) ] }
+priv fn code_below(path: str, mut all: Vec<str>) needs { std.sys.Fs } {
+    if is_skipped(std.path.file_name(path) ?? "") { return }
+    match kind_at(path) {
+        .Some(.File) => { if is_code(path) { all.push(path.clone()) } },
+        .Some(.Dir) => { for e in std.sys.Fs.list(path) ?? [] { if e.kind is .File | .Dir { code_below("$path/${e.name}", mut all) } } },
+        _ => {},
+    }
+}
+priv fn once_each(all: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in all { if !out.contains(x) { out.push(x.clone()) } }
+    out
+}
+
+/// What a kept result says it was made from; `.None` for one that has no stamps, like those of version 0.4.0.
+pub fn stamps_in(result: std.json.Value) -> Option<Vec<Stamp>> {
+    let files = at_key(result, "files")
+    if !files.is_object() { return .None }
+    .Some([ Stamp { file: f.clone(), sha: at_key(files, f).as_str() ?? "" } for f in keys_of(files) ])
+}

@@ -9,6 +9,9 @@ const STATEMENTS: [(str, str); 7] = [("insert", "into"), ("update", ""), ("delet
 const METHODS: [str; 10] = ["save", "create", "update", "destroy", "delete", "upsert", "insert", "increment", "decrement", "write"]
 const MOST_BYTES: u64 = 1000000
 
+pub fn is_skipped(folder: str) -> bool { SKIPPED.any({ d => d == folder }) }
+/// By the end of its name.
+pub fn is_code(path: str) -> bool { let end = std.text.ascii_lower_str(std.path.extension(path) ?? ""); CODE.any({ x => x == end }) }
 pub fn is_word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
 /// Does the word at `at` begin there and not one byte earlier?
 priv fn begins_word(s: str, at: u64) -> bool { at == 0 || !is_word_byte(s.byte(at - 1)) }
@@ -34,7 +37,7 @@ priv fn walk(code: str, below: str, mut all: Vec<str>) needs { std.sys.Fs } {
     let entries = std.sys.Fs.list(std.path.join(code, below)) catch { std.sys.IoError { .. } => { return } }
     for e in entries {
         let path = std.path.join(below, e.name)
-        if e.kind is .Dir { if !SKIPPED.any({ d => d == e.name }) { walk(code, path, mut all) } } else if e.kind is .File { all.push(path) }
+        if e.kind is .Dir { if !is_skipped(e.name) { walk(code, path, mut all) } } else if e.kind is .File { all.push(path) }
     }
 }
 
@@ -47,7 +50,7 @@ priv fn is_live_code(path: str) -> bool {
     let base = name[..dot]
     if !CODE.any({ x => x == name[dot + 1..] }) || name.ends_with(".d.ts") || base is "schema" | "structure" { return false }
     for mark in ["test", "spec"] { if base.ends_with(mark) && base.len() > mark.len() && base.byte(base.len() - mark.len() - 1) is '.' | '_' | '-' { return false } }
-    !parts.any({ p => NOT_LIVE.any({ d => d == p }) }) && !path.split("/").any({ p => SKIPPED.any({ d => d == p }) })
+    !parts.any({ p => NOT_LIVE.any({ d => d == p }) }) && !path.split("/").any({ p => is_skipped(p) })
 }
 
 /// Is one of these names in the line, and not as a part of a longer word? All in small letters.
