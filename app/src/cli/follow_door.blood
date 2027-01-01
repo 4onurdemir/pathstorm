@@ -21,18 +21,30 @@ fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.
     } catch {
         pathstorm.plan.BadPlan { .. } => bad_plan(plan_file, lang)
         pathstorm.follow.BadFollow { mistakes } => refused(file, mistakes, lang)
-        // No JSON object: there is no result to keep.
-        pathstorm.follow.Interrupted {} => Outcome { code: UNSURE, text: lang.say("Stopped. There is no result, and nothing was left behind.", "Durduruldu. Sonuç yok, geride bir şey kalmadı."), json: "null" }
+        pathstorm.follow.Interrupted { changed, left } => stopped(changed, left, lang)
         std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${kind.message()}" }
     }
 }
 
-fn refused(file: str, mistakes: Vec<str>, lang: pathstorm.plan.Lang) -> Outcome {
+fn refused(file: str, mistakes: Vec<pathstorm.plan.Sentence>, lang: pathstorm.plan.Lang) -> Outcome {
     let first = lang.say("$file cannot be used. Nothing was tried.", "$file kullanılamıyor. Hiçbir şey denenmedi.")
     let json = Writing.new()
     json.text("error", first)
-    json.texts("mistakes", mistakes)
-    Outcome { code: USAGE, text: "$first\n${std.text.join(["- $m" for m in mistakes], "\n")}", json: json.done() }
+    json.texts("mistakes", [m.text(lang) for m in mistakes])
+    Outcome { code: USAGE, text: "$first\n${std.text.join(["- ${m.text(lang)}" for m in mistakes], "\n")}", json: json.done() }
+}
+
+/// What is said about the files was looked at after everything had ended.
+fn stopped(changed: Vec<str>, left: str, lang: pathstorm.plan.Lang) -> Outcome {
+    let all = [lang.say("Stopped. There is no result.", "Durduruldu. Sonuç yok.")]
+    let text = all[0].clone()
+    let files = std.text.join(changed, ", ")
+    text.push(if changed.is_empty() { lang.say(" The plan, the driver and the code are as they were", " Plan, sürücü ve kod olduğu gibi duruyor") } else { lang.say(" LOOK AT THESE FILES, they are not as they were at the start: $files", " ŞU DOSYALARA BAKIN, baştaki gibi değiller: $files") })
+    text.push(if left.is_empty() { lang.say(", and the temporary folder is gone.", "; geçici klasör silindi.") } else { lang.say(". A temporary folder is left: $left", ". Geride bir geçici klasör kaldı: $left") })
+    let json = Writing.new()
+    json.text("error", text)
+    json.texts("changed", changed)
+    Outcome { code: STOPPED, text, json: json.done() }
 }
 
 /// `.None`: another version wrote it.
@@ -41,7 +53,12 @@ fn follow_in(result: std.json.Value) -> Option<pathstorm.page.FollowShown> { (tr
 /// A result of `follow` as it may be shown today: with one of its files changed it says so, and nothing else. Other results stay as they are.
 fn of_today(move stored: Stored) -> Stored needs { std.sys.Fs } {
     if stored.kind != "follow" { return stored }
-    let .Some(shown) = follow_in(stored.result) else { return stored }
+    let .Some(shown) = follow_in(stored.result) else {
+        // Written by another version. Nobody can tell from it whether its files are still the same, so it is worth nothing.
+        let old = pathstorm.plan.Sentence { en: "This result was written by another version of pathstorm and cannot be compared with the files of today. Run it again.", tr: "Bu sonucu pathstorm'un başka bir sürümü yazmış; bugünkü dosyalarla karşılaştırılamıyor. Yeniden çalıştırın." }
+        let empty = pathstorm.page.FollowShown { name: text_in(stored.result, "name"), sentences: [], result: pathstorm.follow.FollowResult { word: .Unknown, played: 0, moves: 0, kills: 0, stamps: Map.new(), doubts: [old] } }
+        return Stored { result: std.json.Value.parse(std.json.encode(empty)) ?? .Null, ..move stored }
+    }
     if stored.path.is_empty() { shown.result.doubts.push(pathstorm.plan.Sentence { en: "This comes from a loose file, so nobody has looked whether the code has changed since then.", tr: "Bu sonuç tek başına bir dosyadan geldi; o günden beri kod değişmiş mi, kimse bakmadı." }) }
     else { shown.result = shown.result.today(stored.path) }
     let json = std.json.Value.parse(std.json.encode(shown)) ?? .Null
@@ -69,7 +86,7 @@ fn follow_status(file: str, project: Project, lang: pathstorm.plan.Lang) -> Outc
 }
 
 /// Writes the driver, its settings and, if there is no plan yet, the small plan of `plan --init` with sample code that fits it.
-fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env } {
     let .Some(speech) = pathstorm.follow.Speech.of(language) else { return Outcome { code: USAGE, text: "--init: node, php, python" } }
     let settings = if file.is_empty() { "follow.json" } else { file.clone() }
     let folder = folder_of(settings)
@@ -81,10 +98,14 @@ fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome n
         for p in list_in(std.json.Value.parse(made.json) ?? .Null, "files") { written.push(plain(p)) }
     }
     let plan = try { pathstorm.plan.read_plan(plan_file)? } catch { pathstorm.plan.BadPlan { .. } => { return bad_plan(plan_file, lang) } }
-    let files = pathstorm.follow.start_files(speech, plan, std.path.file_name(settings) ?? "follow.json")
+    // A plan can lie deep in the documents of a project, and the code is then above it.
+    let place = std.path.resolve(folder) ?? folder.clone()
+    let root = Project.find(folder, home_dir()).root
+    let files = pathstorm.follow.start_files(speech, plan, std.path.file_name(settings) ?? "follow.json", std.path.relative(place, root), std.path.relative(root, place))
     for f in files {
         let path = std.path.join(folder, f.0)
-        if there(path) { return Outcome { code: USAGE, text: lang.say("$path is there already. Nothing was written over.", "$path zaten var. Üstüne yazılmadı.") } }
+        // Also a link that leads nowhere is something of the user's.
+        if (try std.sys.Fs.stat(path)).is_ok() { return Outcome { code: USAGE, text: lang.say("$path is there already. Nothing was written over.", "$path zaten var. Üstüne yazılmadı.") } }
     }
     for f in files {
         let path = std.path.join(folder, f.0)

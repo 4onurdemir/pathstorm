@@ -106,7 +106,7 @@ test "the wrong code can be a commit: it is unpacked elsewhere, and the reposito
         assert r.word == .Same && r.can_turn_red == .Some(true)
         assert before.contains("code/pay.mjs") && shell(dir, look)? == before
         std.sys.write_text("$dir/follow.json", settings_text(Given { broken: "{\"code\": \"no-such-commit\"}" }))?
-        let refused = try { let _ = run_exam(dir, pay_ways(), .Holds)?; "" } catch { BadFollow { mistakes } => mistakes[0].clone(), _ => ? }
+        let refused = try { let _ = run_exam(dir, pay_ways(), .Holds)?; "" } catch { BadFollow { mistakes } => mistakes[0].en.clone(), _ => ? }
         assert refused.contains("\"no-such-commit\" is neither a folder nor a commit")
     }
 }

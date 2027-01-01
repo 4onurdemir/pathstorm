@@ -10,7 +10,8 @@ pub fn Speech.of(name: str) -> Option<Speech> { match name { "node" => .Some(.No
 const SAMPLE: str = "paying-for-an-order"
 
 /// The files to write: name and content. `settings`: the name of the settings file. The plan is "plan.json" beside them.
-pub fn start_files(speech: Speech, plan: pathstorm.plan.PlanFile, settings: str) -> Vec<(str, str)> {
+/// `root`: the project, from there; `here`: the folder of these files, from the project. "." when they are the same.
+pub fn start_files(speech: Speech, plan: pathstorm.plan.PlanFile, settings: str, root: str, here: str) -> Vec<(str, str)> {
     let (driver, code, command) = match speech {
         .Node => ("driver.mjs", "pay.mjs", "node --disable-warning=ExperimentalWarning driver.mjs")
         .Php => ("driver.php", "pay.php", "php driver.php")
@@ -22,10 +23,14 @@ pub fn start_files(speech: Speech, plan: pathstorm.plan.PlanFile, settings: str)
     for (name, own) in [("world", match speech { .Node => NODE_WORLD, .Php => PHP_WORLD, .Python => PYTHON_WORLD }), ("steps", steps_text(speech, plan)), ("status", status_text(speech, plan))] {
         whole = put_between(whole, "$mark <$name\n", "$mark $name>\n", if sample { Option<str>.None } else { .Some(own.clone()) })
     }
-    let files: Vec<(str, str)> = [(driver, whole)]
+    let files: Vec<(str, str)> = [(driver.clone(), whole)]
     if sample { files.push((code.clone(), match speech { .Node => NODE_CODE, .Php => PHP_CODE, .Python => PYTHON_CODE })) }
     let names = if sample { std.json.encode(code) } else { "\"CHANGE: the files of your code that do the work\"" }
-    files.push((settings.clone(), "{\n  \"plan\": \"plan.json\",\n  \"command\": ${std.json.encode(command)},\n  \"code\": [$names],\n  \"timeoutSeconds\": 20\n}\n"))
+    // The sample has its code beside it. Code of the reader's own belongs to the whole project, and the command runs there.
+    let away = !sample && root != "."
+    let start = if away { command.replace(driver, if here.contains(" ") { "\"$here/$driver\"" } else { "$here/$driver" }) } else { command.clone() }
+    let first = if away { "  \"root\": ${std.json.encode(root)},\n" } else { "" }
+    files.push((settings.clone(), "{\n  \"plan\": \"plan.json\",\n$first  \"command\": ${std.json.encode(start)},\n  \"code\": [$names],\n  \"timeoutSeconds\": 20\n}\n"))
     files
 }
 /// Takes the two marks out, and puts `own` between them if there is one.

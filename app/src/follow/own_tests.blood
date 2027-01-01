@@ -1,0 +1,64 @@
+namespace pathstorm.follow
+
+/// What the door says to a path: the real place behind it, or a no.
+fn says(own: Own, path: str) -> str needs { std.sys.Fs } { try { "yes ${own.door(path)?}" } catch { Outside { real, .. } => "no $real" } }
+
+test "the door lets nothing through that leads out of our own folder" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("door")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let here = std.sys.Fs.resolve(tmp.path())?
+        let own = Own { place: "$here/own" }
+        for d in ["own/in/deep", "mine"] { std.sys.Fs.make_dir_all("$here/$d")? }
+        std.sys.write_text("$here/mine/keep.txt", "mine")?
+        for (to, link) in [("$here/mine", "own/out"), ("../mine", "own/up"), ("in", "own/inner"), ("$here/nowhere", "own/gone"), ("$here/mine/keep.txt", "own/file")] { std.sys.Fs.symlink(to, "$here/$link")? }
+        assert says(own, "$here/own/in/x") == "yes $here/own/in/x" && says(own, "$here/own/in/new/deep/x") == "yes $here/own/in/new/deep/x" && says(own, "$here/own/inner/x") == "yes $here/own/in/x"
+        for path in ["mine/x", "own/out/x", "own/out/new/x", "own/up/x", "own/gone/x", "own/gone/new/x", "own/../mine/x", "own/in/../../mine/x", "own", "own2/x"] { std.test.assert_msg(says(own, "$here/$path").starts_with("no "), "$path: ${says(own, "$here/$path")}") }
+        assert says(own, "/x").starts_with("no ") && says(own, "x").starts_with("no ")
+
+        // Every way to write goes through it, and nothing has changed behind a no.
+        assert (try { own.write("$here/own/out/keep.txt", [])?; "written" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        assert (try { own.folder("$here/own/out/new")?; "made" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        assert (try { own.folder("$here/own/out")?; "made" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        assert (try { own.remove("$here/own/out/keep.txt")?; "gone" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        assert (try { own.copy_in("$here/own/in", "$here/own/out")?; "copied" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        assert (try { own.copy_by_system("$here/own/in", "$here/own/out/in")?; "copied" } catch { Outside { .. } => "no", _ => ? }) == "no"
+        // A link at the end is taken away or written over itself; what it leads to stays.
+        own.remove("$here/own/out")?
+        own.write("$here/own/file", std.bytes.of_str("ours"))?
+        assert !is_link("$here/own/out") && std.sys.Fs.read_text("$here/own/file")? == "ours"
+        assert std.sys.Fs.read_text("$here/mine/keep.txt")? == "mine" && std.sys.Fs.list("$here/mine")?.len() == 1
+        // At the end everything of ours goes, and nothing else.
+        assert own.close() && !std.sys.Fs.exists("$here/own")? && std.sys.Fs.read_text("$here/mine/keep.txt")? == "mine"
+        std.sys.Fs.symlink("$here/mine", "$here/own")?
+        assert !own.close() && std.sys.Fs.read_text("$here/mine/keep.txt")? == "mine"
+    }
+}
+
+test "a file with a second name is given up, not written into" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("door")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let here = std.sys.Fs.resolve(tmp.path())?
+        std.sys.Fs.make_dir_all("$here/own")?
+        std.sys.write_text("$here/mine.txt", "mine")?
+        let _ = shell(here, "ln mine.txt own/same.txt")?
+        Own { place: "$here/own" }.write("$here/own/same.txt", [])?
+        assert std.sys.Fs.read_text("$here/mine.txt")? == "mine" && std.sys.Fs.stat("$here/own/same.txt")?.len == 0
+    }
+}
+
+test "only own.blood writes, empties or removes anything" {
+    provide { std.sys.Host } {
+        let looked: u64 = 0
+        for e in std.sys.Fs.list("src/follow")? {
+            if !e.name.ends_with(".blood") || e.name.ends_with("_tests.blood") || e.name == "own.blood" { continue }
+            looked += 1
+            let text = std.sys.Fs.read_text("src/follow/${e.name}")?
+            for word in ["Fs.write", "write_text", "Fs.remove", "Fs.rename", "Fs.exchange", "Fs.symlink", "Fs.link", "Fs.make_dir", "Fs.create_dir", "Fs.copy_file", "Fs.truncate", "Fs.open", "Fs.set_times", "write_atomic", "write_durable", "command(\"rm\")", "command(\"cp\")", "command(\"mv\")", "copy_entry(", "Clones.clone("] {
+                std.test.assert_msg(!text.contains(word), "${e.name} has $word")
+            }
+        }
+        assert looked > 10
+    }
+}

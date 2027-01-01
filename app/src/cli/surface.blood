@@ -41,6 +41,8 @@ pub const UNSURE: u8 = 4
 pub const BROKEN: u8 = 5
 /// Something this needs is not on this computer.
 pub const MISSING: u8 = 6
+/// The user stopped it (Ctrl+C), so there is no result.
+pub const STOPPED: u8 = 130
 
 /// Progress goes to standard error (`std.sys.Stdio.eprintln`), one line at a time; the last line is shown to agents who wait.
 /// Never write to standard output here: that is where the answer goes.

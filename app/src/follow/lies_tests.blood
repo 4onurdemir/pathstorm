@@ -60,15 +60,42 @@ test "a file named as code that the exam does not need is named" {
         assert std.sys.Fs.read_text("${tmp.path()}/acts.mjs")? == before && (std.sys.Fs.read_text("${tmp.path()}/code/pay.mjs")?).len() > 100
     }
 }
-test "an exam that cannot be moved to a copy says that the proof is missing" {
+test "an exam that cannot be moved to a copy proves nothing without a wrong code" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        for broken in ["", "{\"code\": \"code-broken\", \"carry\": [\"driver.mjs\"]}"] {
+            let tmp = std.r#test.TempDir.with_prefix("pay")?
+            defer std.r#test.TempDir.close(move tmp)?
+            let here = std.sys.Fs.resolve(tmp.path())?
+            lay_out(here, Given { broken: broken.clone() })?
+            // The honest driver, which works everywhere but in our copy.
+            change("$here/driver.mjs", "// From the folder", "if (process.cwd().endsWith('/copy')) throw new Error('only at home')\n// From the folder")?
+            let r = run_exam(here, pay_ways(), .Holds)?
+            assert r.without_code[0].shown == .NotShown
+            if broken.is_empty() {
+                assert r.word == .Unknown && doubts_text(r).contains("It was not shown that this exam looks at the code: The driver ended by itself at \"start\" (exit 1).") && doubts_text(r).contains("Give it a wrong version of the code")
+                assert follow_text(r, [], .Tr).contains("Bu sınavın koda baktığı gösterilemedi: ")
+            } else {
+                // The wrong code was told apart, so it does look. What is missing is said all the same.
+                assert r.word == .Same && follow_text(r, [], .En).contains("Not shown whether the exam needs the code: ")
+            }
+        }
+    }
+}
+test "a driver that does not look at the code gets no SAME by being slow" {
     provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
-        let r = play_all(tmp.path(), liar("at-home ${std.sys.Fs.resolve(tmp.path())?}"))?
-        assert r.word == .Same && r.without_code[0].shown == .NotShown && r.line_out.shown == .NotShown
-        assert follow_text(r, [], .En).contains("Not shown whether the exam needs the code: The driver reported an error at \"start\": only at home")
-        assert follow_text(r, [], .Tr).contains("Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: ")
+        lay_out(tmp.path(), claims("mirror-calls slow"))?
+        // One way, so that the driver starts less often: it needs half a second each time. All lines take longer than they may take for a quick one.
+        let way = pathstorm.plan.Route { id: "r", turns: [turns_from("None", 0)[0].clone(), turns_from("Open", 0)[1].clone()] }
+        let r = run_exam(tmp.path(), pathstorm.plan.Routes { routes: [way], moves: 2, cut: false }, .Holds)?
+        assert r.word == .Unknown && r.line_out.shown == .Passes && r.line_out.tried > 10
     }
+}
+test "only a line that was missed is a proof" {
+    assert line_doubt(LineOut { shown: .Noticed, file: "a", line: 1, tried: 3 }).is_none() && line_doubt(LineOut { shown: .Passes, tried: 9 }) == .Some(.NoLineMissed(9))
+    let .Some(late) = line_doubt(LineOut { shown: .NotShown, tried: 9 }) else { assert false; return }
+    assert late.say().en == "It was not shown that this exam looks at the code: 9 lines of it were taken out one at a time in a copy, and it missed none of them before the time was up. Give it a wrong version of the code (\"broken\" in the settings)."
 }
 test "a driver that does something else in a copy of the project" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("two-faces"), .Some(.Unknown), "In an unchanged copy of the project the code does not do what the plan says")? } }
 test "a driver that changes the store when it wakes up is told on" {
@@ -145,7 +172,7 @@ test "names that the plan does not have are refused" {
         let tmp = std.r#test.TempDir.with_prefix("pay")?
         defer std.r#test.TempDir.close(move tmp)?
         let given = Given { more: "\"notPlayed\": {\"Chargse\": \"is written wrongly here\"}, \"notCompared\": {\"token\": \"is not in the plan\"}, ", ..liar("mirror") }
-        let mistakes = try { let _ = play_all(tmp.path(), given)?; "" } catch { BadFollow { mistakes } => std.text.join(mistakes, "\n"), _ => ? }
+        let mistakes = try { let _ = play_all(tmp.path(), given)?; "" } catch { BadFollow { mistakes } => std.text.join([m.en.clone() for m in mistakes], "\n"), _ => ? }
         assert mistakes.contains("notCompared.token: the plan has no such fact") && mistakes.contains("notPlayed.Chargse: the plan has no such move")
     }
 }

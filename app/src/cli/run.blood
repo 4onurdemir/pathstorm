@@ -48,6 +48,7 @@ fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome
     let init = words.has("init")
     let status = words.has("status")
     if init && status { return Outcome { code: USAGE, text: lang.say("--init and --status do not go together.", "--init ile --status birlikte olmaz.") } }
+    if init && !words.list("only").is_empty() { return Outcome { code: USAGE, text: lang.say("--init and --only do not go together.", "--init ile --only birlikte olmaz.") } }
     let file = words.word ?? ""
     if file.is_empty() && !init {
         let c = command_named(words.command)

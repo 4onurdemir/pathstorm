@@ -111,7 +111,8 @@ pub fn proof_lines(r: FollowResult, words: Vec<pathstorm.plan.Called>, lang: pat
         out.push(pick(lang, "Does this exam need the code? Yes: in a copy of the project it noticed when the content of $files was deleted.", "Bu sınav koda bakıyor mu? Evet: projenin kopyasında $files dosyasının içi silinince fark etti."))
     }
     let said: Vec<str> = []
-    for f in r.without_code { if f.shown == .NotShown && f.why is .Some(why) { note(mut said, why.text(lang)) } }
+    // Without a wrong code the same stands among the reasons above.
+    for f in r.without_code { if r.word == .Same && f.shown == .NotShown && f.why is .Some(why) { note(mut said, why.text(lang)) } }
     out.append_cloned(said)
     if r.played == 0 || !r.only.is_empty() { return out }
     let ask = pick(lang, "Can this exam find a mistake?", "Bu sınav hata bulabiliyor mu?")

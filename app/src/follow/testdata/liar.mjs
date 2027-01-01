@@ -39,6 +39,7 @@ if (mode === 'serves') {
 }
 if (mode === 'shuts-up') process.stdout.destroy()
 if (mode === 'edits-the-plan') appendFileSync('plan.md', '- AC9: something new\n')
+if (process.argv[3] === 'slow') await new Promise((r) => setTimeout(r, 500))
 // Ctrl+C at the tool, in the middle of a question.
 if (mode === 'interrupts') process.kill(process.ppid, 'SIGINT')
 if (mode === 'leaves-a-child') spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).unref()

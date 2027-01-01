@@ -3,8 +3,8 @@ namespace pathstorm.cli
 
 fn exits(lang: pathstorm.plan.Lang) -> str {
     lang.say(
-        "Exit codes: 0 it holds, or simply done; 1 something was found; 2 wrong use, nothing was tried; 4 not known; 5 the tool or one of its files is damaged; 6 something is missing here.",
-        "Çıkış kodları: 0 tutuyor ya da iş yapıldı; 1 bir şey bulundu; 2 yanlış kullanım, hiçbir şey denenmedi; 4 bilinmiyor; 5 araç ya da bir dosyası bozuk; 6 burada bir şey eksik."
+        "Exit codes: 0 it holds, or simply done; 1 something was found; 2 wrong use, nothing was tried; 4 not known; 5 the tool or one of its files is damaged; 6 something is missing here; 130 stopped by you (Ctrl+C), no result.",
+        "Çıkış kodları: 0 tutuyor ya da iş yapıldı; 1 bir şey bulundu; 2 yanlış kullanım, hiçbir şey denenmedi; 4 bilinmiyor; 5 araç ya da bir dosyası bozuk; 6 burada bir şey eksik; 130 siz durdurdunuz (Ctrl+C), sonuç yok."
     )
 }
 

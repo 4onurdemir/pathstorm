@@ -45,6 +45,11 @@ pub enum Doubt {
     TooMuchToCopy { files: u64, megabytes: u64 }
     NoCopy { why: str }
     NotTheSameInCopy
+    /// Writing there would have touched something that is not ours, so nothing was done.
+    LeadsOut { path: str, real: str }
+    /// Without this nobody knows whether the driver only acts the plan out.
+    NotProved { en: str, tr: str }
+    TimeWasUp { tried: u64 }
     CopyFails { en: str, tr: str }
 }
 
@@ -78,7 +83,7 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .Constant { name, value } => both_ways("\"$name\" was $value in every reply although the plan changes it. Either the code never writes it, or the driver does not look.", "Plan \"$name\" değerini değiştirdiği hâlde her cevapta $value geldi. Ya kod onu hiç yazmıyor ya da sürücü oraya bakmıyor.")
         .Unstable(way) => both_ways("The same moves gave something else the second time: $way", "Aynı hareketler ikinci kez başka sonuç verdi: $way")
         .NotRed(code) => both_ways("The code that is known to be wrong ($code) was not told apart from the plan, so a good result says nothing.", "Hatalı olduğu bilinen kodda ($code) hiçbir fark görülmedi; bu yüzden iyi bir sonuç da bir şey göstermez.")
-        .ChangedMeanwhile(files) => both_ways("These files changed while the exam was running: $files", "Sınav sürerken şu dosyalar değişti: $files")
+        .ChangedMeanwhile(files) => both_ways("These files changed while the exam was running: $files. This tool writes only in a temporary folder of its own. If it was not you, look at them before you go on.", "Sınav sürerken şu dosyalar değişti: $files. Bu araç yalnız kendi geçici klasörüne yazar. Siz değiştirmediyseniz devam etmeden önce onlara bakın.")
         .Stale { word, files } => both_ways("An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
         .Only { ways, of } => both_ways("Only $ways of $of ways were played, as asked.", "İstendiği gibi $of yolun yalnız $ways tanesi denendi.")
         .PassesWithout(file) => both_ways("This exam also passes when the content of $file is deleted, so it does not test that code.", "Bu sınav $file dosyasının içi silinince de geçiyor, yani o kodu denemiyor.")
@@ -87,6 +92,9 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .TooMuchToCopy { files, megabytes } => if megabytes == 0 { both_ways("the project has more than $files files, too many to copy", "projede $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("the project has $megabytes MB in $files files, too much to copy", "projede $files dosyada $megabytes MB var, kopyalamak için çok") }
         .NoCopy(why) => both_ways("the copy could not be made ($why)", "kopya yapılamadı ($why)")
         .NotTheSameInCopy => both_ways("In an unchanged copy of the project the code does not do what the plan says. So the driver does something else there than in the project.", "Projenin değiştirilmemiş kopyasında kod planın dediğini yapmıyor. Demek ki sürücü orada başka, projede başka davranıyor.")
+        .LeadsOut { path, real } => both_ways("$path leads out of the copy, to $real, so it was left alone", "$path kopyanın dışına, $real yerine çıkıyor; bu yüzden ona dokunulmadı")
+        .NotProved { en, tr } => both_ways("It was not shown that this exam looks at the code: $en. Give it a wrong version of the code (\"broken\" in the settings).", "Bu sınavın koda baktığı gösterilemedi: $tr. Kodun hatalı bir sürümünü verin (ayarlarda \"broken\").")
+        .TimeWasUp(tried) => both_ways("$tried lines of it were taken out one at a time in a copy, and it missed none of them before the time was up", "kopyada $tried satırı tek tek çıkarıldı, süre dolana kadar hiçbirinin yokluğunu fark etmedi")
         .CopyFails { en, tr } => both_ways("Not shown whether the exam needs the code: $en", "Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: $tr")
         .Output(text) => both_ways("Last output of the driver: $text", "Sürücünün son çıktısı: $text")
     }

@@ -1,4 +1,4 @@
-/// A copy of the project in a folder of ours. The user's project is only read.
+/// A copy of the project in a folder of ours. The user's project is only read; own.blood does the writing.
 namespace pathstorm.follow
 
 /// Copies one file or a whole folder without its content: both share it until one of them changes (APFS).
@@ -12,7 +12,7 @@ const MOST_BYTES: u64 = 1_500_000_000
 /// Neither history nor our own results are code.
 const LEFT_BEHIND: str = ".git .pathstorm"
 
-/// Counting stops behind `most`.
+/// Counting stops behind `most`. Links are not followed.
 priv fn count_files(path: str, most: u64) -> u64 needs { std.sys.Fs } {
     let n: u64 = 0
     for e in std.sys.Fs.list(path) ?? [] {
@@ -26,40 +26,28 @@ priv fn count_bytes(path: str) -> u64 needs { std.sys.Fs } {
     for e in std.fs_ops.walk_dir(path) ?? [] { if !e.is_dir && (try std.sys.Fs.stat(e.path)) is .Ok(s) { n += s.len } }
     n
 }
-
 /// Installed packages are most of the files of a project, and many drivers need none of them. So they are copied only when they are missed.
 priv fn packages_in(home: str) -> Vec<str> needs { std.sys.Fs } { [n.clone() for n in ["vendor", ".venv", "venv", "node_modules"] if is_dir("$home/$n")] }
+
 /// `.Some`: why there is no copy.
-priv fn copy_project(home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { std.sys.IoError } {
+priv fn copy_project(own: Own, home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, std.sys.IoError } {
+    // Else the copy would copy itself.
+    if is_within(home, own.place) { return .Some(.NoCopy { why: "TMPDIR: ${own.place}" }) }
     let later = packages_in(home)
-    std.sys.Fs.make_dir_all(target)?
-    copy_entries(home, [e.name.clone() for e in std.sys.Fs.list(home)? if !LEFT_BEHIND.split(" ").contains(e.name) && !later.contains(e.name)], target)?
+    own.folder(target)?
+    copy_entries(own, home, [e.name.clone() for e in std.sys.Fs.list(home)? if !LEFT_BEHIND.split(" ").contains(e.name) && !later.contains(e.name)], target)?
 }
-priv fn copy_entries(home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { std.sys.IoError } {
+priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, std.sys.IoError } {
     let files: u64 = 0
     for n in names { files += count_files("$home/$n", MOST_FILES) }
     if files > MOST_FILES { return .Some(.TooMuchToCopy { files: MOST_FILES, megabytes: 0 }) }
-    let rest = [n.clone() for n in names if !cloned("$home/$n", "$target/$n")]
+    let rest: Vec<str> = []
+    for n in names { if !own.clone_in("$home/$n", "$target/$n")? { rest.push(n.clone()) } }
     if rest.is_empty() { return .None }
     // Now it costs its bytes.
     let bytes: u64 = 0
     for n in rest { bytes += count_bytes("$home/$n") }
     if bytes > MOST_BYTES { return .Some(.TooMuchToCopy { files, megabytes: bytes / 1_000_000 }) }
-    for n in rest { copy_with_system("$home/$n", target)? }
+    for n in rest { own.copy_by_system("$home/$n", "$target/$n")? }
     .None
-}
-priv fn cloned(from: str, to: str) -> bool needs { Clones } {
-    // 1: links stay links.
-    if std.os.target() is .MacOs {
-        provide { std.mem.Arena } { try { let _ = Clones.clone(std.ffi.CStr.from_str(from)?, std.ffi.CStr.from_str(to)?, 1)?; true } catch { std.os.Errno { .. } | std.Malformed { .. } => false } }
-    } else { false }
-}
-/// `cp` shares the content where the system can. What it cannot copy (a socket) is no code; whether the copy is good is seen when the driver runs in it.
-priv fn copy_with_system(from: str, into: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
-    if std.os.target() is .Windows { copy_entry(from, "$into/${std.path.file_name(from) ?? ""}")?; return }
-    let cmd = std.sys.command("cp")
-    for a in if std.os.target() is .Linux { ["-R", "--reflink=auto", "--", from.clone(), "$into/"] } else { ["-c", "-R", "--", from.clone(), "$into/"] } { std.sys.arg(mut cmd, a) }
-    let ran = std.sys.run_bytes(cmd, 0)?
-    // A `cp` without such an option.
-    if !(ran.status is .Code(0)) && !(std.sys.Fs.exists("$into/${std.path.file_name(from) ?? ""}")?) { copy_entry(from, "$into/${std.path.file_name(from) ?? ""}")? }
 }

@@ -2,7 +2,7 @@
 namespace pathstorm.follow
 
 /// Where the code under test is, and what the driver may leave behind until the next start.
-pub struct Stage { pub folder: str, pub tmp: str, pub plan: pathstorm.plan.PlanFile, pub settings: FollowSettings }
+pub struct Stage { pub own: Own, pub folder: str, pub tmp: str, pub plan: pathstorm.plan.PlanFile, pub settings: FollowSettings }
 /// `heard`: all that the driver said, to compare a second time with the first. `done`: the turns that were compared.
 pub struct Played { pub heard: str, pub done: Vec<str>, pub differences: Vec<Difference>, pub doubts: Vec<Doubt> }
 pub linear struct Player {
@@ -62,9 +62,9 @@ priv fn contents_of(folder: str) -> Map<str, str> needs { std.sys.Fs } {
     }
     all
 }
-priv fn empty(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? }
-    std.sys.Fs.make_dir_all(folder)?
+priv fn empty(own: Own, folder: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    own.remove(folder)?
+    own.folder(folder)?
 }
 
 /// Lets the driver do a step up to the point, sees that it stands there, and kills it.
@@ -118,7 +118,7 @@ priv fn hear(mut heard: str, told: Vec<Told>) { for t in told { heard.push("${t.
 
 /// Everything of one way until it differs or there is trouble.
 priv fn walk(mut p: Player, route: pathstorm.plan.Route, mut out: Played) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Trouble, Interrupted, std.sys.IoError } {
-    empty(p.stage.tmp)?
+    try { empty(p.stage.own, p.stage.tmp)? } catch { Outside { real, .. } => fail Trouble { doubt: .LeadsOut { path: p.stage.tmp.clone(), real } }, _ => ? }
     let start = status_of(mut p.fields, p.stage.plan, ask(mut p, "\"do\":\"start\"", "start")?, "start")?
     hear(mut out.heard, start)
     for o in status_differs(mut p.fields, route.turns[0].from, start) { fail Trouble { doubt: .WrongStart { name: o.what.clone(), expected: show_told(o.expected), got: show_told(o.got) } } }

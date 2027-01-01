@@ -48,33 +48,33 @@ priv fn words_of(command: str) -> Vec<str> {
 }
 
 /// Reads one value of the file and notes what is wrong with it.
-priv fn text_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<str>) -> str {
+priv fn text_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<pathstorm.plan.Sentence>) -> str {
     if v is .Some(x) && x.as_str() is .Some(s) && !s.trim().is_empty() { return s.trim() }
-    bad.push("$name: a text is needed")
+    bad.push(both_ways("$name: a text is needed", "$name: bir metin gerekli"))
     ""
 }
-priv fn texts_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<str>) -> Vec<str> {
-    let .Some(list) = v else { bad.push("$name: a list of files is needed"); return [] }
-    if !list.is_array() { bad.push("$name: a list of files is needed"); return [] }
+priv fn texts_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<pathstorm.plan.Sentence>) -> Vec<str> {
+    let .Some(list) = v else { bad.push(both_ways("$name: a list of files is needed", "$name: bir dosya listesi gerekli")); return [] }
+    if !list.is_array() { bad.push(both_ways("$name: a list of files is needed", "$name: bir dosya listesi gerekli")); return [] }
     let texts: Vec<str> = []
     for i in 0..list.len() { let one = text_of(list.at_view(i), "$name[$i]", mut bad); if !one.is_empty() { texts.push(one) } }
     texts
 }
-priv fn reasons_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<str>) -> Vec<Reason> {
+priv fn reasons_of(v: Option<view std.json.Value>, name: str, mut bad: Vec<pathstorm.plan.Sentence>) -> Vec<Reason> {
     let .Some(all) = v else { return [] }
-    if !all.is_object() { bad.push("$name: an object of names and reasons is needed"); return [] }
+    if !all.is_object() { bad.push(both_ways("$name: an object of names and reasons is needed: {\"<name>\": \"<why>\"}", "$name: adlar ve gerekçelerden oluşan bir nesne gerekli: {\"<ad>\": \"<neden>\"}")); return [] }
     let reasons: Vec<Reason> = []
     for key in keys_of(all) {
         let why = if all.get_view(key) is .Some(x) { (x.as_str() ?? "").trim() } else { "" }
-        if letters(why) < 8 { bad.push("$name.$key: a reason of at least 8 letters is needed") }
+        if letters(why) < 8 { bad.push(both_ways("$name.$key: a reason of at least 8 letters is needed", "$name.$key: en az 8 harflik bir gerekçe gerekli")) }
         reasons.push(Reason { name: key.clone(), why })
     }
     reasons
 }
 priv fn letters(s: str) -> u64 { let n = 0; for _ in s.chars() { n += 1 }; n }
 pub fn keys_of(v: std.json.Value) -> Vec<str> { match v { .Object { keys, .. } => [keys.get(i).clone() for i in 0..keys.len()], _ => [] } }
-priv fn unknown_in(v: std.json.Value, known: str, before: str, mut bad: Vec<str>) {
-    for key in keys_of(v) { if !known.split(", ").contains(key) { bad.push("$before$key: unknown; possible: $known") } }
+priv fn unknown_in(v: std.json.Value, known: str, before: str, mut bad: Vec<pathstorm.plan.Sentence>) {
+    for key in keys_of(v) { if !known.split(", ").contains(key) { bad.push(both_ways("$before$key: unknown; possible: $known", "$before$key: bilinmiyor; olabilecekler: $known")) } }
 }
 
 /// The folder of the project. `file`: the settings file.
@@ -83,49 +83,84 @@ pub fn FollowSettings.home(s: FollowSettings, file: str) -> str needs { std.sys.
 pub fn FollowSettings.plan_file(s: FollowSettings, file: str) -> str needs { std.sys.Fs } { below(folder_of_file(file), s.plan) }
 priv fn folder_of_file(file: str) -> str needs { std.sys.Fs } { std.path.parent(std.sys.Fs.resolve(file) ?? file.clone()) ?? "." }
 
+/// The same file, named from the real folder `home`. `.None`: it lies outside.
+priv fn name_in(home: str, path: str) -> Option<str> needs { std.sys.Fs } {
+    if !outside(home, path) { return .Some(std.path.relative(home, path)) }
+    // The same place can have two names: /tmp and /private/tmp, or large letters for small ones.
+    let real = std.sys.Fs.resolve(path) ?? path.clone()
+    if outside(home, real) { .None } else { .Some(std.path.relative(home, real)) }
+}
+/// The nearest folder above in which the command finds its files.
+priv fn better_root(command: str, folder: str) -> Option<str> needs { std.sys.Fs } {
+    let at = folder.clone()
+    let way = ""
+    while at != "/" {
+        at = std.path.parent(at) ?? "/"
+        way = if way.is_empty() { ".." } else { "../$way" }
+        if !files_in(command, at).is_empty() { return .Some(way) }
+    }
+    .None
+}
+const MOST_SECONDS: u64 = 86400
+
 /// Names all mistakes at once.
 pub fn read_follow(file: str) -> FollowSettings needs { std.sys.Fs } fails { BadFollow } {
-    let text = try { std.sys.Fs.read_text(file)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail BadFollow { mistakes: ["$file cannot be read"] } }
-    let v = try { std.json.Value.parse(text)? } catch { std.json.Bad { at, .. } => fail BadFollow { mistakes: ["$file is not valid JSON, at character $at"] } }
-    if !v.is_object() { fail BadFollow { mistakes: ["$file: an object is needed"] } }
-    let bad: Vec<str> = []
+    let text = try { std.sys.Fs.read_text(file)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail BadFollow { mistakes: [both_ways("$file cannot be read", "$file okunamıyor")] } }
+    let v = try { std.json.Value.parse(text)? } catch { std.json.Bad { at, .. } => fail BadFollow { mistakes: [both_ways("$file is not valid JSON, at character $at", "$file geçerli bir JSON değil, $at. karakterde")] } }
+    if !v.is_object() { fail BadFollow { mistakes: [both_ways("$file: an object is needed", "$file: bir nesne gerekli")] } }
+    let bad: Vec<pathstorm.plan.Sentence> = []
     unknown_in(v, TOP, "", mut bad)
     let plan = text_of(v.get_view("plan"), "plan", mut bad)
     let command = text_of(v.get_view("command"), "command", mut bad)
-    let code = texts_of(v.get_view("code"), "code", mut bad)
+    let given = texts_of(v.get_view("code"), "code", mut bad)
     let folder = folder_of_file(file)
     let own_root = if v.get_view("root").is_none() { "." } else { text_of(v.get_view("root"), "root", mut bad) }
-    let root = below(folder, own_root)
-    if !is_dir(root) { bad.push("root: there is no folder $own_root") }
-    if !plan.is_empty() && !is_file(below(folder, plan)) { bad.push("plan: there is no file $plan in the folder of the settings") }
-    if !command.is_empty() && files_in(command, root).is_empty() { bad.push("command: none of its words is a file in $root. Name the file of the driver, so that a change of it is noticed. If the project is another folder, name it as \"root\"") }
-    if code.is_empty() { bad.push("code: at least one file is needed") }
-    for f in files_in(command, root) { if code.any({ c => below(root, c) == below(root, f) }) { bad.push("code: $f is the driver; name the files that it tests") } }
-    for f in code {
-        if outside(root, below(root, f)) { bad.push("code: $f is outside the project") }
-        else if !is_file(below(root, f)) { bad.push("code: there is no file $f in $root") }
+    let named = below(folder, own_root)
+    if !is_dir(named) { bad.push(both_ways("root: there is no folder $own_root", "root: $own_root diye bir klasör yok")) }
+    let root = std.sys.Fs.resolve(named) ?? named.clone()
+    if !plan.is_empty() && !is_file(below(folder, plan)) { bad.push(both_ways("plan: there is no file $plan in the folder of the settings", "plan: ayar dosyasının klasöründe $plan diye bir dosya yok")) }
+    if !command.is_empty() && files_in(command, root).is_empty() {
+        let hint = if better_root(command, folder) is .Some(r) { ("They are there if you write \"root\": \"$r\"", "\"root\": \"$r\" yazılırsa bulunuyor") } else { ("If the project is another folder, name it as \"root\"", "Proje başka bir klasörse onu \"root\" olarak yazın") }
+        bad.push(both_ways("command: none of its words is a file in $root. Name the file of the driver, so that a change of it is noticed. ${hint.0}", "command: içindeki hiçbir söz $root içinde bir dosya değil. Sürücünün dosyasını yazın ki değişince fark edilsin. ${hint.1}"))
     }
+    if given.is_empty() { bad.push(both_ways("code: at least one file is needed", "code: en az bir dosya gerekli")) }
+    // From here on a file of the code has one name, which begins in the project: whatever is taken away from it is taken away from a copy.
+    let code: Vec<str> = []
+    for f in given {
+        let path = below(root, f)
+        if name_in(root, path) is .Some(name) {
+            if !is_file(path) { bad.push(both_ways("code: there is no file $f in $root", "code: $root içinde $f diye bir dosya yok")) }
+            else if !code.contains(name) { code.push(name) }
+        } else { bad.push(both_ways("code: $f is outside the project", "code: $f projenin dışında")) }
+    }
+    for f in files_in(command, root) { if code.any({ c => below(root, c) == below(root, f) }) { bad.push(both_ways("code: $f is the driver; name the files that it tests", "code: $f sürücünün kendisi; onun sınadığı dosyaları yazın")) } }
     let not_compared = reasons_of(v.get_view("notCompared"), "notCompared", mut bad)
     let not_played = reasons_of(v.get_view("notPlayed"), "notPlayed", mut bad)
     let broken = broken_of(v.get_view("broken"), root, code, mut bad)
     let timeout_seconds = match v.get_view("timeoutSeconds") { .None => 20, .Some(n) => n.as_u64() ?? 0 }
-    if timeout_seconds == 0 { bad.push("timeoutSeconds: a whole number above 0 is needed") }
+    if timeout_seconds == 0 || timeout_seconds > MOST_SECONDS { bad.push(both_ways("timeoutSeconds: a whole number from 1 to $MOST_SECONDS is needed", "timeoutSeconds: 1 ile $MOST_SECONDS arasında bir tam sayı gerekli")) }
     if !bad.is_empty() { fail BadFollow { mistakes: bad } }
     FollowSettings { plan, root: own_root, command, code, not_compared, not_played, broken, timeout_seconds }
 }
 
-priv fn broken_of(v: Option<view std.json.Value>, root: str, code: Vec<str>, mut bad: Vec<str>) -> Option<Broken> needs { std.sys.Fs } {
+priv fn broken_of(v: Option<view std.json.Value>, root: str, code: Vec<str>, mut bad: Vec<pathstorm.plan.Sentence>) -> Option<Broken> needs { std.sys.Fs } {
     let .Some(b) = v else { return .None }
-    if !b.is_object() { bad.push("broken: {\"code\": \"<commit or folder>\", \"carry\": [\"<file>\"]}"); return .None }
+    if !b.is_object() {
+        bad.push(both_ways("broken: it is written like this: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}. code: a commit, or a folder with a wrong version of the project; carry: files of today that are put over it", "broken: şöyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}. code: bir commit ya da projenin hatalı bir sürümünü tutan klasör; carry: bugünkü projeden onun üstüne konacak dosyalar"))
+        return .None
+    }
     unknown_in(b, "code, carry", "broken.", mut bad)
     let from = text_of(b.get_view("code"), "broken.code", mut bad)
-    let carry = if b.get_view("carry") is .None { [] } else { texts_of(b.get_view("carry"), "broken.carry", mut bad) }
-    for c in carry {
+    let given = if b.get_view("carry") is .None { [] } else { texts_of(b.get_view("carry"), "broken.carry", mut bad) }
+    let carry: Vec<str> = []
+    for c in given {
         let path = below(root, c)
-        if outside(root, path) || std.path.relative(root, path) == "." { bad.push("broken.carry: $c has to lie inside the project") }
-        else if !is_file(path) && !is_dir(path) { bad.push("broken.carry: there is no $c in $root") }
+        let .Some(name) = name_in(root, path) else { bad.push(both_ways("broken.carry: $c has to lie inside the project", "broken.carry: $c projenin içinde olmalı")); continue }
+        if name == "." { bad.push(both_ways("broken.carry: $c has to lie inside the project", "broken.carry: $c projenin içinde olmalı")); continue }
+        if !is_file(path) && !is_dir(path) { bad.push(both_ways("broken.carry: there is no $c in $root", "broken.carry: $root içinde $c yok")) }
         // The good file inside the wrong code would test the good code against itself.
-        for f in code { if !outside(path, below(root, f)) { bad.push("broken.carry: $c would put $f over the wrong code; carry only the driver and installed packages") } }
+        for f in code { if !outside(below(root, name), below(root, f)) { bad.push(both_ways("broken.carry: $c would put $f over the wrong code; carry only the driver and installed packages", "broken.carry: $c, $f dosyasını hatalı kodun üstüne koyardı; yalnız sürücüyü ve kurulu paketleri taşıyın")) } }
+        carry.push(name)
     }
     .Some(Broken { code: from, carry })
 }

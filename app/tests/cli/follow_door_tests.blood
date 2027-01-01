@@ -33,7 +33,9 @@ fn starts(speech: str, needs_: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     assert follow_init("$own/follow.json", speech, .En).code == OK
     let settings = std.sys.Fs.read_text("$own/follow.json") ?? ""
     assert !there("$own/pay.mjs") && follow_in_folder(own, []).code == USAGE
-    std.sys.write_text("$own/code.txt", "x")?
+    // The project is the folder above: there the command runs, and there the code is named from.
+    assert settings.contains("\"root\": \"..\"") && settings.contains(" own/driver.")
+    std.sys.write_text("$dir/code.txt", "x")?
     std.sys.write_text("$own/follow.json", settings.replace("CHANGE: the files of your code that do the work", "code.txt"))?
     let empty = follow_in_folder(own, [])
     std.test.assert_msg(empty.code == UNSURE && empty.json.contains("is not written yet"), "$speech: ${empty.json} ${empty.text}")
@@ -68,5 +70,33 @@ test "--only plays single ways and is never SAME, --status and open know when a 
         assert text_in(old.result, "word") == "UNKNOWN" && old.result.encode().contains("no longer counts")
         let .Some(sheet) = pathstorm.page.sheet_of(old, .Tr) else { assert false; return }
         assert sheet.word == "BİLMİYORUM"
+        // What nobody can compare any more is worth nothing either.
+        let strange = of_today(Stored { id: "follow-1", kind: "follow", file, at: "", code: 0, result: std.json.Value.parse("{\"word\":\"SAME\",\"differences\":[]}")? })
+        assert text_in(strange.result, "word") == "UNKNOWN" && strange.result.encode().contains("another version of pathstorm")
+    }
+}
+
+test "stopped: a code of its own, the reason also as JSON, and only what was looked at is said about the files" {
+    let clean = stopped([], "", .En)
+    assert clean.code == STOPPED && clean.text == "Stopped. There is no result. The plan, the driver and the code are as they were, and the temporary folder is gone."
+    assert text_in(value_of(clean), "error") == clean.text
+    let bad = stopped(["pay.mjs"], "/tmp/follow-1", .En)
+    assert bad.text.contains("LOOK AT THESE FILES, they are not as they were at the start: pay.mjs") && bad.text.contains("A temporary folder is left: /tmp/follow-1")
+    assert !bad.text.contains("as they were,") && stopped(["pay.mjs"], "", .Tr).text.contains("ŞU DOSYALARA BAKIN")
+}
+test "--init and --only do not go together, and mistakes in the settings come in the language of the reader" {
+    provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } {
+        let tmp = std.r#test.TempDir.with_prefix("door")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        assert follow_in_folder(dir, ["--init", "node", "--only", "r1"]).code == USAGE && !there("$dir/follow.json")
+        std.sys.write_text("$dir/follow.json", "{\"plan\": \"plan.json\", \"command\": \"node driver.mjs\", \"code\": [\"a\"], \"broken\": \"HEAD~1\", \"timeoutSeconds\": 99999999999999}")?
+        let settings = try { let _ = pathstorm.follow.read_follow("$dir/follow.json")?; "" } catch { pathstorm.follow.BadFollow { mistakes } => refused("follow.json", mistakes, .Tr).text }
+        for part in ["plan: ayar dosyasının klasöründe plan.json diye bir dosya yok", "command: içindeki hiçbir söz", "broken: şöyle yazılır: \"broken\": {\"code\": \"HEAD~1\"", "timeoutSeconds: 1 ile 86400 arasında"] { std.test.assert_msg(settings.contains(part), "$part\n$settings") }
+        assert !settings.contains("there is no") && !settings.contains("needed")
+        // Nothing is written through a link that leads nowhere.
+        std.sys.Fs.remove("$dir/follow.json")?
+        std.sys.Fs.symlink("$dir/elsewhere.json", "$dir/follow.json")?
+        assert follow_init("$dir/follow.json", "node", .En).code == USAGE && !there("$dir/elsewhere.json")
     }
 }

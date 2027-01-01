@@ -41,7 +41,7 @@ pub struct FollowSettings {
 }
 /// Everything that is wrong with the settings. Nothing was played.
 @derive(Eq)
-pub struct BadFollow { pub mistakes: Vec<str> }
+pub struct BadFollow { pub mistakes: Vec<pathstorm.plan.Sentence> }
 
 @derive(Copy, Eq, std.Json) @std.Json(rename_all: "UPPERCASE")
 pub enum FollowWord { Same, Differs, Unknown }
@@ -110,9 +110,10 @@ pub struct FollowResult {
     pub stamps: Map<str, str>
 }
 
-/// The user has asked to stop. Everything is cleaned up.
-@derive(Copy, Eq)
-pub struct Interrupted {}
+/// The user has asked to stop. `changed`: files of the user that are not as they were at the start. `left`: our temporary folder, if it could not
+/// be removed.
+@derive(Eq)
+pub struct Interrupted { pub changed: Vec<str> = [], pub left: str = "" }
 
 pub fn stop_name(s: pathstorm.plan.Stop) -> str { match s { .AfterAnswer => "after-answer", .AfterWrite => "after-write" } }
 /// `Charges`, `Charges:after-answer`: also what stands in `not_played`.

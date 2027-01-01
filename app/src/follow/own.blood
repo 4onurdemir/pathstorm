@@ -1,0 +1,138 @@
+/// The one door for everything that `follow` writes, empties or removes. What goes through it has to lie in a folder that this run has made for
+/// itself, and that is asked of the disk right before, with every link followed: a copy of a project can hold links that lead back out of it.
+/// No other file of `follow` may write; a test looks for that.
+namespace pathstorm.follow
+
+/// A folder of ours. `place`: its real path.
+@derive(Eq)
+pub struct Own { priv place: str }
+/// Nothing was done. `path` would have led to `real`.
+@derive(Eq)
+pub struct Outside { pub path: str, pub real: str }
+
+/// An empty folder for this run alone, in the temporary folder of the system.
+fn Own.make() -> Own needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let base = std.sys.Fs.resolve(std.sys.Env.var("TMPDIR") ?? std.sys.Env.var("TEMP") ?? "/tmp")?
+    let place = "$base/follow-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    // Fails if it is there already, also as a link.
+    std.sys.Fs.create_dir_mode(place, 448)?
+    Own { place }
+}
+fn Own.path(o: Own, name: str) -> str { "${o.place}/$name" }
+
+priv fn is_within(folder: str, path: str) -> bool { path == folder || path.starts_with(if folder.ends_with("/") { folder.clone() } else { "$folder/" }) }
+/// Where `path` really is. What is not there yet hangs on the nearest folder that is. The last part is not followed.
+priv fn real_place(path: str) -> str needs { std.sys.Fs } {
+    let up = std.path.parent(path) ?? "/"
+    let rest = std.path.file_name(path) ?? ""
+    while true {
+        if (try std.sys.Fs.resolve(up)) is .Ok(real) { return if real == "/" { "/$rest" } else { "$real/$rest" } }
+        // A link into nowhere could lead anywhere tomorrow.
+        if (try std.sys.Fs.stat(up)).is_ok() { return path.clone() }
+        rest = "${std.path.file_name(up) ?? ""}/$rest"
+        up = std.path.parent(up) ?? "/"
+    }
+    path.clone()
+}
+/// The door itself. Returns the real path that may be touched.
+fn Own.door(o: Own, path: str) -> str needs { std.sys.Fs } fails { Outside } {
+    let real = real_place(path)
+    let parts = path.split("/")
+    if parts.contains("..") || parts.contains(".") || real == o.place || !is_within(o.place, real) { fail Outside { path: path.clone(), real } }
+    real
+}
+priv fn is_link(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(s) && s.kind == .Symlink }
+
+fn Own.write(o: Own, path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    // Writing through a link writes somewhere else. Writing into a file with a second name writes to both.
+    if (try std.sys.Fs.stat(real)) is .Ok(s) && (s.kind == .Symlink || s.nlink > 1) { std.sys.Fs.remove(real)? }
+    std.sys.Fs.write(real, bytes)?
+}
+fn Own.folder(o: Own, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    if is_link(real) { fail Outside { path: path.clone(), real: std.sys.Fs.resolve(real) ?? real.clone() } }
+    std.sys.Fs.make_dir_all(real)?
+}
+/// A link is taken away itself, never what it leads to.
+fn Own.remove(o: Own, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    let kind = match try std.sys.Fs.stat(real) { .Ok(s) => s.kind, .Err(_) => { return } }
+    if kind == .Dir { std.sys.Fs.remove_tree(real)? } else { std.sys.Fs.remove(real)? }
+}
+fn Own.link(o: Own, to: str, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    o.remove(path)?
+    std.sys.Fs.symlink(to, o.door(path)?)?
+}
+/// Everything of this run goes. True: and it is gone.
+fn Own.close(o: Own) -> bool needs { std.sys.Fs } {
+    if !is_link(o.place) { std.sys.Fs.remove_tree(o.place) ?? () }
+    !(std.sys.Fs.exists(o.place) ?? false)
+}
+
+/// Copies a file, a link as a link, or a folder with all that is in it, without its history.
+fn Own.copy_in(o: Own, from: str, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    if is_link(real) { fail Outside { path: path.clone(), real: std.sys.Fs.resolve(real) ?? real.clone() } }
+    copy_entry(from, real)?
+}
+/// Only for a target that has been through the door. Links inside stay links, or installed packages no longer find their files. Sockets and pipes
+/// are no code.
+priv fn copy_entry(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    match std.sys.Fs.stat(from)?.kind {
+        .File => { let _ = std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {})? }
+        .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(from)?, to)?
+        .Dir => {
+            std.sys.Fs.make_dir_all(to)?
+            for e in std.sys.Fs.list(from)? { if e.name != ".git" { copy_entry("$from/${e.name}", "$to/${e.name}")? } }
+        }
+        .Other => {}
+    }
+}
+/// The system makes the copy and shares the content where it can (APFS, Btrfs, XFS). True: nothing was really copied.
+fn Own.clone_in(o: Own, from: str, path: str) -> bool needs { std.sys.Fs, Clones } fails { Outside } {
+    let real = o.door(path)?
+    if std.os.target() is .MacOs && !(std.sys.Fs.exists(real) ?? true) && !is_link(real) {
+        // 1: links stay links.
+        provide { std.mem.Arena } { try { let _ = Clones.clone(std.ffi.CStr.from_str(from)?, std.ffi.CStr.from_str(real)?, 1)?; true } catch { std.os.Errno { .. } | std.Malformed { .. } => false } }
+    } else { false }
+}
+fn Own.copy_by_system(o: Own, from: str, path: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    if !(std.os.target() is .Windows) && !is_link(real) && !std.sys.Fs.exists(real)? {
+        let cmd = std.sys.command("cp")
+        for a in if std.os.target() is .Linux { ["-R", "--reflink=auto", "--", from.clone(), real.clone()] } else { ["-c", "-R", "--", from.clone(), real.clone()] } { std.sys.arg(mut cmd, a) }
+        // What it cannot copy (a socket) is no code; whether the copy is good is seen when the driver runs in it.
+        let _ = std.sys.run_bytes(cmd, 0)?
+        if std.sys.Fs.exists(real)? { return }
+    }
+    o.copy_in(from, path)?
+}
+
+/// The way to `name` in `copy`, a copy of `home`, without a link that leads out of the copy: a link into the project is turned to the same place
+/// in the copy, and what lies outside is copied to where the link stood. Returns the real path, which the door lets through.
+fn Own.bring_in(o: Own, home: str, copy: str, name: str) -> str needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, TooMuch, std.sys.IoError } {
+    let root = std.sys.Fs.resolve(copy)?
+    let at = root.clone()
+    // The same place in the project: only there a link says what it means, for a relative one leads somewhere else from here.
+    let from = home.clone()
+    for part in std.path.normalize(name).split("/") {
+        let next = "$at/$part"
+        from = std.sys.Fs.resolve("$from/$part")?
+        if is_link(next) {
+            let same = "$root/${std.path.relative(home, from)}"
+            if is_within(home, from) && from != home && std.sys.Fs.exists(same)? {
+                next = std.sys.Fs.resolve(same)?
+                o.link(next, "$at/$part")?
+            } else {
+                let files = count_files(from, MOST_FILES)
+                if files > MOST_FILES { fail TooMuch { files } }
+                o.remove(next)?
+                if !o.clone_in(from, next)? { o.copy_by_system(from, next)? }
+            }
+        }
+        at = next
+    }
+    o.door(at)?
+}
+pub struct TooMuch { pub files: u64 }
