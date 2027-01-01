@@ -18,11 +18,14 @@ namespace pathstorm.cli
 /// How far `--long` looks. Beyond that a plan is too big for one file.
 const FAR: pathstorm.plan.Limits = pathstorm.plan.Limits { situations: 5000000, moves: 2000000 }
 
-fn plan_try(file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
+fn plan_try(file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env } { plan_in(here(), file, long, lang) }
+/// `project`: where the earlier results are kept.
+fn plan_in(project: Project, file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
     try {
         let plan = pathstorm.plan.read_plan(file)?
         let doc = pathstorm.plan.PlanDoc.read(plan, folder_of(file))?
         let result = pathstorm.plan.explore_plan(plan, folder_of(file), if long { FAR } else { pathstorm.plan.Limits {} })?
+        if result.storm is .Some(storm) { let all = storm.clone(); all.before = earlier_storm(project, plan.name, result.stamp); result.storm = .Some(all) }
         let code = match result.word { .Holds => OK, .Unsure => UNSURE, _ => FOUND }
         let text = pathstorm.plan.plan_text(result, plan, doc, lang, long)
         Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), silence: plan.answers[0].name.clone(), tried: plan.readings(), result }) }

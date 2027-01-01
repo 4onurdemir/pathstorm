@@ -1,0 +1,204 @@
+/// The storm shows only what is true: exact numbers, real situations, and every way of a finding in it.
+namespace pathstorm.plan
+
+/// The same search with the slow second player, which shares nothing with the tables.
+priv struct Slow { priv at: Vec<Situation>, priv far: Vec<u64>, priv bad: Vec<Vec<str>>, priv moves: u64 = 0 }
+priv fn every_move(p: PlanFile) -> Vec<Move> {
+    let all: Vec<Move> = []
+    for s in p.steps {
+        if p.cases.any({ c => c.step == s.name }) { continue }
+        all.push(Move { step: s.name.clone(), stop: .None })
+        if p.dies is .Forgets(_) { all.push(Move { step: s.name.clone(), stop: .Some(.AfterAnswer) }); all.push(Move { step: s.name.clone(), stop: .Some(.AfterWrite) }) }
+    }
+    if p.dies is .Forgets(_) { all.push(Move { step: DIES.clone(), stop: .None }) }
+    all
+}
+priv fn slow_search(p: PlanFile) -> Slow {
+    let s = Slow { at: [p.start()], far: [0], bad: [] }
+    let moves = every_move(p)
+    let seen: Map<Situation, u64> = Map.new()
+    seen.insert(p.start(), 0)
+    let i: u64 = 0
+    while i < s.at.len() {
+        let now = s.at[i].clone()
+        let bad = once([x.promise.clone() for x in p.promises if fit(x.never, everything(now)) && (x.when == .Always || p.at_end(now))])
+        let hole = false
+        let clash = false
+        for m in moves {
+            match p.play(now, m, false) {
+                .Goes(t) => {
+                    if t.to == now { continue }
+                    s.moves += 1
+                    if !seen.contains(t.to) { seen.insert(t.to.clone(), s.at.len()); s.at.push(t.to.clone()); s.far.push(s.far[i] + 1) }
+                },
+                .Hole => { if m.stop.is_none() { hole = true } },
+                .Clash(_) => { clash = true },
+                .Cut | .NoMove => {},
+            }
+        }
+        if hole { bad.push("?") }
+        if clash { bad.push("≠") }
+        s.bad.push(bad)
+        i += 1
+    }
+    s
+}
+/// Where the chain of parents of this dot leads, played again move by move. Empty: a move of it is not possible, or a parent is missing.
+/// More than one: a single case leads there, and its step has several of them.
+priv fn places_of_dot(p: PlanFile, storm: Storm, id: u64) -> Vec<Situation> {
+    let way: Vec<Move> = []
+    let now = id
+    while true {
+        let .Some(d) = storm.sample.find({ d => d.id == now }) else { return [] }
+        let .Some(from) = d.parent else { break }
+        let .Some(up) = storm.sample.find({ d => d.id == from }) else { return [] }
+        if up.depth + 1 != d.depth || d.move_.is_none() { return [] }
+        if d.move_ is .Some(m) { way.push(m.clone()) }
+        now = from
+    }
+    if now != 0 { return [] }
+    way.reverse()
+    let at = p.start()
+    for m in way {
+        let cases = [c.clone() for c in p.cases if c.step == m.step]
+        if !cases.is_empty() { let all: Vec<Situation> = []; for c in cases { if p.play_case(c) is .Goes(t) { all.push(t.to.clone()) } }; return if way.len() == 1 { all } else { [] } }
+        let .Goes(t) = p.play(at, m, false) else { return [] }
+        at = t.to.clone()
+    }
+    [at]
+}
+priv fn judged_at(p: PlanFile, limit: u64) -> PlanResult { let t = Tried.of(p, limit); t.judged([], "") }
+priv fn storm_in(r: PlanResult) -> Storm { r.storm.clone() ?? Storm { states: 0, moves: 0, ms: 0, cut: true, layers: [], sample: [] } }
+priv fn dots_of(f: Finding) -> Vec<u64> { match f { .Breaks { on_storm, .. } | .Hole { on_storm, .. } | .Disagree { on_storm, .. } | .NeverEnds { on_storm, .. } => on_storm.clone() } }
+/// The situations that the way of a finding goes through.
+priv fn stations(p: PlanFile, f: Finding) -> Vec<Situation> {
+    let turns = match f { .Breaks { way, .. } | .Hole { way, .. } | .Disagree { way, .. } => way.clone(), .NeverEnds { way, circle, .. } => { let all = way.clone(); all.append_cloned(circle); all } }
+    let all: Vec<Situation> = [p.start()]
+    for t in turns { all.push(t.to.clone()) }
+    all
+}
+/// What is wrong with the storm of this plan. Empty: nothing.
+priv fn wrong_storm(p: PlanFile, limit: u64) -> str {
+    let r = judged_at(p, limit)
+    let storm = storm_in(r)
+    if storm.cut { return "cut" }
+    let slow = slow_search(p)
+    let extra = storm.states - slow.at.len()
+    // Only a single case leads to a situation that no order of steps reaches.
+    if extra > p.cases.len() { return "${storm.states} states, and the slow search has ${slow.at.len()}" }
+    if storm.moves != slow.moves + extra { return "${storm.moves} moves, and the slow search made ${slow.moves}" }
+    let states: u64 = 0
+    for d in 0..storm.layers.len() {
+        let l = storm.layers[d]
+        states += l.states
+        let here = [i for i in 0..slow.at.len() if slow.far[i] == d]
+        let bad = [i for i in here if !slow.bad[i].is_empty()]
+        if l.depth != d || extra == 0 && (l.states != here.len() || l.bad != bad.len()) { return "layer $d: ${l.states} states, ${l.bad} bad, and the slow search has ${here.len()} and ${bad.len()}" }
+    }
+    if states != storm.states { return "the layers have $states of ${storm.states} states" }
+    for d in storm.sample {
+        let all = places_of_dot(p, storm, d.id)
+        if all.is_empty() { return "dot ${d.id} has no way from the start" }
+        if d.move_ is .Some(m) && p.cases.any({ c => c.step == m.step }) { continue }
+        if slow.at.find_index({ x => x == all[0] }) is .Some(i) { if slow.far[i] != d.depth || slow.bad[i] != d.bad { return "dot ${d.id} is at ${d.depth} with ${std.json.encode(d.bad)}, and not at ${slow.far[i]} with ${std.json.encode(slow.bad[i])}" } }
+        else if extra == 0 { return "dot ${d.id} is no situation of this plan" }
+    }
+    for f in r.findings {
+        let dots = dots_of(f)
+        let all = stations(p, f)
+        if dots.len() != all.len() { return "a way through ${all.len()} situations has ${dots.len()} dots" }
+        for i in 0..dots.len() { if !places_of_dot(p, storm, dots[i]).contains(all[i]) { return "station $i of a way is not dot ${dots[i]}" } }
+    }
+    ""
+}
+
+test "the numbers of the storm, its dots and the ways in it are those of a slow search that shares nothing with the tables" (seed: u64) {
+    for k in 0..15 { for mortal in [false, true] { assert wrong_storm(random_plan(700000 + seed * 1000 + k, mortal), 3000) == "" } }
+}
+test "the storm goes on behind a broken promise, and the verdict doesn't" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        let storm = storm_in(r)
+        assert r.word == .Breaks && storm.states > r.situations && !storm.cut
+        assert wrong_storm(p, 2000) == ""
+        let dots = dots_of(r.findings[0])
+        let .Some(last) = storm.sample.find({ d => d.id == dots[dots.len() - 1] }) else { assert false; return }
+        assert last.bad == ["P1"] && dots[0] == 0
+    }
+}
+test "a plan that holds has a storm without anything bad, as large as its verdict says" {
+    provide { std.sys.SystemFs } {
+        let r = tried(pay()?)?
+        let storm = storm_in(r)
+        assert r.word == .Holds && storm.states == r.situations && storm.layers.all({ l => l.bad == 0 }) && storm.sample.len() == r.situations
+        assert storm.before.is_none()
+    }
+}
+test "a missing entry is a ? in the storm" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        let _ = p.flows[0].entries.remove(1)?
+        let r = tried(p)?
+        assert r.word == .Hole
+        let dots = dots_of(r.findings[0])
+        let .Some(last) = storm_in(r).sample.find({ d => d.id == dots[dots.len() - 1] }) else { assert false; return }
+        assert last.bad.contains("?")
+    }
+}
+priv fn job_is(i: u64, v: str, negate: bool) -> Vec<Condition> { [Condition { name: "job$i", negate, any: [.Is(.Text(v.clone()))] }] }
+/// `count` small jobs that know nothing of each other: three times as many situations for each more. Two of them together break the promise.
+priv fn many_jobs(count: u64) -> PlanFile {
+    let values: Vec<Value> = [.Text("Open"), .Text("Asked"), .Text("Paid")]
+    let here = Source { number: "AC1", line: 1 }
+    let p = random_plan(1, false)
+    p.facts = [Slot { name: "job$i", values: values.clone(), start: values[0].clone() } for i in 0..count]
+    p.notes = []
+    p.lines = []
+    p.others = []
+    p.cases = []
+    p.dies = .Cannot("a test")
+    p.steps = []
+    p.flows = [Flow { criterion: "AC1", promises: ["P1"], entries: [] }]
+    for i in 0..count { for first in [true, false] {
+        let (step, from, to) = if first { ("Ask", "Open", "Asked") } else { ("Pay", "Asked", "Paid") }
+        p.steps.push(Step { name: "$step$i", by: if first { .Others } else { .Product }, answers: [], source: here.clone() })
+        p.flows[0].entries.push(Entry { step: "$step$i", status: job_is(i, from, false), next: [Change { name: "job$i", put: .Is(.Text(to.clone())) }], source: here.clone() })
+        p.flows[0].entries.push(Entry { step: "$step$i", status: job_is(i, from, true), source: here.clone() })
+    } }
+    let never = job_is(0, "Paid", false)
+    never.append_move(job_is(1, "Asked", false))
+    p.promises = [PromiseLine { promise: "P1", when: .Always, never, source: here.clone() }]
+    p
+}
+test "a large storm is counted to the last situation, and drawn with at most 3000 dots and 300 KB, always the same ones" {
+    let p = many_jobs(9)
+    let one = storm_in(judged_at(p, 200000))
+    assert one.states == 19683 && !one.cut && one.layers.len() == 19
+    assert one.moves == 118098
+    assert one.sample.len() > 1800 && one.sample.len() <= 3000
+    assert std.json.encode(one).len() < 300000
+    for d in one.sample { assert d.parent.is_none() || one.sample.any({ x => Option.Some(x.id) == d.parent && x.depth + 1 == d.depth }) }
+    // Every layer is seen, and where something is bad, something bad is seen as well.
+    for l in one.layers { assert one.sample.any({ d => d.depth == l.depth }) && (l.bad == 0 || one.sample.any({ d => d.depth == l.depth && !d.bad.is_empty() })) }
+    let two = storm_in(judged_at(p, 200000))
+    assert two.sample == one.sample && two.layers == one.layers
+}
+test "a storm that came to its limit says so, and the ways of the findings are still in it" {
+    let r = judged_at(many_jobs(6), 40)
+    let storm = storm_in(r)
+    assert storm.cut && r.findings.len() == 1
+    for i in dots_of(r.findings[0]) { assert storm.sample.any({ d => d.id == i }) }
+}
+test "a result of an older version has no storm, and can still be read" {
+    let r = std.json.decode<PlanResult>("{\"word\":\"Holds\",\"findings\":[],\"doubts\":[],\"assumed\":[],\"situations\":4,\"unforbidden\":[],\"stamp\":\"x\"}")?
+    assert r.storm.is_none()
+}
+test "an earlier storm gets smaller, and every dot keeps its way" {
+    let s = storm_in(judged_at(many_jobs(8), 200000))
+    let b = s.as_before("plan-1")
+    assert b.result == "plan-1" && b.states == s.states && b.moves == s.moves && b.layers == s.layers
+    assert b.sample.len() > 500 && b.sample.len() < s.sample.len() && std.json.encode(b).len() < 110000
+    for d in b.sample { assert d.parent.is_none() || b.sample.any({ x => Option.Some(x.id) == d.parent }) }
+    assert b.sample.any({ d => !d.bad.is_empty() })
+}

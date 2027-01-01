@@ -1,0 +1,51 @@
+/// Which dots of a storm are drawn. A few thousand are enough to see its shape, and every one of them is real: it stands on the way that it was first
+/// reached by, back to the start. The same storm always gives the same dots.
+namespace pathstorm.plan
+
+/// At most so many dots.
+priv const MOST_DOTS: u64 = 3000
+
+/// `from`: the place that each one was reached from, and the start is 0. `cost`: the bytes that it takes in a result, or a little more.
+pub struct Picking { priv from: Vec<u64>, priv far: Vec<u64>, priv cost: Vec<u64>, priv keep: Vec<bool>, priv dots: u64 = 0, priv bytes: u64 = 0 }
+pub fn Picking.of(from: Vec<u64>, far: Vec<u64>, cost: Vec<u64>) -> Picking { Picking { from: from.clone(), far: far.clone(), cost: cost.clone(), keep: Vec.filled(from.len(), false) } }
+/// Takes this dot and everything in front of it. False: there is no room for all of them, and none was taken.
+priv fn Picking.add(mut p: Picking, at: u64, room: u64) -> bool {
+    let dots: u64 = 0
+    let bytes: u64 = 0
+    let i = at
+    while !p.keep[i] { dots += 1; bytes += p.cost[i]; if i == 0 { break }; i = p.from[i] }
+    if p.dots + dots > MOST_DOTS || p.bytes + bytes > room { return false }
+    i = at
+    while !p.keep[i] { p.keep[i] = true; if i == 0 { break }; i = p.from[i] }
+    p.dots += dots
+    p.bytes += bytes
+    true
+}
+/// Spreads over all of them, and the largest jumps come first. So it is even wherever it stops.
+priv fn Picking.spread(mut p: Picking, room: u64) {
+    let jump = p.from.len()
+    while jump > 1 {
+        let i = jump / 2
+        while i < p.from.len() { if !p.add(i, room) { return }; i += jump }
+        jump = jump / 2
+    }
+}
+/// `must`: the ways of the findings. Then one bad dot of each layer, then half of the room evenly over all, and the rest evenly over the layers, so that the thin ones are seen as well.
+pub fn Picking.picked(mut p: Picking, must: Vec<u64>, bad: Vec<bool>, room: u64) -> Vec<bool> {
+    let total: u64 = 0
+    for c in p.cost { total += c }
+    if p.from.len() <= MOST_DOTS && total <= room { return Vec.filled(p.from.len(), true) }
+    let _ = p.add(0, room)
+    for i in must { let _ = p.add(i, room) }
+    let layers: Vec<Vec<u64>> = []
+    for i in 0..p.from.len() { while layers.len() <= p.far[i] { layers.push([]) }; layers[p.far[i]].push(i) }
+    for all in layers { if all.find({ i => bad[i] }) is .Some(i) { let _ = p.add(i, room) } }
+    p.spread(room / 2)
+    for round in 0..MOST_DOTS {
+        for d in 0..layers.len() {
+            let all = layers[layers.len() - 1 - d]
+            if !p.add(all[(round * 40503) % all.len()], room) { return p.keep.clone() }
+        }
+    }
+    p.keep.clone()
+}

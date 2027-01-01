@@ -31,6 +31,7 @@ pub struct Walk {
     priv stopped: bool = false
     /// In so many situations an entry asks for the value after the last one of its list.
     priv cut: u64 = 0
+    priv ms: u64 = 0
 }
 pub fn Walk.found(w: Walk) -> bool { !w.breaks.is_empty() || !w.holes.is_empty() || !w.clashes.is_empty() }
 /// The moves from the start to this place of the list.
@@ -45,6 +46,7 @@ pub fn Walk.way(w: Walk, at: u64) -> Vec<Act> {
 /// Walks this product in every possible order, and tries each case alone. It doesn't stop at its first finding, but only at its end or its limit.
 /// `behind`: go on also behind a broken promise.
 pub fn World.walk(mut w: World, n: Numbers, p: Product, limit: u64, behind: bool) -> Walk {
+    let began = std.perf.now_ns()
     let r = Walk { list: [w.start], from: [0], by: [.Dies], far: [0] }
     let acts = p.acts(n)
     w.walks += 1
@@ -76,6 +78,7 @@ pub fn World.walk(mut w: World, n: Numbers, p: Product, limit: u64, behind: bool
         i += 1
     }
     w.try_cases(n, p, mut r)
+    r.ms = (std.perf.now_ns() - began) / 1000000
     r
 }
 priv fn Walk.hole(mut r: Walk, act: Act, at: u64) {

@@ -148,14 +148,15 @@ pub fn Sentence.text(s: Sentence, lang: Lang) -> str { match lang { .En => s.en.
 /// In the order in which they win.
 @derive(Copy, Eq, std.Json)
 pub enum Word { Breaks, Hole, Disagree, NeverEnds, Unsure, Holds }
+/// `on_storm`: the dots of the storm that the way goes through, from the start to its end, and behind them those of the circle.
 @derive(Eq, std.Json)
 pub enum Finding {
-    Breaks { promise: PromiseLine, way: Vec<Turn> },
+    Breaks { promise: PromiseLine, way: Vec<Turn>, @std.Json(rename: "onStorm", omit_empty) on_storm: Vec<u64> = [] },
     /// No entry says what this move does at the end of the way. `places`: in how many situations.
-    Hole { move_: Move, way: Vec<Turn>, at: Situation, places: u64 },
+    Hole { move_: Move, way: Vec<Turn>, at: Situation, places: u64, @std.Json(rename: "onStorm", omit_empty) on_storm: Vec<u64> = [] },
     /// `about`: what the two say differently.
-    Disagree { move_: Move, way: Vec<Turn>, at: Situation, first: Source, second: Source, about: Sentence },
-    NeverEnds { way: Vec<Turn>, circle: Vec<Turn> },
+    Disagree { move_: Move, way: Vec<Turn>, at: Situation, first: Source, second: Source, about: Sentence, @std.Json(rename: "onStorm", omit_empty) on_storm: Vec<u64> = [] },
+    NeverEnds { way: Vec<Turn>, circle: Vec<Turn>, @std.Json(rename: "onStorm", omit_empty) on_storm: Vec<u64> = [] },
 }
 /// A wrong answer that people would notice and no promise forbids, and the shortest way to it.
 @derive(Eq, std.Json)
@@ -174,7 +175,37 @@ pub struct PlanResult {
     pub unforbidden: Vec<Unforbidden>
     /// SHA-256 of the plan file and of the words in `doc`.
     pub stamp: str
+    /// What the search looked like. Results of older versions have none.
+    @std.Json(omit_empty)
+    pub storm: Option<Storm> = .None
 }
+
+// ---------- The storm: everything that the search reached, to be drawn
+
+/// All situations that are `depth` moves away from the start. `bad`: how many of them break a promise or leave a question open.
+@derive(Copy, Eq, std.Json)
+pub struct Layer { pub depth: u64, pub states: u64, pub bad: u64 }
+/// One real situation. `parent`: the dot that it was first reached from, by `move`; the start has none. `bad`: the promises that are broken here,
+/// `?` if a step has no entry here, and `≠` if two parts of the plan disagree here.
+@derive(Eq, std.Json)
+pub struct Dot { pub id: u64, pub depth: u64, pub parent: Option<u64>, @std.Json(rename: "move") pub move_: Option<Move>, pub bad: Vec<str> }
+/// The search goes on also behind a broken promise, so this can be more than `situations`. `states`, `moves` and `layers` count all of them;
+/// `moves` are those that lead to another situation. `sample` has at most 3000 dots, always with their parents. `cut`: the search came to its limit.
+@derive(Eq, std.Json)
+pub struct Storm {
+    pub states: u64
+    pub moves: u64
+    pub ms: u64
+    pub cut: bool
+    pub layers: Vec<Layer>
+    pub sample: Vec<Dot>
+    /// The last result of a plan with this name in which something was found, if it was another plan than this one.
+    @std.Json(omit_empty)
+    pub before: Option<Before> = .None
+}
+/// `result`: the name it is kept under.
+@derive(Eq, std.Json)
+pub struct Before { pub result: str, pub states: u64, pub moves: u64, pub layers: Vec<Layer>, pub sample: Vec<Dot> }
 
 /// A way from the start through the plan. The same moves always have the same `id`.
 @derive(Eq, std.Json)
