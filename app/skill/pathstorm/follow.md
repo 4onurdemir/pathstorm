@@ -8,7 +8,7 @@ pathstorm follow follow.json --only r1
 pathstorm follow follow.json
 ```
 
-`follow.json`: `plan`, `command` (starts the driver), `code` (the files that do the work), and `broken`: a commit or folder with code that is known to be wrong, on which the exam must turn red. Give one whenever there is one (the code before a repair), and for money make one: a copy with the one line turned round that your plan is about. Without it the result says that the exam was never seen to find a real fault.
+`follow.json`: `plan`, `command` (starts the driver), `code` (the files that do the work), `root` (the folder of the project, for example `"../../.."`, if the settings are not in it: `command` and `code` count from there), and `broken`: a commit or folder with code that is known to be wrong, on which the exam must turn red. Give one whenever there is one (the code before a repair), and for money make one: a copy with the one line turned round that your plan is about. Without it the result says that the exam was never seen to find a real fault.
 
 One JSON object per line. The tool writes, the driver answers with the same `id`:
 
