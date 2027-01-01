@@ -14,6 +14,8 @@ Your coding agent is a separate program. What it reads, including maps and resul
 
 ## Files
 
+The program of 0.5 keeps its results and pages in `.pathstorm/results` of your project, and a copy of your code in the temporary folder of the system while `follow` and `holds` run. It opens no port: a page is one file. The rest of this table is about the older tool.
+
 | Where | What |
 |---|---|
 | `.pathstorm/` in your project | Rules, maps, your ok with the words you replied, progress and results |

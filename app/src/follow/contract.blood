@@ -89,7 +89,6 @@ pub struct Emptied { pub file: str, pub shown: Shown, pub why: Option<pathstorm.
 /// Single lines, taken out one at a time. `file`, `line`: the first one that the exam noticed. `tried`: how many were taken out.
 @derive(Eq, std.Json)
 pub struct LineOut { pub shown: Shown = .NotTried, pub file: str = "", pub line: u64 = 0, pub tried: u64 = 0 }
-/// In JSON it has the names of src/follow/contract.ts.
 @derive(Eq, std.Json) @std.Json(rename_all: "camelCase")
 pub struct FollowResult {
     pub word: FollowWord

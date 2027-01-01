@@ -1,4 +1,4 @@
-/// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.ts.
+/// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.blood.
 namespace pathstorm.page
 
 /// A result of `follow` with the words of the plan it is about, and what that plan takes for granted.

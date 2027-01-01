@@ -1,6 +1,8 @@
-# Install, update, remove
+# Install, update, remove: the older tool (0.4)
 
-Back to the [README](../README.md). The easiest way is to ask your coding agent; it follows [for-agents.md](for-agents.md). This page is for doing it by hand.
+For the program of 0.5 read [for-agents.md](for-agents.md); it is one file and needs none of this.
+
+Back to the [README](../README.md). The easiest way is to ask your coding agent; it follows [older-for-agents.md](older-for-agents.md). This page is for doing it by hand.
 
 ## What you need
 

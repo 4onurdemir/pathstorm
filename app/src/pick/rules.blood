@@ -1,5 +1,5 @@
 /// Which tool for this work? The agent answers six questions, fixed rules decide. The questions grew out of `needed` of 0.4.0, the table of
-/// tools is an idea of porism (inceleme: kinds of work, and "none, because").
+/// tools is an idea of porism: kinds of work, and "none, because".
 namespace pathstorm.pick
 
 @derive(Copy, Eq, Show)
