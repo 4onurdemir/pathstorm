@@ -139,8 +139,8 @@ pub fn Driver.kill(move d: Driver, family: Vec<u64>) -> Death needs { std.sys.Fs
     if ran { if std.os.target() is .Windows { std.sys.Process.kill(pid, SIGKILL) ?? () } else { kill_group(pid) } }
     let struck = (child.wait_within(GONE_MS * MS) ?? .None) is .Some(.Signal(9))
     let until = std.sys.Clock.now() + GONE_MS * MS
-    while group_is_there(pid) && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(2)) }
     let gone = !group_is_there(pid)
+    while !gone && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(2)); gone = !group_is_there(pid) }
     // Something outside the group may end by itself when its parent is gone. That takes a moment.
     let soon = std.sys.Clock.now() + 300 * MS
     let rest = family.filter { p => p != pid && is_alive(p) }

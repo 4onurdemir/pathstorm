@@ -40,3 +40,17 @@ test "a process that has ended and that nobody has buried is dead" {
         assert is_alive(std.sys.Process.pid().to_u64())
     }
 }
+test "every kill is seen, while somebody else buries what has lost its parent" {
+    provide { std.sys.Host, Groups } {
+        let chance = std.rand.seeded(std.sys.Clock.now())
+        let missed = ""
+        for i in 0..if std.os.target() is .Linux { 3000u64 } else { 50 } {
+            // The shell is ours to bury. Its children belong to the first process of the system, which buries them at a moment of its own.
+            let d = Driver.open("sleep 9 & sleep 9 & sleep 9 & wait", "/", [], mut chance)?
+            let family = d.family()
+            let death = Driver.kill(move d, family)
+            if !death.killed || !death.outlived.is_empty() { missed.push("round $i: ${death.killed} ${std.text.join(death.outlived, ", ")}\n") }
+        }
+        std.test.assert_msg(missed.is_empty(), missed)
+    }
+}

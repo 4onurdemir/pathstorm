@@ -17,17 +17,22 @@ priv fn kill_group(pid: u64) needs { Groups } {
 }
 /// Anything that is left of the group, a process that nobody has asked about yet included.
 priv fn group_is_there(pid: u64) -> bool needs { std.sys.Fs, Groups } {
-    if !(std.os.target() is .Linux | .MacOs) { return false }
-    let there = try { let _ = Groups.signal(-pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
-    if !there || !(std.os.target() is .Linux) { return there }
-    // Without a list nobody can say that they have ended.
+    if !group_answers(pid) { return false }
+    if !(std.os.target() is .Linux) { return true }
     let all = linux_rows("").filter { p => p.group == pid }
-    all.is_empty() || all.any { p => !p.ended }
+    // Nobody on the list: the last one was buried since the question, or there is no list. Asking again tells which.
+    if all.is_empty() { group_answers(pid) } else { all.any { p => !p.ended } }
+}
+priv fn group_answers(pid: u64) -> bool needs { Groups } {
+    if std.os.target() is .Linux | .MacOs { try { let _ = Groups.signal(-pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH } } else { false }
 }
 priv fn is_alive(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let there = try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
-    there && !(std.os.target() is .Linux && has_ended(linux_stat("$pid")))
+    if !answers(pid) { return false }
+    if !(std.os.target() is .Linux) { return true }
+    let stat = linux_stat("$pid")
+    if stat.is_empty() { answers(pid) } else { !has_ended(stat) }
 }
+priv fn answers(pid: u64) -> bool needs { std.sys.Process } { try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH } }
 
 /// `ended`: it is dead and nobody has buried it. In a container whose first process only sleeps, what has lost its parent stays like that for ever.
 @derive(Copy)
@@ -52,7 +57,7 @@ priv fn linux_stat(pid: str) -> Vec<str> needs { std.sys.Fs } {
     if fields.len() < 3 { return [] }
     fields
 }
-priv fn has_ended(stat: Vec<str>) -> bool { !stat.is_empty() && (stat[0] == "Z" || stat[0] == "X") }
+priv fn has_ended(stat: Vec<str>) -> bool { stat[0] == "Z" || stat[0] == "X" }
 /// `mark`: empty if nobody asks for it.
 priv fn linux_rows(mark: str) -> Vec<Row> needs { std.sys.Fs } {
     let rows: Vec<Row> = []
