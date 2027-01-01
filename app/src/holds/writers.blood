@@ -86,28 +86,36 @@ priv fn has_method(low: str, at: u64) -> bool {
     behind >= low.len() || low.byte(behind) == '(' || std.text.is_ascii_space(low.byte(behind))
 }
 
-/// "file:line", one per file: the first line near which the data is named and something is written.
+/// "file:line" for what seems to write the data and is on no list. In a file that nobody spoke of: the first such line. In a file with a line that
+/// somebody spoke of: one for each function that nobody spoke of, because the next method of the same class is the likeliest writer of all.
 pub fn maybe_writers(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
-    let known = [ without_dot(p.file()) for p in s.places() ]
-    let away = [ without_dot(b.name) for b in s.not_writers ]
+    let spoken: Vec<(str, u64)> = [ (without_dot(p.file()), p.line()) for p in s.places() ]
+    let away: Vec<str> = []
+    for b in s.not_writers { if is_place(b.name) { let p = Place { id: "", at: b.name.clone(), what: "" }; spoken.push((without_dot(p.file()), p.line())) } else { away.push(without_dot(b.name)) } }
     for c in s.carry { away.push(without_dot(c)) }
     let data = [ std.text.lower(d) for d in s.data ]
     let out: Vec<str> = []
     for f in files_of(code) {
-        if !is_live_code(f) || known.contains(f) || away.any({ a => f == a || f.starts_with(if a.ends_with("/") { a.clone() } else { "$a/" }) }) { continue }
-        if writing_line(std.path.join(code, f), data) is .Some(line) { out.push("$f:$line") }
+        if !is_live_code(f) || away.any({ a => f == a || f.starts_with(if a.ends_with("/") { a.clone() } else { "$a/" }) }) { continue }
+        let lines = lines_of(std.path.join(code, f))
+        let named = [ p.1 for p in spoken if p.0 == f ]
+        let found = if named.is_empty() { first_writer(lines, data) } else { unspoken(lines, std.text.ascii_lower_str(std.path.extension(f) ?? ""), named, data) }
+        for n in found { out.push("$f:$n") }
     }
     out
 }
-priv fn writing_line(path: str, data: Vec<str>) -> Option<u64> needs { std.sys.Fs } {
-    let there = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => { return .None } }
-    if there.len > MOST_BYTES { return .None }
-    let lines = std.text.lower(read_lossy(path) ?? "").split("\n")
+/// The lines of a file in small letters; none if it is too big to be written by hand.
+priv fn lines_of(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let there = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => { return [] } }
+    if there.len > MOST_BYTES { [] } else { std.text.lower(read_lossy(path) ?? "").split("\n") }
+}
+/// None or one.
+priv fn first_writer(lines: Vec<str>, data: Vec<str>) -> Vec<u64> {
     for i in 0..lines.len() {
         if !names_data(lines[i], data) { continue }
-        for near in (if i > 0 { i - 1 } else { 0 })..std.num.min(i + 3, lines.len()) { if writes_something(lines[near]) { return .Some(i + 1) } }
+        for near in (if i > 0 { i - 1 } else { 0 })..std.num.min(i + 3, lines.len()) { if writes_something(lines[near]) { return [i + 1] } }
     }
-    .None
+    []
 }
 
 /// Does this word, in small letters, speak of the kind?
