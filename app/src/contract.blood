@@ -171,6 +171,8 @@ pub struct PlanResult {
     /// What the plan takes for granted: every `together` and `first`, `cannot`, and facts written in one moment.
     pub assumed: Vec<Sentence>
     pub situations: u64
+    /// The search ended at its limit, so what was not found may still be there.
+    pub stopped: bool = false
     pub unforbidden: Vec<Unforbidden>
     /// SHA-256 of the plan file and of the words in `doc`.
     pub stamp: str

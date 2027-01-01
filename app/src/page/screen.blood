@@ -30,6 +30,7 @@ fn screen_data(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
     // A record of `holds` has no name of its own, and its number tells nobody anything.
     out.text("name", if sheet.kind == "holds" { "" } else { sheet.name })
     out.text("at", s.at)
+    out.text("said", sheet.said)
     out.texts("reasons", reasons_in(s, sheet.lang))
     out.texts("untried", sheet.untried)
     out.texts("assumed", sheet.assumed)

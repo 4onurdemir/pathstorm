@@ -10,6 +10,8 @@ pub fn PlanFile.said(p: PlanFile, doc: PlanDoc) -> Vec<pathstorm.page.Said> {
     }
     out
 }
+/// The numbered sentences that nobody tried.
+pub fn PlanFile.unsaid(p: PlanFile, doc: PlanDoc) -> Vec<pathstorm.page.Said> { [pathstorm.page.Said { number: s.number.clone(), line: s.line, text: sentence_of(s, doc) } for s in unplaced(p, doc)] }
 /// Does a result with this stamp still belong to the plan and its words?
 pub fn PlanFile.is_stamped(p: PlanFile, doc: PlanDoc, stamp: str) -> bool { stamp_of(p, doc) == stamp }
 
@@ -25,7 +27,7 @@ fn plan_try(file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs {
         let result = pathstorm.plan.explore_plan(plan, folder_of(file), if long { FAR } else { pathstorm.plan.Limits {} })?
         let code = match result.word { .Holds => OK, .Unsure => UNSURE, _ => FOUND }
         let text = pathstorm.plan.plan_text(result, plan, doc, lang, long)
-        Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), silence: plan.answers[0].name.clone(), tried: plan.readings(), result }) }
+        Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), silence: plan.answers[0].name.clone(), tried: plan.readings(), untried: plan.unsaid(doc), result }) }
     } catch { pathstorm.plan.BadPlan { .. } => bad_plan(file, lang) }
 }
 

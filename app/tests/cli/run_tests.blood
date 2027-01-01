@@ -233,6 +233,22 @@ test "a result that comes from a loose file says that nobody compared it with th
         assert sheet.word == "TUTUYOR" && sheet.untried.any({ x => x.contains("kimse bakmadı") })
     }? }
 }
+test "a plan result says which sentences nobody tried, which steps a sentence speaks of, and whether the search came to its end" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-doors") { dir =>
+        let file = "$dir/plan.json"
+        assert plan_init(file, .En).code == OK
+        let words = std.sys.Fs.read_text("$dir/plan.md")?
+        std.sys.write_text("$dir/plan.md", "$words- **AC5** Every night a reminder goes to whoever has not paid.\n")?
+        let r = json_from(plan_try(file, false, .En).json)
+        let untried = list_in(r, "untried")
+        assert untried.len() == 1 && text_in(untried[0], "number") == "AC5" && text_in(untried[0], "text").starts_with("Every night a reminder")
+        let of_ac2 = [x.clone() for x in list_in(r, "tried") if text_in(x, "number") == "AC2"]
+        assert of_ac2.len() == 1 && [plain(x) for x in list_in(of_ac2[0], "steps")] == ["WorkerRuns"]
+        assert !yes_in(r, "stopped")
+        let plan = pathstorm.plan.read_plan(file)?
+        assert pathstorm.plan.explore_plan(plan, dir, pathstorm.plan.Limits { situations: 2 })?.stopped
+    }? }
+}
 test "open makes the page with doors, and with --plain a page of text without a script; both speak of the same result" {
     provide { std.sys.Host } {
         let file = if there("tests/page/holds-table.json") { "tests/page/holds-table.json" } else { "app/tests/page/holds-table.json" }

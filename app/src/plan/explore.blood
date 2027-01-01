@@ -42,7 +42,7 @@ pub fn Tried.judged(mut t: Tried, open: Vec<Sentence>, stamp: str) -> PlanResult
     unforbidden.sort_by { a, b => a.way.len().cmp(b.way.len()) }
     // The only place that says HOLDS. It needs a walk to the end, without any finding and without a single doubt.
     let word: Word = if !findings.is_empty() { first_word(findings) } else if doubts.is_empty() && !t.exam.found() && !t.exam.walk.stopped { .Holds } else { .Unsure }
-    PlanResult { word, findings, doubts, assumed: t.n.assumed(t.exam.look), situations: t.exam.walk.list.len(), unforbidden, stamp: stamp.clone() }
+    PlanResult { word, findings, doubts, assumed: t.n.assumed(t.exam.look), situations: t.exam.walk.list.len(), stopped: t.exam.walk.stopped, unforbidden, stamp: stamp.clone() }
 }
 
 priv fn rank(f: Finding) -> u64 { match f { .Breaks { .. } => 0, .Hole { .. } => 1, .Disagree { .. } => 2, .NeverEnds { .. } => 3 } }

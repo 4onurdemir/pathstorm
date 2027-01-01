@@ -2,6 +2,7 @@
 import { Component, render, type ComponentChildren } from 'preact'
 import { pageOf, type Page } from './data.ts'
 import { HoldsPage } from './Holds.tsx'
+import { PlanPage } from './Plan.tsx'
 import { WORDS } from './words.ts'
 
 /** A result of a strange shape must not leave an empty page. */
@@ -14,4 +15,4 @@ const Sorry = ({ page }: { page: Page | null }) => <main class="sheet alone"><di
 
 const page = pageOf(document.getElementById('result')?.textContent), root = document.getElementById('app')!
 root.textContent = ''
-render(page ? <Safe page={page}>{page.kind === 'holds' ? <HoldsPage page={page} /> : <Sorry page={page} />}</Safe> : <Sorry page={null} />, root)
+render(page ? <Safe page={page}>{page.kind === 'holds' ? <HoldsPage page={page} /> : page.kind === 'plan' ? <PlanPage page={page} /> : <Sorry page={page} />}</Safe> : <Sorry page={null} />, root)

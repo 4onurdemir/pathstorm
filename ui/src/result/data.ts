@@ -5,6 +5,8 @@
 export type LangCode = 'en' | 'tr'
 export type Page = {
   kind: 'plan' | 'follow' | 'holds'; lang: LangCode; id: string; name: string; at: string
+  /** The verdict in a plain sentence. */
+  said: string
   /** Why it is not known, or what is open beside the verdict. */
   reasons: string[]
   untried: string[]; assumed: string[]; limits: string
@@ -25,6 +27,6 @@ export function pageOf(text: string | null | undefined): Page | null {
   try {
     const p = obj(JSON.parse(text ?? 'null')), kind = str(p.kind)
     if (kind !== 'plan' && kind !== 'follow' && kind !== 'holds') return null
-    return { kind, lang: p.lang === 'tr' ? 'tr' : 'en', id: str(p.id), name: str(p.name), at: str(p.at), reasons: strings(p.reasons), untried: strings(p.untried), assumed: strings(p.assumed), limits: str(p.limits), data: p.data }
+    return { kind, lang: p.lang === 'tr' ? 'tr' : 'en', id: str(p.id), name: str(p.name), at: str(p.at), said: str(p.said), reasons: strings(p.reasons), untried: strings(p.untried), assumed: strings(p.assumed), limits: str(p.limits), data: p.data }
   } catch { return null }
 }
