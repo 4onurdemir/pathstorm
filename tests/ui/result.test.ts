@@ -183,7 +183,7 @@ test('follow: strange results give less, never an error', () => {
 
 // ---------- the storm
 
-const SAY = { dies: 'süreç ölür', dead: 'ölüm', silent: 'plan susuyor', broken: (x: string) => `bozulan: ${x}` }, short = (x: { text: string; dies: boolean }) => (x.dies ? 'ölür' : x.text)
+const SAY = { dies: 'süreç ölür', dead: 'ölüm', silent: 'plan susuyor', clash: 'plan çelişiyor', broken: (x: string) => `bozulan: ${x}` }, short = (x: { text: string; dies: boolean }) => (x.dies ? 'ölür' : x.text)
 const dot = (id: number, depth: number, parent: number | null, move: unknown, bad: string[] = []) => ({ id, depth, parent, move, bad })
 const search = (more = {}) => ({
   states: 9, moves: 20, ms: 3, cut: false, layers: [{ depth: 0, states: 1, bad: 0 }, { depth: 1, states: 4, bad: 0 }, { depth: 2, states: 4, bad: 2 }],
@@ -215,9 +215,10 @@ test('storm: the plan before it was repaired stands beside it, and a stopped sea
 test('storm: a moment without a sentence is no broken promise, and the plate says so in both languages', () => {
   const silent = storms(stormy({ sample: [dot(0, 0, null, null), dot(7, 1, 0, { step: 'Pays' }, ['?'])] })).s!
   assert.equal(silent.hot, 'silent')
+  assert.deepEqual([['≠'], ['P1', '?']].map((bad) => storms(stormy({ sample: [dot(0, 0, null, null), dot(7, 1, 0, { step: 'Pays' }, bad)] })).s!.hot), ['clash', 'mixed'])
   assert.match(plateWords(tr, 'silent', 'x').plate.broke(3), /3 tanesinde plan susuyor/)
   assert.match(plateWords(en, 'broken', 'x').plate.broke(3), /a promise is broken in 3/)
-  for (const t of [en, tr]) { const w = plateWords(t, 'both', 'hüküm'); assert.equal(w.headline.cleanUnbound, 'hüküm'); assert.ok(!/kural|rule/i.test([w.plate.hot, w.plate.broke(2), w.plate.broke(0), w.situation.fine].join())) }
+  for (const t of [en, tr]) { const w = plateWords(t, 'mixed', 'hüküm'); assert.equal(w.headline.cleanUnbound, 'hüküm'); assert.ok(!/kural|rule/i.test([w.plate.hot, w.plate.broke(2), w.plate.broke(0), w.situation.fine].join())) }
 })
 test('storm: on the way to a difference every step has the values the plan gives', () => {
   const { path, start } = partingOf(followOf(followed(), 'tr').places[0]!, short)

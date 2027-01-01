@@ -9,9 +9,9 @@ import type { Place } from './follow.ts'
 import type { Names } from './names.ts'
 import { type Finding, type Sentence, DIES, stopOf } from './plan.ts'
 
-export type Storm = { result: Result; /** The same plan before it was repaired is there, too. */ pair: boolean; /** What the hot dots are: a broken promise, or a moment without a sentence. */ hot: 'broken' | 'silent' | 'both' }
-/** In the sample: nobody has a sentence for what can happen here. */
-const SILENT = '?'
+export type Storm = { result: Result; /** The same plan before it was repaired is there, too. */ pair: boolean; /** What the hot dots are. */ hot: 'broken' | 'silent' | 'clash' | 'mixed' }
+/** In the sample, beside the numbers of broken promises: no sentence says what happens here, or two of them say different things. */
+const SILENT = '?', CLASH = '≠'
 
 const moveKey = (m: unknown) => { const step = str(obj(m).step), stop = stopOf(obj(m).stop); return step ? (stop ? `${step}:${stop}` : step) : null }
 /** Everything that is so at one moment, as the plate reads it. */
@@ -33,7 +33,7 @@ function search(v: unknown, variant: 'before' | 'after', rules: string[], label:
 }
 
 /** Null: this result has no storm, and the page does without. `turns`: moves whose values the plate names beside a dot. */
-export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[]; turns: unknown[] }, words: { dies: string; dead: string; silent: string; broken: (s: string) => string }): Storm | null {
+export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[]; turns: unknown[] }, words: { dies: string; dead: string; silent: string; clash: string; broken: (s: string) => string }): Storm | null {
   const r = obj(data), s = obj(r.storm), n = p.names
   const label = (key: string) => { const [step = '', stop] = key.split(':'); return step === DIES ? words.dies : `${n.name(step)}${stop ? ` (${words.dead})` : ''}` }
   const promises = p.sentences.filter((x) => /^P/i.test(x.number)), rules = promises.map((x) => x.number), was = search(s.before, 'before', rules, label), now = search(s, was ? 'after' : 'before', rules, label)
@@ -42,7 +42,7 @@ export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[];
   const keys = [...new Set(both.flatMap((e) => e.sample.nodes.map((x) => x.step)).filter((x): x is string => !!x))]
   const seen = new Map<string, Set<string | number | boolean>>()
   for (const t of p.turns) for (const v of [viewOf(obj(t).from), viewOf(obj(t).to)]) for (const [name, x] of Object.entries(v)) seen.set(name, (seen.get(name) ?? new Set()).add(x))
-  const text = (id: string) => (id === SILENT ? words.silent : words.broken(promises.find((x) => x.number === id)?.text || id))
+  const text = (id: string) => (id === SILENT ? words.silent : id === CLASH ? words.clash : words.broken(promises.find((x) => x.number === id)?.text || id))
   const result: Result = {
     schema: 1, runId: str(r.name), mapHash: '', startedAt: '', finishedAt: '', explorations: both, binding: { state: 'UNBOUND', checked: 0, total: 0 } as Result['binding'],
     map: {
@@ -52,7 +52,8 @@ export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[];
     },
     safeguardTable: [], assumptionTable: [], findings: [], loosened: [], pendingDecisions: [], notCovered: [],
   }
-  return { result, pair: !!was, hot: !bad.has(SILENT) ? 'broken' : bad.size > 1 ? 'both' : 'silent' }
+  const kinds = new Set([...bad].map((id): Storm['hot'] => (id === SILENT ? 'silent' : id === CLASH ? 'clash' : 'broken')))
+  return { result, pair: !!was, hot: kinds.size > 1 ? 'mixed' : [...kinds][0] ?? 'broken' }
 }
 
 /** The way of a finding as the plate reads it: each step with everything that is so after it. The sentence stands where a map names who acts. */
@@ -76,14 +77,15 @@ export function partingOf(p: Place, label: (step: { text: string; dies: boolean;
 /** The plate speaks of maps, rules and runs; a plan has promises and moments. Everything else it says stays. */
 export function plateWords(t: Messages, hot: Storm['hot'], said: string): Messages {
   const tr = t.code === 'tr', { n } = t
-  const broke = tr ? { broken: [(v: number) => `${n(v)} tanesinde söz bozuluyor`, 'hiçbirinde söz bozulmuyor'], silent: [(v: number) => `${n(v)} tanesinde plan susuyor`, 'hiçbirinde plan susmuyor'], both: [(v: number) => `${n(v)} tanesinde söz bozuluyor ya da plan susuyor`, 'hiçbirinde söz bozulmuyor'] }
-    : { broken: [(v: number) => `a promise is broken in ${n(v)}`, 'no promise is broken'], silent: [(v: number) => `the plan is silent in ${n(v)}`, 'the plan is silent nowhere'], both: [(v: number) => `a promise is broken or the plan is silent in ${n(v)}`, 'no promise is broken'] }
+  const broke = tr ? { broken: [(v: number) => `${n(v)} tanesinde söz bozuluyor`, 'hiçbirinde söz bozulmuyor'], silent: [(v: number) => `${n(v)} tanesinde plan susuyor`, 'hiçbirinde plan susmuyor'], clash: [(v: number) => `${n(v)} tanesinde plan çelişiyor`, 'hiçbirinde plan çelişmiyor'], mixed: [(v: number) => `${n(v)} tanesinde sorun var`, 'hiçbirinde sorun yok'] }
+    : { broken: [(v: number) => `a promise is broken in ${n(v)}`, 'no promise is broken'], silent: [(v: number) => `the plan is silent in ${n(v)}`, 'the plan is silent nowhere'], clash: [(v: number) => `the plan contradicts itself in ${n(v)}`, 'the plan contradicts itself nowhere'], mixed: [(v: number) => `something is wrong in ${n(v)}`, 'nothing is wrong'] }
+  const sign = tr ? { broken: 'Söz bozuluyor', silent: 'Plan susuyor', clash: 'Plan çelişiyor', mixed: 'Söz bozuluyor, plan susuyor ya da çelişiyor' } : { broken: 'Breaks a promise', silent: 'The plan is silent', clash: 'The plan contradicts itself', mixed: 'A broken promise, a silence or a contradiction' }
   const [some, none] = broke[hot] as [(v: number) => string, string]
   return {
     ...t,
-    plate: { ...t.plate, broke: (v) => (v ? some(v) : none), only: tr ? 'Denenen plan' : 'The plan that was tried', planned: t.plate.after, hot: tr ? { broken: 'Söz bozuluyor', silent: 'Plan susuyor', both: 'Söz bozuluyor ya da plan susuyor' }[hot] : { broken: 'Breaks a promise', silent: 'The plan is silent', both: 'Breaks a promise, or the plan is silent' }[hot] },
+    plate: { ...t.plate, broke: (v) => (v ? some(v) : none), only: tr ? 'Denenen plan' : 'The plan that was tried', planned: t.plate.after, hot: sign[hot] },
     opening: { ...t.opening, again: tr ? 'Düzeltilmiş plan yeniden deneniyor' : 'The repaired plan is tried again', againPlanned: tr ? 'Düzeltilmiş plan yeniden deneniyor' : 'The repaired plan is tried again' },
-    situation: { ...t.situation, fine: tr ? 'Burada bozulan söz yok.' : 'No promise is broken here.' },
+    situation: { ...t.situation, fine: tr ? 'Burada bir sorun yok.' : 'Nothing is wrong here.' },
     headline: { ...t.headline, possibleNoFinding: said, partial: said, undecided: said, cleanUnbound: said, sampled: said },
   }
 }
