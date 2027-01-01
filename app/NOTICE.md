@@ -24,3 +24,12 @@ darq-twin 0.2.2 (commit 07f2449), changed for this tool. The example plans in `t
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+Only ideas, no code, came from these:
+
+- FizzBee (Apache-2.0): the process dies by itself at every moment, and the plan says what is forgotten.
+- spock (MIT, Leo Ostera): the same plan gives every move that is then played on the real code.
+- tlz (MIT): a difference is told as what was expected and what came.
+- spec-guardian (Apache-2.0): what is not compared needs a reason.
+- porism (MIT, Yusuf Tayman): kinds of work and their tools, with "none, because" as an answer.
+- Specular (Apache-2.0): what counts as having been tried, and the checks against an empty model.
