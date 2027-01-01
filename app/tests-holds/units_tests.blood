@@ -46,6 +46,9 @@ test "the rest of the function that was spoken of is not shown" {
 test "words in comments, and a write next door, are no second writer" {
     assert shown("pay.ts", "$PAY_TS\n// a charge is made here, then save() and update orders\nfunction other(log) {\n  log.save('x')\n}\n", [1, 7]).is_empty()
 }
+test "a function that only reads is not shown because the next one writes" {
+    assert shown("pay.ts", "$PAY_TS\nfunction size(orders) {\n}\nfunction keep(log) { log.save('x') }\n", [1, 7]).is_empty()
+}
 test "outside of functions the lines around the named one belong to it" {
     let script = "INSERT INTO orders VALUES (1);\n\nUPDATE orders SET a = 1;\n\n\n\n\n\nDELETE FROM orders;\n"
     assert shown("x.sql", script, [1]) == [9] && shown("x.sql", script, [1, 9]).is_empty()

@@ -78,6 +78,8 @@ if start "stopped at every step"; then for was in nothing files links; do for ho
     [ "$(cat "$all/count")" -lt $k ] && break
     if [ $code = 0 ]; then check "says done and is not" installed; fi
     # Whoever runs it again gets it; whoever wants the old one gets that.
+    # After an error or Ctrl-C nobody stands without a program and a guide, the old ones or the new.
+    if [ "$SIG" != KILL ] && [ $was != nothing ]; then check "both are in their places" eval '[ -e "$H/.local/bin/pathstorm" ] && [ -f "$H/.claude/skills/pathstorm/SKILL.md" ]'; fi
     check "the rest of the home folder" eval '[ -f "$H/.local/bin/other" ] && [ -f "$H/.claude/skills/other/SKILL.md" ]'
     cp -RPp "$H" "$all/copy"; STOP_AT=0 install --undo; check "undo" as_before
     [ "${QUICK:-}" ] && { rm -rf "$all/copy"; k=$((k + 1)); continue; }

@@ -181,6 +181,13 @@ test "what counts, what is important, and how much is enough" {
         assert weighed([.Holds], "{$more, \"notPossible\": {$out, \"expires\": \"never here\", \"leftover\": \"never here\"}}")? == "held "
     }
 }
+test "what was seen while the files changed is no verdict, not even a bad one" {
+    provide { std.sys.Host } {
+        let s = settings_of(shop_with("{}")?).0
+        let of = Tried { order: s.breaking.clone(), new: a_side(.Broken), old: .Some(a_side(.Broken)) }
+        assert weigh(s, of, [], [], [], false).verdict == .NotHeld && weigh(s, of, [], [], ["src/pay.mjs"], false).verdict == .Unknown
+    }
+}
 test "the shortest order: broken before stuck, then fewer steps, then fewer events" {
     let of = an_order(.Twice)
     let long = Tried { order: Order { steps: ["a", "b"], ..of.clone() }, new: a_side(.Broken), old: .None }
