@@ -25,10 +25,14 @@ fn unharmed(code: str, prepare: str) -> Option<FollowResult> needs { std.sys.Fs,
     let tmp = std.r#test.TempDir.with_prefix("own")?
     defer std.r#test.TempDir.close(move tmp)?
     let here = std.sys.Fs.resolve(tmp.path())?
-    played_with(here, Given { code: code.replace("HERE", here), broken: "" }, prepare.replace("HERE", here))?
+    let r = played_with(here, Given { code: code.replace("HERE", here), broken: "" }, prepare.replace("HERE", here))?
+    // Or this test could not take its own folder away.
+    let _ = shell(here, "chmod -R u+rwX p real")?
+    r
 }
 /// The same, and the exam still shows that it needs the code.
 fn proved(r: Option<FollowResult>) -> bool { if r is .Some(x) { x.word == .Same && x.without_code[0].shown == .Noticed && x.line_out.shown == .Noticed } else { false } }
+fn assert_proved(r: Option<FollowResult>) needs { std.test.Asserts } { std.test.assert_msg(proved(r), if r is .Some(x) { follow_text(x, [], .En) } else { "refused" }) }
 
 test "unharmed: the code is named by an absolute path" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { assert proved(unharmed("HERE/p/code/pay.mjs", ":")?) } }
 test "unharmed: the folder of the code is an absolute link to a place outside" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { assert proved(unharmed("code/pay.mjs", "mv p/code real/code && ln -s HERE/real/code p/code")?) } }
@@ -108,5 +112,42 @@ test "unharmed: code with a line missing cannot reach the user's files over anot
             std.test.assert_msg(before == now, "$name: the user's files were touched.\nbefore:\n$before\nafter:\n$now")
             std.test.assert_msg(r.word == .Same && r.line_out.tried > 1, "$name: ${follow_text(r, [], .En)}")
         }
+    }
+}
+
+test "unharmed: links that lead in circles, also over places outside, are followed once and not for ever" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        for prepare in [
+            "ln -s . p/here && ln -s self p/self && mkdir p/deep && ln -s .. p/deep/up && ln -s HERE/p p/abs && ln -s two p/one && ln -s one p/two",
+            "mkdir real/set && ln -s HERE/real/set p/set && for n in 1 2 3; do ln -s HERE/real/set real/set/me$$n; ln -s HERE/real real/set/up$$n; ln -s ../set real/set/by$$n; done",
+            "mkdir real/set && ln -s ../real/set p/set && ln -s HERE real/set/all && ln -s HERE/p real/set/home && ln -s ../../p/set real/set/back",
+        ] {
+            let began = std.sys.Clock.now()
+            assert_proved(unharmed("code/pay.mjs", prepare)?)
+            let took = (std.sys.Clock.now() - began) / MS
+            std.test.assert_msg(took < 15000, "$took ms: $prepare")
+        }
+    }
+}
+test "unharmed: a link to the folder for temporary files, in which the copy itself lies" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { assert_proved(unharmed("code/pay.mjs", "ln -s HERE/.. p/tmp && mkdir real/way && ln -s HERE/../.. real/way/up && ln -s ../real/way p/way")?) }
+}
+test "unharmed: what is brought in from outside finds what lies beside it there" {
+    // The code is a folder outside, and one of its files is a link to a third place.
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { assert_proved(unharmed("code/pay.mjs", "mv p/code real/code && mkdir real/lib && mv real/code/pay.mjs real/lib/pay.mjs && ln -s ../lib/pay.mjs real/code/pay.mjs && ln -s HERE/real/code p/code")?) }
+}
+test "unharmed: the folder of the packages is a link, with links in it" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        for link in ["../real/node_modules", "HERE/real/node_modules"] {
+            let r = unharmed("code/pay.mjs", "mkdir -p real/node_modules real/packages/two && echo 1 > real/node_modules/one && echo 2 > real/packages/two/index.txt && ln -s ../packages/two real/node_modules/two && ln -s $link p/node_modules && { echo \"import { readFileSync as need } from 'node:fs'; need('node_modules/one'); need('node_modules/two/index.txt')\"; cat p/driver.mjs; } > p/d && mv p/d p/driver.mjs")?
+            assert_proved(r)
+        }
+    }
+}
+test "unharmed: folders in which nothing may be written" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let before = works()
+        assert_proved(unharmed("code/pay.mjs", "mkdir -p p/locked/in && echo 1 > p/locked/in/x && chmod 555 p/locked/in p/locked p/code && chmod 444 p/code/pay.mjs")?)
+        assert works() == before
     }
 }

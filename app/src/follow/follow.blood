@@ -198,7 +198,7 @@ pub fn follow_quietly(plan: pathstorm.plan.PlanFile, result: pathstorm.plan.Plan
     }
     out
 }
-priv fn close_quietly(own: Own) needs { std.sys.Fs } { let _ = own.close() }
+priv fn close_quietly(own: Own) needs { std.sys.Fs, std.sys.Process } { let _ = own.close() }
 
 /// Everything that is played, and what comes of it. `out` is filled as far as it gets.
 priv fn examine_all(own: Own, home: str, plan: pathstorm.plan.PlanFile, routes: pathstorm.plan.Routes, settings: FollowSettings, wish: Wish, all: Vec<pathstorm.plan.Route>, stamps: Map<str, str>, mut out: FollowResult)

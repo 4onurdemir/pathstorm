@@ -42,7 +42,8 @@ pub enum Doubt {
     NoLineMissed { tried: u64 }
     /// A promise speaks of something that is not compared.
     PromiseUnseen { promise: str, names: str }
-    TooMuchToCopy { files: u64, megabytes: u64 }
+    /// `link`: behind it, and not in the project itself.
+    TooMuchToCopy { link: str, files: u64, megabytes: u64 }
     NoCopy { why: str }
     NotTheSameInCopy
     /// Writing there would have touched something that is not ours, so nothing was done.
@@ -89,7 +90,10 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .PassesWithout(file) => both_ways("This exam also passes when the content of $file is deleted, so it does not test that code.", "Bu sınav $file dosyasının içi silinince de geçiyor, yani o kodu denemiyor.")
         .NoLineMissed(tried) => both_ways("$tried lines of the code were taken out one at a time, and the exam missed none of them. So it may run the code and not look at what it did. If it does look, show it with a wrong version of the code (\"broken\" in the settings).", "Kodun $tried satırı tek tek çıkarıldı, sınav hiçbirinin yokluğunu fark etmedi. Yani kodu çalıştırıp ne yaptığına bakmıyor olabilir. Bakıyorsa bunu hatalı bir sürümle gösterin (ayarlarda \"broken\").")
         .PromiseUnseen { promise, names } => both_ways("$promise speaks of $names, which is not compared. So the code can break this promise unseen.", "$promise sözü $names hakkında, ama bu karşılaştırılmıyor. Kod bu sözü kimse görmeden bozabilir.")
-        .TooMuchToCopy { files, megabytes } => if megabytes == 0 { both_ways("the project has more than $files files, too many to copy", "projede $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("the project has $megabytes MB in $files files, too much to copy", "projede $files dosyada $megabytes MB var, kopyalamak için çok") }
+        .TooMuchToCopy { link, files, megabytes } => {
+            let (en, tr) = if link.is_empty() { ("the project has", "projede") } else { ("a link of the project leads to $link, and there are", "projedeki bir bağ $link yerine çıkıyor, orada") }
+            if megabytes == 0 { both_ways("$en more than $files files, too many to copy", "$tr $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("$en $megabytes MB in $files files, too much to copy", "$tr $files dosyada $megabytes MB var, kopyalamak için çok") }
+        }
         .NoCopy(why) => both_ways("the copy could not be made ($why)", "kopya yapılamadı ($why)")
         .NotTheSameInCopy => both_ways("In an unchanged copy of the project the code does not do what the plan says. So the driver does something else there than in the project.", "Projenin değiştirilmemiş kopyasında kod planın dediğini yapmıyor. Demek ki sürücü orada başka, projede başka davranıyor.")
         .LeadsOut { path, real } => both_ways("$path leads out of the copy, to $real, so it was left alone", "$path kopyanın dışına, $real yerine çıkıyor; bu yüzden ona dokunulmadı")

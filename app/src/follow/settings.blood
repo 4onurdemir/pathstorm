@@ -23,6 +23,24 @@ priv fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } 
 pub fn below(root: str, path: str) -> str { if std.path.is_abs(path) { std.path.normalize(path) } else { std.path.normalize(std.path.join(root, path)) } }
 priv fn outside(root: str, path: str) -> bool { let r = std.path.relative(root, path); r == ".." || r.starts_with("../") }
 
+/// The same file or folder, also under two names: over a link, with a second name, or with large letters for small ones.
+priv fn is_same(a: str, b: str) -> bool needs { std.sys.Fs } {
+    try {
+        let x = std.sys.Fs.stat(std.sys.Fs.resolve(a)?)?
+        let y = std.sys.Fs.stat(std.sys.Fs.resolve(b)?)?
+        x.inode == y.inode && x.inode_hi == y.inode_hi && x.dev == y.dev
+    } catch { std.sys.IoError { .. } => false }
+}
+/// Is `path` the folder `folder`, or in it, under whatever name?
+priv fn is_in(folder: str, path: str) -> bool needs { std.sys.Fs } {
+    let at = std.sys.Fs.resolve(path) ?? path.clone()
+    while !is_same(folder, at) {
+        if at.is_empty() || at == "/" { return false }
+        at = std.path.parent(at) ?? "/"
+    }
+    true
+}
+
 /// The words of the command that are files of the project: the driver is one of them.
 pub fn files_in(command: str, root: str) -> Vec<str> needs { std.sys.Fs } {
     let found: Vec<str> = []
@@ -133,7 +151,7 @@ pub fn read_follow(file: str) -> FollowSettings needs { std.sys.Fs } fails { Bad
             else if !code.contains(name) { code.push(name) }
         } else { bad.push(both_ways("code: $f is outside the project", "code: $f projenin dışında")) }
     }
-    for f in files_in(command, root) { if code.any({ c => below(root, c) == below(root, f) }) { bad.push(both_ways("code: $f is the driver; name the files that it tests", "code: $f sürücünün kendisi; onun sınadığı dosyaları yazın")) } }
+    for f in files_in(command, root) { if code.any({ c => is_same(below(root, c), below(root, f)) }) { bad.push(both_ways("code: $f is the driver; name the files that it tests", "code: $f sürücünün kendisi; onun sınadığı dosyaları yazın")) } }
     let not_compared = reasons_of(v.get_view("notCompared"), "notCompared", mut bad)
     let not_played = reasons_of(v.get_view("notPlayed"), "notPlayed", mut bad)
     let broken = broken_of(v.get_view("broken"), root, code, mut bad)
@@ -159,7 +177,7 @@ priv fn broken_of(v: Option<view std.json.Value>, root: str, code: Vec<str>, mut
         if name == "." { bad.push(both_ways("broken.carry: $c has to lie inside the project", "broken.carry: $c projenin içinde olmalı")); continue }
         if !is_file(path) && !is_dir(path) { bad.push(both_ways("broken.carry: there is no $c in $root", "broken.carry: $root içinde $c yok")) }
         // The good file inside the wrong code would test the good code against itself.
-        for f in code { if !outside(below(root, name), below(root, f)) { bad.push(both_ways("broken.carry: $c would put $f over the wrong code; carry only the driver and installed packages", "broken.carry: $c, $f dosyasını hatalı kodun üstüne koyardı; yalnız sürücüyü ve kurulu paketleri taşıyın")) } }
+        for f in code { if is_in(below(root, name), below(root, f)) { bad.push(both_ways("broken.carry: $c would put $f over the wrong code; carry only the driver and installed packages", "broken.carry: $c, $f dosyasını hatalı kodun üstüne koyardı; yalnız sürücüyü ve kurulu paketleri taşıyın")) } }
         carry.push(name)
     }
     .Some(Broken { code: from, carry })

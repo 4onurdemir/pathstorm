@@ -55,18 +55,21 @@ fn Own.folder(o: Own, path: str) needs { std.sys.Fs } fails { Outside, std.sys.I
     std.sys.Fs.make_dir_all(real)?
 }
 /// A link is taken away itself, never what it leads to.
-fn Own.remove(o: Own, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+fn Own.remove(o: Own, path: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
     let real = o.door(path)?
     let kind = match try std.sys.Fs.stat(real) { .Ok(s) => s.kind, .Err(_) => { return } }
-    if kind == .Dir { std.sys.Fs.remove_tree(real)? } else { std.sys.Fs.remove(real)? }
+    if kind != .Dir { std.sys.Fs.remove(real)?; return }
+    if (try std.sys.Fs.remove_tree(real)).is_ok() { return }
+    o.unlock(path)?
+    std.sys.Fs.remove_tree(real)?
 }
-fn Own.link(o: Own, to: str, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+fn Own.link(o: Own, to: str, path: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
     o.remove(path)?
     std.sys.Fs.symlink(to, o.door(path)?)?
 }
 /// Everything of this run goes. True: and it is gone.
-fn Own.close(o: Own) -> bool needs { std.sys.Fs } {
-    if !is_link(o.place) { std.sys.Fs.remove_tree(o.place) ?? () }
+fn Own.close(o: Own) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if !is_link(o.place) { for e in std.sys.Fs.list(o.place) ?? [] { o.remove("${o.place}/${e.name}") ?? () }; std.sys.Fs.remove_tree(o.place) ?? () }
     !(std.sys.Fs.exists(o.place) ?? false)
 }
 
@@ -109,43 +112,13 @@ fn Own.copy_by_system(o: Own, from: str, path: str) needs { std.sys.Fs, std.sys.
     o.copy_in(from, path)?
 }
 
-/// More links than this in a row, or folders in folders, is no project any more.
-const DEEP: u64 = 40
-/// Turns every link in a copy that leads out of it: a link into the project to the same place in the copy, and what lies outside is copied to where
-/// the link stood. Code that runs there with something missing could otherwise do damage in the real place. `root`: the real path of the copy of
-/// `home`; `at`: a folder in it; `from`: what that folder is a copy of, for only there a relative link says what it means.
-fn Own.shut_in(o: Own, home: str, root: str, at: str, from: str, mut left: u64, depth: u64) needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, TooMuch, std.sys.IoError } {
-    if depth > DEEP { fail TooMuch { files: MOST_FILES } }
-    for e in std.sys.Fs.list(at)? {
-        if e.kind == .Dir { o.shut_in(home, root, "$at/${e.name}", "$from/${e.name}", mut left, depth + 1)? }
-        if e.kind != .Symlink { continue }
-        let next = "$at/${e.name}"
-        if stays_inside(root, at, std.sys.Fs.read_link(next)?) { continue }
-        let leads = std.sys.Fs.resolve("$from/${e.name}") catch { std.sys.IoError { .. } => "" }
-        // Into nowhere: there something new could be made.
-        if leads.is_empty() { o.remove(next)?; continue }
-        if is_within(home, leads) { o.link(if leads == home { root.clone() } else { "$root/${std.path.relative(home, leads)}" }, next)?; continue }
-        let files = count_files(leads, left)
-        if files > left { fail TooMuch { files: MOST_FILES } }
-        left -= files
-        o.remove(next)?
-        if !o.clone_in(leads, next)? { o.copy_by_system(leads, next)? }
-        if is_dir(next) { o.shut_in(home, root, next, leads, mut left, depth + 1)? }
-    }
-}
-/// By its words alone, without asking the disk: also a link to packages that are not there yet may stay. `..` behind another link could lead
-/// anywhere, so a link that goes over one is looked at.
-priv fn stays_inside(root: str, at: str, to: str) -> bool needs { std.sys.Fs } {
-    if std.path.is_abs(to) { return false }
-    let here = at.clone()
-    for part in to.split("/") {
-        if part.is_empty() || part == "." { continue }
-        here = if part == ".." { std.path.parent(here) ?? "/" } else { "$here/$part" }
-        if !is_within(root, here) || is_link(here) { return false }
-    }
-    true
-}
 /// Where `name` is in the copy, when no link leads out of it any more.
 fn Own.place_in(o: Own, root: str, name: str) -> str needs { std.sys.Fs } fails { Outside, std.sys.IoError } { o.door(std.sys.Fs.resolve("$root/$name")?)? }
-@derive(Copy)
-pub struct TooMuch { pub files: u64 }
+/// A copy has the rights of what was copied, and in a folder that may not be written to nothing can be changed or removed. Links are not followed.
+fn Own.unlock(o: Own, path: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
+    let real = o.door(path)?
+    if std.os.target() is .Windows || is_link(real) { return }
+    let cmd = std.sys.command("chmod")
+    for a in ["-R", "u+rwX", "--", real.clone()] { std.sys.arg(mut cmd, a) }
+    let _ = std.sys.run_bytes(cmd, 0)?
+}

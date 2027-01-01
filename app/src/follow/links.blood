@@ -1,0 +1,69 @@
+/// No link leads out of a copy. Code that runs there with something missing could otherwise do damage in the place behind the link.
+/// A link into the project leads to the same place in the copy, and what lies outside is copied to where the link stood.
+namespace pathstorm.follow
+
+/// What may still be copied.
+@derive(Copy)
+priv struct Room { files: u64, bytes: u64 }
+/// `link`: behind it there is too much. Empty: in the project itself. `megabytes` is 0 if there are too many files.
+@derive(Eq)
+pub struct TooMuch { pub link: str, pub files: u64, pub megabytes: u64 }
+/// A place of the user's, and where in our folder its copy is.
+priv struct Pair { real: str, copy: str }
+
+/// `root`: the real path of the copy of `home`. `names`: what has just been copied into it.
+fn Own.shut_in(o: Own, home: str, root: str, names: Vec<str>, mut room: Room) needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, TooMuch, std.sys.IoError } {
+    let pairs: Vec<Pair> = [Pair { real: home.clone(), copy: root.clone() }]
+    for n in names { o.shut_entry(mut pairs, 0, "/$n", mut room)? }
+    // What came in from outside has links of its own. No place comes in twice, so links that lead in a circle come to an end.
+    let i: u64 = 1
+    while i < pairs.len() { o.shut_entry(mut pairs, i, "", mut room)?; i += 1 }
+}
+/// `way`: from the top of the pair `i`.
+priv fn Own.shut_entry(o: Own, mut pairs: Vec<Pair>, i: u64, way: str, mut room: Room) needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, TooMuch, std.sys.IoError } {
+    let here = "${pairs[i].copy}$way"
+    let .Ok(found) = try std.sys.Fs.stat(here) else { return }
+    if found.kind == .Dir {
+        if found.mode & 128 == 0 { o.unlock(here)? }
+        for e in std.sys.Fs.list(here)? { if e.kind == .Dir || e.kind == .Symlink { o.shut_entry(mut pairs, i, "$way/${e.name}", mut room)? } }
+        return
+    }
+    if found.kind != .Symlink || stays_inside(pairs[i].copy, here, std.sys.Fs.read_link(here)?) { return }
+    // Only there a relative link says what it means.
+    let .Ok(leads) = try std.sys.Fs.resolve("${pairs[i].real}$way") else {
+        // Into nowhere, or to itself: there something new could be made.
+        o.remove(here)?
+        return
+    }
+    for p in pairs { if is_within(p.real, leads) { o.link("${p.copy}${leads[p.real.len()..]}", here)?; return } }
+    o.bring_in(leads, here, mut room)?
+    if is_dir(here) { pairs.push(Pair { real: leads, copy: here }) }
+}
+/// Puts what lies outside of the project in the place of the link `here`.
+priv fn Own.bring_in(o: Own, leads: str, here: str, mut room: Room) needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside, TooMuch, std.sys.IoError } {
+    let kind = std.sys.Fs.stat(leads)?.kind
+    // The folder for temporary files: our copy lies in it, and nothing in it belongs to the project.
+    if is_within(leads, o.place) { o.remove(here)?; o.folder(here)?; return }
+    if kind == .Other { o.remove(here)?; return }
+    let files = count_files(leads, room.files)
+    if files > room.files { fail TooMuch { link: leads.clone(), files: MOST_FILES, megabytes: 0 } }
+    room.files -= files
+    o.remove(here)?
+    if o.clone_in(leads, here)? { return }
+    let bytes = count_bytes(leads)
+    if bytes > room.bytes { fail TooMuch { link: leads.clone(), files, megabytes: bytes / 1_000_000 } }
+    room.bytes -= bytes
+    o.copy_by_system(leads, here)?
+}
+/// By its words alone, without asking the disk: also a link to packages that are not there yet may stay. `..` behind another link could lead
+/// anywhere, so a link that goes over one is looked at. `here`: the link, below `top`.
+priv fn stays_inside(top: str, here: str, to: str) -> bool needs { std.sys.Fs } {
+    if std.path.is_abs(to) { return false }
+    let at = std.path.parent(here) ?? "/"
+    for part in to.split("/") {
+        if part.is_empty() || part == "." { continue }
+        at = if part == ".." { std.path.parent(at) ?? "/" } else { "$at/$part" }
+        if !is_within(top, at) || is_link(at) { return false }
+    }
+    true
+}

@@ -51,6 +51,16 @@ test "the good code cannot be carried over the wrong code" {
         assert mistakes_in(tmp.path(), settings_text(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\".\"]}" }))?.contains("carry: . has to lie inside the project")
         assert mistakes_in(tmp.path(), settings_text(Given {}))? == ""
         assert mistakes_in(tmp.path(), settings_text(Given { code: "./driver.mjs", broken: "" }))? == "code: driver.mjs is the driver; name the files that it tests"
+        // The same file under another name: whoever takes lines away from the driver finds only that the driver is needed.
+        let _ = shell(tmp.path(), "ln -s driver.mjs by-link.mjs && ln driver.mjs second.mjs && ln -s code kode")?
+        for name in ["by-link.mjs", "second.mjs", "DRIVER.mjs"] {
+            if !is_file("${tmp.path()}/$name") { continue }
+            std.test.assert_msg(mistakes_in(tmp.path(), settings_text(Given { code: name.clone(), broken: "" }))?.contains("is the driver; name the files that it tests"), name)
+        }
+        for name in ["kode", "CODE"] {
+            if !is_dir("${tmp.path()}/$name") { continue }
+            std.test.assert_msg(mistakes_in(tmp.path(), settings_text(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\"$name\"]}" }))?.contains("would put code/pay.mjs over the wrong code"), name)
+        }
     }
 }
 

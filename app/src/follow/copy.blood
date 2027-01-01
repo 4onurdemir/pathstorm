@@ -12,17 +12,17 @@ const MOST_BYTES: u64 = 1_500_000_000
 /// Neither history nor our own results are code.
 const LEFT_BEHIND: str = ".git .pathstorm"
 
-/// Counting stops behind `most`. Links are not followed.
+/// Files and folders. Counting stops behind `most`. Links are not followed.
 priv fn count_files(path: str, most: u64) -> u64 needs { std.sys.Fs } {
-    let n: u64 = 0
+    let n: u64 = 1
     for e in std.sys.Fs.list(path) ?? [] {
         if n > most { return n }
-        n += if e.kind == .Dir { count_files("$path/${e.name}", most) } else { 1 }
+        n += if e.kind == .Dir { count_files("$path/${e.name}", most - std.num.min(n, most)) } else { 1 }
     }
     n
 }
 priv fn count_bytes(path: str) -> u64 needs { std.sys.Fs } {
-    let n: u64 = 0
+    let n: u64 = if (try std.sys.Fs.stat(path)) is .Ok(s) && s.kind == .File { s.len } else { 0 }
     for e in std.fs_ops.walk_dir(path) ?? [] { if !e.is_dir && (try std.sys.Fs.stat(e.path)) is .Ok(s) { n += s.len } }
     n
 }
@@ -39,23 +39,26 @@ priv fn copy_project(own: Own, home: str, target: str) -> Option<Doubt> needs { 
     copy_entries(own, home, names, target)?
 }
 priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside } {
-    let files: u64 = 0
-    for n in names { files += count_files("$home/$n", MOST_FILES) }
-    if files > MOST_FILES { return .Some(.TooMuchToCopy { files: MOST_FILES, megabytes: 0 }) }
+    let room = Room { files: MOST_FILES, bytes: MOST_BYTES }
     try {
+        for n in names {
+            let files = count_files("$home/$n", room.files)
+            if files > room.files { fail TooMuch { link: "", files: MOST_FILES, megabytes: 0 } }
+            room.files -= files
+        }
         let rest: Vec<str> = []
         for n in names { if !own.clone_in("$home/$n", "$target/$n")? { rest.push(n.clone()) } }
         // What is left costs its bytes.
-        let bytes: u64 = 0
-        for n in rest { bytes += count_bytes("$home/$n") }
-        if bytes > MOST_BYTES { return .Some(.TooMuchToCopy { files, megabytes: bytes / 1_000_000 }) }
+        for n in rest {
+            let bytes = count_bytes("$home/$n")
+            if bytes > room.bytes { fail TooMuch { link: "", files: MOST_FILES - room.files, megabytes: (MOST_BYTES - room.bytes + bytes) / 1_000_000 } }
+            room.bytes -= bytes
+        }
         for n in rest { own.copy_by_system("$home/$n", "$target/$n")? }
-        let left = MOST_FILES - files
-        let root = std.sys.Fs.resolve(target)?
-        own.shut_in(home, root, root, home, mut left, 0)?
+        own.shut_in(home, std.sys.Fs.resolve(target)?, names, mut room)?
         .None
     } catch {
-        TooMuch { files } => .Some(.TooMuchToCopy { files, megabytes: 0 })
+        TooMuch { link, files, megabytes } => .Some(.TooMuchToCopy { link, files, megabytes })
         std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" })
         _ => ?
     }

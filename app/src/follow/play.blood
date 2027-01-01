@@ -62,7 +62,7 @@ priv fn contents_of(folder: str) -> Map<str, str> needs { std.sys.Fs } {
     }
     all
 }
-priv fn empty(own: Own, folder: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+priv fn empty(own: Own, folder: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
     own.remove(folder)?
     own.folder(folder)?
 }
