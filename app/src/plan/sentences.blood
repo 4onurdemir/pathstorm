@@ -35,7 +35,12 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         },
         .StopsStep { step } => {
             let name = n.step_called(step)
-            both("an entry of \"$name\" asks for the value after the last one of its list, so nobody knows what the product does then; give the last value an entry of its own", "\"$name\" için bir kayıt, listesinin son değerinden sonrasını istiyor; ürünün o zaman ne yaptığını kimse bilmiyor. Son değere kendi kaydını yaz")
+            both("an entry of \"$name\" asks for the value after the last one of its list, so nobody knows what the product does then; give the list one more value, or the last value an entry of its own", "\"$name\" için bir kayıt, listesinin son değerinden sonrasını istiyor; ürünün o zaman ne yaptığını kimse bilmiyor. Listeye bir değer daha ekle ya da son değere kendi kaydını yaz")
+        },
+        .Unspoken { step, line } => {
+            let x = n.plan.promises[line]
+            let name = n.step_called(step)
+            both("${x.promise} (line ${x.source.line}) breaks if the process dies inside \"$name\" after the notes counted it and before the write, and the plan doesn't say if anything goes out there; name what goes out as its answer, or say in \"together\" why nothing does", "süreç \"$name\" içinde, notlar onu saydıktan sonra ve yazmadan önce ölürse ${x.promise} (satır ${x.source.line}) bozuluyor; plan orada dışarıya bir şey gidip gitmediğini söylemiyor. Gideni adımın cevabı olarak yaz, hiçbir şey gitmiyorsa nedenini \"together\" içine yaz")
         },
         .StopsNote { line } => {
             let s = n.plan.lines[line].source
@@ -128,6 +133,10 @@ pub fn Numbers.assumed(n: Numbers, look: Look) -> Vec<Sentence> {
     if loose != "" && !n.promises.is_empty() { all.push(both("these serve no promise, says the data, so nobody asked if a mistake in them breaks one: $loose", "veriye göre şunlar hiçbir söze hizmet etmiyor, içlerindeki bir yanlış söz bozar mı diye sorulmadı: $loose")) }
     if !p.words.is_empty() { all.push(both("the names in this text are those that the plan file gives its steps and facts (\"words\"); nobody compared them with the plan", "bu metindeki adlar, plan dosyasının adımlara ve olgulara verdiği adlar (\"words\"); planla karşılaştırılmadı")) }
     let granted = n.granted(look)
+    for (step, line) in look.lost {
+        let x = p.promises[line]
+        all.push(both("${x.promise} (line ${x.source.line}) breaks if the process dies while \"${n.step_called(step)}\" happens, before the product writes anything; the plan names no answer there, so nobody was told that it worked", "süreç \"${n.step_called(step)}\" olurken, ürün daha bir şey yazmadan ölürse ${x.promise} (satır ${x.source.line}) bozuluyor; plan orada cevap yazmıyor, yani kimseye oldu denmedi"))
+    }
     for g in granted { let steps = std.text.join(["\"$s\"" for s in g.steps], ", "); all.push(both("${g.place.en}, $steps: ${g.what.en}", "${g.place.tr}, $steps: ${g.what.tr}")) }
     all
 }
@@ -140,7 +149,7 @@ priv fn Numbers.granted(n: Numbers, look: Look) -> Vec<Granted> {
             // The wrong answers don't touch this, and no death tears it from the answer. So it is the best place to hide what the product does itself.
             if n.product[r.step] && !r.next.is_empty() {
                 let names = std.text.join([n.slot_called(g.slot) for g in r.next], ", ")
-                grant(mut granted, place, both("this changes outside, because of the answer, and the product doesn't write it: $names", "şunlar dışarıda, cevap yüzünden değişir, ürün yazmaz: $names"), step)
+                grant(mut granted, place, both("this changes outside, because of what goes out at this step, and the product doesn't write it: $names", "şunlar dışarıda, adımda dışarıya giden yüzünden değişir, ürün yazmaz: $names"), step)
             }
             continue
         }
@@ -156,8 +165,10 @@ priv fn Numbers.granted(n: Numbers, look: Look) -> Vec<Granted> {
         if rules.is_empty() || rules.any({ r => !n.rules[r].is_quiet() }) { continue }
         for r in rules { grant(mut granted, place_of_source(n.rules[r].source), both("the data says only that nothing happens", "veri yalnız hiçbir şey olmadığını söylüyor"), n.step_called(n.rules[r].step)) }
     }
-    for (step, line) in look.silent {
-        grant(mut granted, place_of_source(n.plan.lines[line].source), both("the notes count this step, but it has no answer, so no death comes between what they count and the write", "notlar bu adımı sayıyor ama adımın cevabı yok, yani sayılan şey ile yazma arasına ölüm denenmedi"), n.step_called(step))
+    for (step, rule, slot) in look.ends {
+        let last = n.slots[slot].values[n.slots[slot].values.len() - 1]
+        let fact = n.slot_called(slot)
+        grant(mut granted, place_of_source(n.rules[rule].source), both("this happens no more once $fact is ${called_value(n.plan.words, last, .En)}, because its list ends there, so nobody tried what comes after that", "$fact ${called_value(n.plan.words, last, .Tr)} olunca bu bir daha olmuyor, çünkü listesi orada bitiyor; sonrası denenmedi"), n.step_called(step))
     }
     let moments: Vec<Joined> = [Joined { rules: [r.id], facts: [g.slot for g in r.next] } for r in n.rules if r.next.len() > 1]
     moments.append_cloned(look.joined)
@@ -165,7 +176,11 @@ priv fn Numbers.granted(n: Numbers, look: Look) -> Vec<Granted> {
         let names = std.text.join([n.slot_called(f) for f in j.facts], ", ")
         let numbers = std.text.join(once([n.rules[r].source.number.clone() for r in j.rules]), " + ")
         let lines = std.text.join(once(["${n.rules[r].source.line}" for r in j.rules]), ", ")
-        grant(mut granted, both("$numbers (line $lines)", "$numbers (satır $lines)"), both("$names are written in one moment, all or nothing", "$names tek anda yazılır, ya hepsi ya hiçbiri"), n.step_called(n.rules[j.rules[0]].step))
+        let step = n.rules[j.rules[0]].step
+        let breaks: Vec<u64> = if look.torn.find({ t => t.0 == step }) is .Some(t) { t.1.clone() } else { [] }
+        let broken = std.text.join(once([n.plan.promises[l].promise.clone() for l in breaks]), ", ")
+        let more = if broken == "" { both("", "") } else { both("; a death between them would break $broken", "; araya ölüm girerse bozulan söz: $broken") }
+        grant(mut granted, both("$numbers (line $lines)", "$numbers (satır $lines)"), both("$names are written in one moment, all or nothing${more.en}", "$names tek anda yazılır, ya hepsi ya hiçbiri${more.tr}"), n.step_called(step))
     }
     granted
 }

@@ -1,0 +1,29 @@
+{
+ "name": "refund",
+ "doc": "refund.md",
+ "dies": {"forgets": []},
+ "types": {"facts": {"order": {"values": ["Open", "Wanted", "Refunded"], "start": "Open"}, "sent": {"values": ["None", "Once"], "start": "None"}}, "notes": {"back": {"values": ["Never", "Once", "Twice"], "start": "Never"}, "cancelled": {"values": [false, true], "start": false}}, "answers": {"Nothing": {}, "Noted": {}, "Already": {}, "BankAsked": {}}},
+ "steps": [
+  {"name": "CustomerCancels", "by": "Others", "answers": ["Noted", "Already"], "source": {"number": "AC1", "line": 3}},
+  {"name": "WorkerRuns", "by": "Product", "answers": ["BankAsked"], "source": {"number": "AC2", "line": 4}},
+  {"name": "ManagerRefunds", "by": "Others", "answers": ["BankAsked", "Already"], "source": {"number": "AC4", "line": 5}}],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P2"], "entries": [
+   {"step": "CustomerCancels", "status": {"order": "Open"}, "response": "Noted", "next": {"order": "Wanted"}, "first": "write", "source": {"number": "AC1", "line": 3}}]},
+  {"criterion": "AC2", "promises": ["P2"], "entries": [
+   {"step": "WorkerRuns", "status": {"order": "Wanted"}, "response": "BankAsked", "next": {"order": "Refunded"}, "source": {"number": "AC2", "line": 4}},
+   {"step": "WorkerRuns", "status": {"order": ["Open", "Refunded"]}, "source": {"number": "AC2", "line": 4}}]},
+  {"criterion": "AC4", "promises": ["P1"], "entries": [
+   {"step": "ManagerRefunds", "status": {"order": "Open"}, "response": "BankAsked", "next": {"order": "Refunded"}, "first": "write", "source": {"number": "AC4", "line": 5}}]},
+  {"criterion": "AC5", "entries": [
+   {"step": "ManagerRefunds", "status": {"order": {"not": "Open"}}, "response": "Already", "source": {"number": "AC5", "line": 6}},
+   {"step": "CustomerCancels", "status": {"order": {"not": "Open"}}, "response": "Already", "source": {"number": "AC5", "line": 6}}]}],
+ "others": [
+  {"step": "WorkerRuns", "status": {"order": "Wanted"}, "next": {"sent": {"after": "sent"}}, "source": {"number": "AC2", "line": 4}}],
+ "notes": [
+  {"steps": ["CustomerCancels"], "next": {"cancelled": true}, "source": {"number": "P2", "line": 8}},
+  {"steps": ["WorkerRuns", "ManagerRefunds"], "response": "BankAsked", "next": {"back": {"after": "back"}}, "source": {"number": "P1", "line": 7}}],
+ "promises": [
+  {"promise": "P1", "when": "Always", "never": {"back": "Twice"}, "source": {"number": "P1", "line": 7}},
+  {"promise": "P2", "when": "InTheEnd", "never": {"order": "Open", "cancelled": true}, "source": {"number": "P2", "line": 8}}]
+}

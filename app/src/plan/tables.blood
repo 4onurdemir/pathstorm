@@ -159,7 +159,10 @@ pub fn World.work(mut w: World, n: Numbers, table: u64, facts: u64) -> Outcome {
             if r.criterion.is_none() { world[g.slot] = v } else { own[g.slot] = v }
         }
     }
-    let (dies_answered, dies_wrote) = if n.forgets.is_some() && form != SILENT && after != world { deaths(here) } else { (false, false) }
+    // Two things happen here if the product answers, or if something changes outside, before the product writes or because of it.
+    // A plan that forgets to name the answer must not hide the death between the two.
+    let two_things = form != SILENT || world != now || n.unspoken
+    let (dies_answered, dies_wrote) = if n.forgets.is_some() && two_things && after != world { deaths(here, form == SILENT && !n.product[step]) } else { (false, false) }
     let to = w.facts.id(after.clone())
     if n.forgets.is_none() { return .Goes(Deed { reply: w.replies.id(move reply), after: to, answered: to, wrote: to, dies_answered, dies_wrote }) }
     // On a step of others their change comes first, and it stays. On a step of the product it follows from the answer: without the answer it doesn't happen.
@@ -167,10 +170,11 @@ pub fn World.work(mut w: World, n: Numbers, table: u64, facts: u64) -> Outcome {
     .Goes(Deed { reply: w.replies.id(move reply), after: to, answered: w.facts.id(forgotten(n, world)), wrote, dies_answered, dies_wrote })
 }
 /// The deaths between the answer and the writes. One is left out only if every entry of the product here rules it out.
-priv fn deaths(here: Vec<view Rule>) -> (bool, bool) {
+/// `came`: others have done their part, and nobody waits for an answer. Then there is nothing left to miss behind the write.
+priv fn deaths(here: Vec<view Rule>, came: bool) -> (bool, bool) {
     let own = [r.tears for r in here if r.criterion.is_some()]
     if own.all({ t => t == .Never }) { return (false, false) }
-    (!own.all({ t => t == .Only(.Write) }), !own.all({ t => t == .Only(.Answer) }))
+    (!own.all({ t => t == .Only(.Write) }), !came && !own.all({ t => t == .Only(.Answer) }))
 }
 
 /// Where this move of the table leads. `kind` 0: the whole step. 1: a death after the answer. 2: a death after the write.

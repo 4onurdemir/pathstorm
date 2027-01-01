@@ -97,9 +97,11 @@ priv fn Say.turn(s: Say, t: Turn) -> str {
     changed.append_move(s.changes(t.from.notes, t.to.notes))
     let parts: Vec<str> = ["${s.name(h.name)}: ${s.value(h.value)}" for h in t.answer.parts]
     let answer = "\"${s.name(t.answer.name)}${if parts.is_empty() { "" } else { " (${std.text.join(parts, ", ")})" }}\""
-    let all: Vec<str> = if t.move_.stop == .Some(.AfterAnswer) { [s.pick("the product answers $answer, and the process dies before it writes", "ürün $answer cevabını veriyor, süreç daha yazamadan ölüyor")] }
-        else if t.move_.stop == .Some(.AfterWrite) { [s.pick("the product writes, and the process dies before it answers", "ürün yazıyor, süreç daha cevap veremeden ölüyor")] }
-        else if t.answer.name != s.plan.answers[0].name { [s.pick("the product answers $answer", "ürün $answer cevabını veriyor")] } else { [] }
+    let silent = t.answer.name == s.plan.answers[0].name
+    let all: Vec<str> = if t.move_.stop == .Some(.AfterAnswer) && silent { [s.pick("what it does outside is done, and the process dies before the product writes", "dışarıdaki işi oldu, süreç daha ürün yazamadan ölüyor")] }
+        else if t.move_.stop == .Some(.AfterAnswer) { [s.pick("the product answers $answer, and the process dies before it writes", "ürün $answer cevabını veriyor, süreç daha yazamadan ölüyor")] }
+        else if t.move_.stop == .Some(.AfterWrite) { [s.pick("the product writes, and the process dies before anything goes out", "ürün yazıyor, süreç daha dışarıya bir şey gidemeden ölüyor")] }
+        else if !silent { [s.pick("the product answers $answer", "ürün $answer cevabını veriyor")] } else { [] }
     all.append_move(changed)
     if all.is_empty() { all.push(s.pick("nothing changes", "hiçbir şey değişmiyor")) }
     "${if t.move_.step == DIES { s.pick("The process dies", "Süreç ölüyor") } else { s.name(t.move_.step) }}: ${std.text.join(all, "; ")}"

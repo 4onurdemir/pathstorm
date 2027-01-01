@@ -14,6 +14,8 @@ pub enum Doubt {
     NotTried { case: u64 },
     /// A list ends too early for an entry of this step, so nobody knows what the product does there.
     StopsStep { step: u64 },
+    /// This line of a promise breaks if the process dies inside this silent step, after the notes counted it. The plan doesn't say if anything goes out there.
+    Unspoken { step: u64, line: u64 },
     /// The same for this line of the notes, so nobody knows the real value of its note.
     StopsNote { line: u64 },
     /// The walk reached no end, so nobody checked this line about it.
@@ -80,6 +82,8 @@ pub fn World.examine(mut w: World, n: Numbers, limit: u64) -> Exam {
     for line in e.look.stuck_lines { e.doubts.push(.StopsNote { line }) }
     // What a plan proves is a question only if its walk found nothing.
     if found { return e }
+    if !e.look.silent.is_empty() { ask_silent_steps(n, limit, mut e) }
+    if n.forgets.is_some() { for step in p.walked { if n.writes_several(step) || e.look.joined.any({ j => n.rules[j.rules[0]].step == step }) { e.look.torn.push((step, w.breaks_if_torn(n, p, step, limit))) } } }
     if !e.walk.ended { for line in 0..n.promises.len() { if n.promises[line].when == .InTheEnd { e.doubts.push(.NoEnd { line }) } } }
     // Behind its limit the walk can still come to an entry that it didn't use yet.
     if !e.walk.stopped { for rule in 0..n.rules.len() { if !e.look.used[rule] { e.doubts.push(.Unused { rule }) } } }
@@ -92,6 +96,25 @@ pub fn World.examine(mut w: World, n: Numbers, limit: u64) -> Exam {
     e
 }
 
+/// The notes count a step that names no answer. If what they count went out, a death can come between it and the write. So that is tried as well, and a promise that breaks only then is a reason.
+priv fn ask_silent_steps(n: Numbers, limit: u64, mut e: Exam) {
+    let m = Numbers { unspoken: true, ..n.clone() }
+    let w = World.of(m)
+    let p = Product.of(m, [s for s in 0..m.product.len()], m.cases)
+    let walk = w.walk(m, p, limit, false)
+    if walk.stopped && !e.walk.stopped { e.doubts.push(.Stopped { limit }) }
+    for b in walk.breaks {
+        for act in walk.way(b.at) {
+            let step: Option<u64> = match act { .Answers(s) | .Writes(s) => .Some(s), .Does(_) | .Dies => .None }
+            let .Some(s) = step else { continue }
+            if !e.look.silent.contains(s) { continue }
+            // What others do by themselves they do also if the product dies. Nobody answered them, so nobody was told that it worked.
+            if !n.product[s] { if !e.look.lost.contains((s, b.line)) { e.look.lost.push((s, b.line)) }; continue }
+            let doubt = Doubt.Unspoken { step: s, line: b.line }
+            if !e.doubts.contains(doubt) { e.doubts.push(doubt) }
+        }
+    }
+}
 /// Walks the plan without this criterion. It counts if this walk finds something wrong.
 priv fn World.leave_out(mut w: World, n: Numbers, p: Product, criterion: u64, limit: u64, mut e: Exam, mut proved: Proved) {
     let tables = w.tables.len()

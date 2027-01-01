@@ -13,6 +13,9 @@ pub struct PlanShown {
     /// What people call the names of the plan.
     @std.Json(omit_empty)
     pub words: Vec<pathstorm.plan.Called> = []
+    /// The answer that means "nothing".
+    @std.Json(omit_empty)
+    pub silence: str = ""
     /// What the data says for each sentence.
     @std.Json(omit_empty)
     pub tried: Vec<pathstorm.plan.Reading> = []
@@ -41,7 +44,7 @@ fn plan_sheet(shown: PlanShown, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     if r.situations > 0 { sheet.lead.push(lang.say("${r.situations} different situations were looked at.", "${r.situations} ayrı duruma bakıldı.")) }
     let n = r.findings.len()
     if n > 1 { sheet.lead.push(lang.say("$n things were found. One does not hide another, so all of them are here.", "$n şey bulundu. Biri ötekini gizlemesin diye hepsi burada.")) }
-    let say = Telling { sentences: shown.sentences.clone(), words: shown.words.clone(), lang }
+    let say = Telling { sentences: shown.sentences.clone(), words: shown.words.clone(), silence: shown.silence.clone(), lang }
     for f in r.findings { for b in say.finding(f) { sheet.blocks.push(b.clone()) } }
     // A mistake that no promise forbids is a gap in the promises. There can be dozens, so only their number stands there until somebody opens them.
     if !r.unforbidden.is_empty() { sheet.blocks.push(.Folded { title: pathstorm.plan.loose_text(r.unforbidden.len(), lang), items: [u.answer.text(lang) for u in r.unforbidden] }) }
@@ -70,7 +73,7 @@ pub fn plan_verdict(word: pathstorm.plan.Word, lang: pathstorm.plan.Lang) -> (st
 }
 
 /// How the steps of a plan are told: with its sentences, and with what people call its names.
-struct Telling { sentences: Vec<Said>, words: Vec<pathstorm.plan.Called>, lang: pathstorm.plan.Lang }
+struct Telling { sentences: Vec<Said>, words: Vec<pathstorm.plan.Called>, silence: str = "", lang: pathstorm.plan.Lang }
 pub fn Telling.name(s: Telling, name: str) -> str { pathstorm.plan.called(s.words, name) }
 pub fn Telling.value(s: Telling, v: pathstorm.plan.Value) -> str { pathstorm.plan.called_value(s.words, v, s.lang) }
 fn Telling.source(s: Telling, source: pathstorm.plan.Source) -> str { source_shown(source, s.sentences, s.lang) }
@@ -134,7 +137,8 @@ fn Telling.step(s: Telling, t: pathstorm.plan.Turn, mut seen: Vec<str>) -> Step 
     let notes: Vec<str> = []
     let raw: Vec<str> = [t.move_.step.clone()]
     let answer = s.answer(t.answer)
-    if !answer.is_empty() { notes.push(s.lang.say("answer: $answer", "cevap: $answer")); raw.push(answer_raw(t.answer)) }
+    let silent = t.answer.name == s.silence
+    if !answer.is_empty() && !silent { notes.push(s.lang.say("answer: $answer", "cevap: $answer")); raw.push(answer_raw(t.answer)) }
     for (before, after) in [(t.from.facts.clone(), t.to.facts.clone()), (t.from.notes.clone(), t.to.notes.clone())] {
         for h in after {
             if pathstorm.plan.value_in(before, h.name) is .Some(old) && old != h.value {
@@ -148,7 +152,8 @@ fn Telling.step(s: Telling, t: pathstorm.plan.Turn, mut seen: Vec<str>) -> Step 
         notes.push(s.source(x))
         seen.push(x.number.clone())
     }
-    Step { text: s.move_words(t.move_.step, t.move_.stop), notes, raw: std.text.join(raw, " · ") }
+    let text = if silent && t.move_.stop == .Some(.AfterAnswer) { s.lang.say("${s.name(t.move_.step)}: what it does outside is done, and the process dies before anything is written", "${s.name(t.move_.step)}: dışarıdaki işi oldu, ama süreç hiçbir şey yazamadan ölür") } else { s.move_words(t.move_.step, t.move_.stop) }
+    Step { text, notes, raw: std.text.join(raw, " · ") }
 }
 
 /// "Paid (amount: 5, key: k1)"
@@ -164,7 +169,7 @@ pub fn Telling.move_words(s: Telling, name: str, stop: Option<pathstorm.plan.Sto
     let step = s.name(name)
     match stop {
         .Some(.AfterAnswer) => lang.say("$step: the answer is out, and the process dies before anything is written", "$step: cevap gitti, ama süreç hiçbir şey yazamadan ölür"),
-        .Some(.AfterWrite) => lang.say("$step: everything is written, and the process dies before the answer goes out", "$step: her şey yazıldı, ama süreç cevabı veremeden ölür"),
+        .Some(.AfterWrite) => lang.say("$step: everything is written, and the process dies before anything goes out", "$step: her şey yazıldı, ama dışarıya hiçbir şey gitmeden süreç ölür"),
         .None => step,
     }
 }

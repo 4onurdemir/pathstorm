@@ -25,7 +25,7 @@ fn plan_try(file: str, long: bool, lang: pathstorm.plan.Lang) -> Outcome needs {
         let result = pathstorm.plan.explore_plan(plan, folder_of(file), if long { FAR } else { pathstorm.plan.Limits {} })?
         let code = match result.word { .Holds => OK, .Unsure => UNSURE, _ => FOUND }
         let text = pathstorm.plan.plan_text(result, plan, doc, lang, long)
-        Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), tried: plan.readings(), result }) }
+        Outcome { code, text, json: std.json.encode(pathstorm.page.PlanShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), silence: plan.answers[0].name.clone(), tried: plan.readings(), result }) }
     } catch { pathstorm.plan.BadPlan { .. } => bad_plan(file, lang) }
 }
 

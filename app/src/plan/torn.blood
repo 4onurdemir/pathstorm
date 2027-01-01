@@ -1,0 +1,52 @@
+/// "Written in one moment, all or nothing" is something that the plan believes. Here it is asked what happens if it isn't so.
+namespace pathstorm.plan
+
+/// Does an entry of this step change several facts that outlive the process?
+pub fn Numbers.writes_several(n: Numbers, step: u64) -> bool { n.rules.any({ r => r.step == step && r.criterion.is_some() && r.next.len() > 1 }) }
+
+/// Every situation in which the process can die with only a part of the facts of this step written: one of them, or all but one.
+/// The others have done their part, or not; people have heard the answer, or not.
+priv fn World.torn_places(mut w: World, n: Numbers, p: Product, step: u64, id: u64) -> Vec<u64> {
+    let table = p.tables[step]
+    let .Goes(d) = w.deed(n, table, w.facts_of[id]) else { return [] }
+    let now = w.facts.at(w.facts_of[id]).to_vec()
+    let world = now.clone()
+    let own: Vec<(u64, u64)> = []
+    for r in w.tables[table].here(now) {
+        for g in r.next {
+            let .Some(v) = value_of(now, g.give, n.slots[g.slot]) else { continue }
+            if r.criterion.is_none() { world[g.slot] = v } else if v != now[g.slot] && !own.contains((g.slot, v)) { own.push((g.slot, v)) }
+        }
+    }
+    if own.len() < 2 { return [] }
+    let bases: Vec<Vec<u64>> = if world == now || !n.product[step] { [world] } else { [world, now] }
+    let places: Vec<u64> = []
+    for base in bases { for (alone, _) in own { for only in [true, false] {
+        let facts = base.clone()
+        for (slot, v) in own { if (slot == alone) == only { facts[slot] = v } }
+        let left = w.facts.id(forgotten(n, facts))
+        for reply in [d.reply, SILENT] { if w.noted(n, id, step, reply, left) is .To(next) && !places.contains(next) { places.push(next) } }
+    } } }
+    places
+}
+/// The lines of the promises that break if a death can come between the facts that this step writes. Nothing breaks without that, or nobody would ask.
+pub fn World.breaks_if_torn(mut w: World, n: Numbers, p: Product, step: u64, limit: u64) -> Vec<u64> {
+    let acts = p.acts(n)
+    let lines: Vec<u64> = []
+    let list: Vec<u64> = [w.start]
+    w.walks += 1
+    w.walked[w.start] = w.walks
+    let i: u64 = 0
+    while i < list.len() && list.len() < limit {
+        let id = list[i]
+        i += 1
+        let broken = w.broken(n, p, id)
+        for line in broken { if !lines.contains(line) { lines.push(line) } }
+        if !broken.is_empty() { continue }
+        let next = w.torn_places(n, p, step, id)
+        for act in acts { if w.after(n, p, id, act) is .To(to) { next.push(to) } }
+        for to in next { if w.walked[to] != w.walks { w.walked[to] = w.walks; list.push(to) } }
+    }
+    lines.sort()
+    lines
+}
