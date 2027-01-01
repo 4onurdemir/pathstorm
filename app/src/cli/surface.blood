@@ -49,14 +49,14 @@ pub service Work {
 }
 
 /// The real thing.
-pub layer Work.Live: Work needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
+pub layer Work.Live: Work needs { pathstorm.holds.World } {
     fn run(order: Order) -> Outcome {
         match order.job {
             .Plan { file, long, status, init } => {
                 if init { plan_init(file, order.lang) } else if status { plan_status(file, here(), order.lang) } else { plan_try(file, long, order.lang) }
             }
             .Follow { .. } => not_yet("follow", order.lang),
-            .Holds { .. } => not_yet("holds", order.lang),
+            .Holds { settings, only, init } => holds_try(settings, only, init, order.lang),
         }
     }
 }

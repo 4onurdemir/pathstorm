@@ -1,0 +1,73 @@
+/// The fixed sentences of the result, in English and Turkish.
+namespace pathstorm.holds
+
+pub fn Verdict.name(v: Verdict) -> str { match v { .Held => "held", .NotHeld => "not-held", .Unknown => "unknown" } }
+pub fn Verdict.text(v: Verdict, l: Lang) -> str {
+    match v {
+        .Held => say(l, "HELD, in the orders that were tried", "TUTTU, denenen sıralarda"),
+        .NotHeld => say(l, "DID NOT HOLD", "TUTMADI"),
+        .Unknown => say(l, "UNKNOWN", "BİLMİYORUM"),
+    }
+}
+pub fn Code.text(c: Code, l: Lang) -> str { match c { .Old => say(l, "old code", "eski kod"), .New => say(l, "new code", "yeni kod") } }
+pub fn Kind.text(k: Kind, l: Lang) -> str {
+    match k {
+        .Dies => say(l, "dies and starts again", "ölüp yeniden başlama"),
+        .Twice => say(l, "the same work comes twice", "aynı işin iki kez gelmesi"),
+        .SecondWriter => say(l, "another path writes in between", "başka bir yolun araya girip yazması"),
+        .Expires => say(l, "the lock or lease runs out", "kilidin ya da kiranın süresinin dolması"),
+        .Exhausted => say(l, "the tries are used up", "denemelerin tükenmesi"),
+        .Late => say(l, "the answer comes late", "cevabın geç gelmesi"),
+        .Leftover => say(l, "a record the old version left", "eski sürümün bıraktığı kayıt"),
+    }
+}
+pub fn Reason.key(r: Reason) -> str {
+    match r {
+        .OldNotRed(_) => "oldNotRed",
+        .NewNotGreen(_) => "newNotGreen",
+        .Sample => "sample",
+        .Only => "only",
+        .Important(_) => "important",
+        .Few { .. } => "few",
+        .NoNeighbour => "noNeighbour",
+        .Unclear { .. } => "unclear",
+        .Writers(_) => "writers",
+    }
+}
+pub fn Reason.text(r: Reason, l: Lang) -> str {
+    match r {
+        .OldNotRed(side) => say(l, "the old code was not shown to break: ${side.text(l)}", "eski kodun bozulduğu gösterilemedi: ${side.text(l)}"),
+        .NewNotGreen(side) => say(l, "the breaking order gives no clear answer on the new code: ${side.text(l)}", "hatayı çıkaran sıra yeni kodda net bir cevap vermiyor: ${side.text(l)}"),
+        .Sample => say(l, "this is the example that --init wrote, not your code; put your code in, then take \"sample\" out of the settings", "bu, --init komutunun yazdığı örnek, senin kodun değil; kendi kodunu koy, sonra ayardan \"sample\" satırını çıkar"),
+        .Only => say(l, "only a part of the orders was run", "sıraların yalnız bir kısmı koşuldu"),
+        .Important(what) => say(l, "an important neighbour was not tried: $what", "önemli bir komşu sıra denenmedi: $what"),
+        .Few { did, of } => say(l, "of $of further kinds that can happen here, $did were tried", "burada olabilecek öteki $of türden $did tanesi denendi, en az yarısı gerekir"),
+        .NoNeighbour => say(l, "no neighbouring order was tried", "hiçbir komşu sıra denenmedi"),
+        .Unclear { id, side } => say(l, "\"$id\" gave a sign of trouble that does not count: ${side.text(l)}", "\"$id\" sayılmayan bir sorun işareti verdi: ${side.text(l)}"),
+        .Writers(lines) => say(l, "these lines seem to write the same data and are neither in \"writers\" nor in \"notWriters\": $lines", "şu satırlar aynı veriye yazıyor gibi, ama ne \"writers\" ne \"notWriters\" içinde: $lines"),
+    }
+}
+
+/// One line about an order on one code.
+pub fn Side.text(s: Side, l: Lang) -> str {
+    if s.state == .NotRun { return s.state.text(l) }
+    let parts: Vec<str> = [s.state.text(l)]
+    if s.why is .Some(w) { parts.push(w.text(l)) }
+    if s.seen is .Some(seen) { parts.push(seen.clone()) }
+    if s.work is .Some(work) { parts.push("work $work") }
+    parts.push(s.repeats_text(l))
+    if s.calm is .Some(c) {
+        let seen = if c.seen is .Some(x) { " ($x)" } else { "" }
+        parts.push("${calm_too(l)}: ${c.state.text(l)}$seen")
+    }
+    if s.broken_seen && !(s.state is .Broken | .AlwaysBroken | .NoControl) { parts.push(say(l, "the rule was seen broken in a run that does not count", "sayılmayan bir koşuda kuralın bozulduğu görüldü")) }
+    std.text.join(parts, "; ")
+}
+fn Side.repeats_text(s: Side, l: Lang) -> str {
+    if !s.counts.is_empty() {
+        let parts = std.text.join([ "${c.0.text(l)}: ${c.1}" for c in s.counts ], ", ")
+        return say(l, "runs differ ($parts)", "koşular farklı ($parts)")
+    }
+    if s.state.is_answer() || s.runs > 1 { say(l, "${s.runs} runs alike", "${s.runs} koşu da aynı") } else { say(l, "not repeated", "yinelenmedi") }
+}
+priv fn calm_too(l: Lang) -> str { say(l, "without the disturbance", "araya bir şey girmeden") }

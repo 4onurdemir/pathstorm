@@ -60,7 +60,8 @@ fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome
     }
     let done = Work.run(Order { job, lang })
     let tried = done.code == OK || done.code == FOUND || done.code == UNSURE
-    if init || status || !tried || !is_object(done.json) { return done }
+    // holds keeps its own record and names it in its answer.
+    if init || status || !tried || words.command == "holds" || !is_object(done.json) { return done }
     let .Some(id) = keep_result(project, words.command, file, done) else { return done }
     let how = lang.say("To show this result on a page: pathstorm open $id", "Bu sonucu sayfada göstermek için: pathstorm open $id")
     Outcome { code: done.code, text: "${done.text}\n\n$how", json: with_id(done.json, id) }

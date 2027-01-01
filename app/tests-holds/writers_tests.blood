@@ -1,0 +1,40 @@
+/// Which lines seem to write the same data, and which words cast doubt on "cannot happen".
+namespace pathstorm.holds
+
+test "what writes and what only looks like it" {
+    for line in ["insert into x", "insert   into x", "update x set", "db.save(x)", "db->update (x)", "x::create x", "x.write!", "x.insertmany(", "upsert", "x.delete", "db.saves", "x-update", "truncate table"] { assert writes_something(line) }
+    for line in ["insert x into", "updated", "x_update", "save(x)", "x.saving,", "x.delete;", "deletefrom", "x:create("] { assert !writes_something(line) }
+}
+test "a name counts as a whole word, whatever its case" {
+    for line in ["charge", "a charge.", "charge_id", "my_charge", "x.charge("] { assert names_data(line, ["charge"]) }
+    for line in ["charges", "recharge", "charge2", "", "ch arge"] { assert !names_data(line, ["charge"]) }
+    assert names_data(std.text.lower("ÖDEME yaz"), [std.text.lower("Ödeme")]) && names_data("üücharge x charge", ["charge"])
+}
+test "tests, migrations, packages and descriptions of tables are not live code" {
+    for path in ["src/a.ts", "src/a.PHP", "src/latest.php", "src/contest.ts", "lib/schema.old.ts", "seeder/x.php", "x.sql"] { assert is_live_code(path) }
+    for path in ["src/a.test.ts", "src/a_test.go", "src/a-spec.js", "tests/a.ts", "src/Test/a.php", "vendor/a.php", "a/node_modules/b.js", "a.d.ts", "db/schema.rb", "migrations/1.sql", "readme.md", "Makefile", "src/examples/a.py"] { assert !is_live_code(path) }
+}
+test "a word of the code casts doubt on what was ruled out" {
+    assert word_for(.Expires, "é lease_until = x") == .Some("lease_until") && word_for(.Expires, "a.LockedAt") == .Some("LockedAt") && word_for(.Expires, "leash") == .None
+    assert word_for(.Exhausted, "MAX_RETRIES=3") == .Some("MAX_RETRIES") && word_for(.Exhausted, "retryable") == .None
+    assert word_for(.Late, "onWebhookCall()") == .Some("onWebhookCall") && word_for(.Twice, "retry") == .None
+}
+test "a path that nobody spoke of is found, one with a reason is not" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("writers-")?
+        defer t.close()?
+        let at = t.path()
+        std.sys.Fs.make_dir_all("$at/src/reports")?
+        std.sys.write_text("$at/src/pay.mjs", "charge.save()\n")?
+        std.sys.write_text("$at/src/refund.mjs", "const x = 1\n\nconst c = db.charge\nc.y\nc.delete({ x })\n")?
+        std.sys.write_text("$at/src/reports/list.mjs", "charge.update()\n")?
+        let s = shop_settings("{\"notWriters\": {\"./src/reports\": \"only reads\"}}")?.0
+        assert maybe_writers(s, at) == ["src/refund.mjs:3"]
+        let git = std.sys.command("git")
+        git.args = ["-C", at.clone(), "init", "-q"]
+        let _ = std.sys.Process.run(git)?
+        std.sys.write_text("$at/.gitignore", "src/refund.mjs\n")?
+        assert maybe_writers(s, at).is_empty()
+        assert maybe_writers(shop_settings("{}")?.0, at) == ["src/reports/list.mjs:1"]
+    }
+}

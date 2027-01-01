@@ -1,0 +1,43 @@
+/// Results of `holds` inside the project, one file each. Nothing here is an ok or a proof; it may be deleted at any time.
+namespace pathstorm.holds
+
+/// The tool's folder in a project.
+pub const TOOL_FOLDER: str = ".pathstorm"
+
+/// The nearest folder above that already has results, else the repository, else the folder itself.
+pub fn project_of(folder: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let at = folder.clone()
+    loop {
+        // The home folder holds the tool's own things under the same name.
+        if at != home && is_there(std.path.join(at, TOOL_FOLDER)) { return at }
+        if is_there(std.path.join(at, ".git")) { return at }
+        let above = std.path.parent(at) ?? at.clone()
+        if above == at { return folder.clone() }
+        at = above
+        continue
+    }
+}
+
+/// "2027-01-01T10:20:30.456Z"
+pub fn moment(t: std.time.Timestamp) -> str {
+    let u = std.time.utc(t)
+    let millis = std.num.max(t.ns, 0).to_u64() / MILLI % 1000
+    let out = std.time.format_civil(u, "%Y-%m-%dT%H:%M:%S.")
+    std.text.push_u64_pad_start(mut out, millis, 3, std.text.Char('0'))
+    "${out}Z"
+}
+/// "held-20270101-102030-1a2b"
+pub fn new_run_id(t: std.time.Timestamp) -> str needs { std.sys.Clock, std.sys.Fs } {
+    "held-${std.time.format_civil(std.time.utc(t), "%Y%m%d-%H%M%S")}-${four_letters()}"
+}
+
+/// `project`: its folder.
+pub fn save_result(project: str, id: str, record: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "$project/$TOOL_FOLDER/holds"
+    std.sys.Fs.make_dir_all(folder)?
+    // Results belong to this computer; the test and its settings are what the project keeps.
+    if !is_there("$folder/.gitignore") { std.sys.write_text("$folder/.gitignore", "*\n")? }
+    std.sys.write_text("$folder/$id.json.new", std.json.encode(record))?
+    std.sys.Fs.rename("$folder/$id.json.new", "$folder/$id.json")?
+}

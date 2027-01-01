@@ -1,0 +1,60 @@
+/// Small helpers for texts and files that several parts need.
+namespace pathstorm.holds
+
+/// Characters as the settings file counts them, in units of UTF-16.
+pub fn length(s: str) -> u64 {
+    let n = 0u64
+    for c in s.chars() { let u: u32 = c; n += if u > 0xFFFF { 2 } else { 1 } }
+    n
+}
+/// The first `most` characters.
+pub fn cut(s: str, most: u64) -> str {
+    let out = ""
+    let n = 0u64
+    for c in s.chars() {
+        let u: u32 = c
+        n += if u > 0xFFFF { 2 } else { 1 }
+        if n > most { break }
+        out.push_char(c)
+    }
+    out
+}
+/// Space of every kind that a JavaScript test or settings file may hold.
+priv fn is_space(c: std.text.Char) -> bool { let u: u32 = c; u == 0xFEFF || (u != 0x85 && std.text.is_whitespace(c)) }
+/// Without the space around it.
+pub fn bare(s: str) -> str {
+    let from = s.len()
+    let to = 0u64
+    let at = 0u64
+    for c in s.chars() {
+        let next = at + std.text.from_scalar(c).len()
+        if !is_space(c) { from = std.num.min(from, at); to = next }
+        at = next
+    }
+    if from < to { s[from..to].clone() } else { "" }
+}
+/// The first word, and what stands behind it without the space between.
+pub fn split_word(s: str) -> (str, str) {
+    let at = 0u64
+    for c in s.chars() {
+        if is_space(c) { return (s[..at].clone(), bare(s[at..])) }
+        at += std.text.from_scalar(c).len()
+    }
+    (s.clone(), "")
+}
+
+/// The text of a file; bytes that are no text become a sign for that.
+pub fn read_lossy(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) }
+
+/// What stands at this path, looking through links; a link to nowhere is nothing.
+pub fn kind_at(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let s = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => { return .None } }
+    .Some(s.kind)
+}
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { kind_at(path) is .Some(_) }
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { kind_at(path) is .Some(.Dir) }
+
+/// `path` seen from `folder`, without "." and "..".
+pub fn anchor(folder: str, path: str) -> str { std.path.normalize(std.path.join(folder, path)) }
+/// Is `path` this folder or something below it? Both without "." and "..".
+pub fn is_inside(folder: str, path: str) -> bool { !std.path.relative(folder, path).starts_with("..") }

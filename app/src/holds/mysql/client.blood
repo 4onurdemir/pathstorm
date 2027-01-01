@@ -1,0 +1,134 @@
+/// A very small MySQL client: text queries over the server's own socket file, nothing else. The tool asks the throwaway server about locks with it.
+namespace pathstorm.holds.mysql
+
+/// `seq`: its number within one question and its answer; 0 begins a new question.
+pub struct Packet { pub seq: u8, pub body: Vec<u8> }
+/// Cuts a stream of bytes into packets.
+pub struct Packets { rest: Vec<u8> }
+pub fn Packets.new() -> Packets { Packets { rest: [] } }
+pub fn Packets.push(mut p: Packets, bytes: [u8]) { p.rest.push_bytes(bytes) }
+pub fn Packets.next(mut p: Packets) -> Option<Packet> {
+    if p.rest.len() < 4 { return .None }
+    let size = number_at(p.rest, 0, 3)
+    if p.rest.len() < 4 + size { return .None }
+    let one = Packet { seq: p.rest[3], body: p.rest.view_of()[4..4 + size].to_vec() }
+    p.rest.drop_front(4 + size)
+    .Some(one)
+}
+pub fn Packet.bytes(p: Packet) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_u24_le(p.body.len().to_u32())
+    out.push(p.seq)
+    out.push_bytes(p.body.view_of())
+    out
+}
+
+/// `count` bytes, the lowest first. Missing ones count as 0.
+pub fn number_at(b: Vec<u8>, at: u64, count: u64) -> u64 {
+    let n = 0u64
+    for i in 0..count { if at + i < b.len() { n = n | (b[at + i].to_u64() << (8 * i)) } }
+    n
+}
+/// The place of the next 0 byte.
+pub fn zero_from(b: Vec<u8>, at: u64) -> u64 {
+    let i = at
+    while i < b.len() && b[i] != 0 { i += 1 }
+    i
+}
+priv fn part_of(b: Vec<u8>, from: u64, to: u64) -> Vec<u8> { b.view_of()[std.num.min(from, b.len())..std.num.min(std.num.max(from, to), b.len())].to_vec() }
+pub fn words_at(b: Vec<u8>, from: u64, to: u64) -> str { std.text.from_utf8_lossy(part_of(b, from, to)) }
+
+/// A text with its length in front, and where the next thing begins. `.None`: NULL.
+priv fn text_at(b: Vec<u8>, at: u64) -> (Option<str>, u64) {
+    let first = number_at(b, at, 1)
+    if first == 0xfb { return (.None, at + 1) }
+    let wide: u64 = if first < 0xfb { 0 } else if first == 0xfc { 2 } else if first == 0xfd { 3 } else { 8 }
+    let size = if wide == 0 { first } else { number_at(b, at + 1, wide) }
+    let from = at + 1 + wide
+    (.Some(words_at(b, from, from + size)), from + size)
+}
+
+/// Shows that we know the password without sending it (caching_sha2_password).
+priv fn proof(password: str, nonce: Vec<u8>) -> Vec<u8> {
+    let once = std.crypto.sha256(std.bytes.of_str(password)).to_vec()
+    let mixed = std.crypto.sha256(once).to_vec()
+    mixed.push_bytes(nonce.view_of())
+    let mask = std.crypto.sha256(mixed)
+    [ once[i] ^ mask[i] for i in 0..once.len() ]
+}
+
+/// A connection of the tool's own.
+pub struct Admin { fd: std.os.Fd, packets: Packets }
+
+/// `socket`: the server's socket file.
+pub fn Admin.open(socket: str, password: str) -> Admin needs { std.sys.Net, std.sys.Unix } fails { pathstorm.holds.Trouble } {
+    let a = Admin { fd: std.sys.Unix.connect(socket) catch { e => { fail broken_line(e) } }, packets: Packets.new() }
+    match try a.login(password) { .Ok(_) => a, .Err(e) => { a.close(); fail e } }
+}
+pub fn Admin.close(move a: Admin) needs { std.sys.Net } { let Admin { fd, .. } = move a; std.sys.Net.close_quiet(move fd) }
+
+priv fn broken_line(e: std.sys.IoError) -> pathstorm.holds.Trouble { pathstorm.holds.Trouble { message: "the connection to the database broke: ${e.kind}" } }
+fn Admin.send(a: Admin, seq: u8, body: Vec<u8>) needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    std.sys.Net.send(a.fd, Packet { seq, body: body.clone() }.bytes().view_of()) catch { e => { fail broken_line(e) } }
+}
+/// The next packet; an error of the server fails.
+fn Admin.read(mut a: Admin) -> Packet needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    loop {
+        if a.packets.next() is .Some(p) {
+            if number_at(p.body, 0, 1) == 0xff { fail pathstorm.holds.Trouble { message: "MySQL ${number_at(p.body, 1, 2)}: ${words_at(p.body, 9, p.body.len())}" } }
+            return p.clone()
+        }
+        let into = std.bytes.Bytes.new()
+        let n = std.sys.Net.recv(a.fd, mut into) catch { e => { fail broken_line(e) } }
+        if n == 0 { fail pathstorm.holds.Trouble { message: "the database closed the connection" } }
+        a.packets.push(into.view_of())
+        continue
+    }
+}
+fn Admin.login(mut a: Admin, password: str) needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    let hello = a.read()?.body
+    let at = zero_from(hello, 1) + 1
+    let nonce = part_of(hello, at + 4, at + 12)
+    nonce.push_bytes(part_of(hello, at + 31, at + 43).view_of())
+    // LONG_PASSWORD, PROTOCOL_41, TRANSACTIONS, SECURE_CONNECTION, PLUGIN_AUTH; 45: utf8mb4
+    let answer: Vec<u8> = []
+    answer.push_u32_le(0x1 | 0x200 | 0x2000 | 0x8000 | 0x80000)
+    answer.push_u32_le(0xffffff)
+    answer.push(45)
+    answer.push_bytes([ 0u8 for _ in 0..23 ].view_of())
+    answer.push_str("root\0")
+    let shown = proof(password, nonce)
+    answer.push(shown.len().to_u8())
+    answer.push_bytes(shown.view_of())
+    answer.push_str("caching_sha2_password\0")
+    a.send(1, answer)?
+    loop {
+        let p = a.read()?
+        let (kind, more) = (number_at(p.body, 0, 1), number_at(p.body, 1, 1))
+        if kind == 0 { return }
+        if kind == 0xfe { fail pathstorm.holds.Trouble { message: "the database asks for the login method ${words_at(p.body, 1, zero_from(p.body, 1))}, which this tool does not know" } }
+        // The server does not know the password yet and wants to see it. Over its socket file nobody can listen.
+        if kind == 1 && more == 4 { a.send(p.seq + 1, std.bytes.of_str("$password\0"))? }
+        continue
+    }
+}
+
+/// The rows of the answer; none for a statement without rows.
+pub fn Admin.query(mut a: Admin, sql: str) -> Vec<Vec<Option<str>>> needs { std.sys.Net } fails { pathstorm.holds.Trouble } {
+    let question: Vec<u8> = [3]
+    question.push_str(sql)
+    a.send(0, question)?
+    let columns = number_at(a.read()?.body, 0, 1)
+    let rows: Vec<Vec<Option<str>>> = []
+    if columns == 0 { return rows }
+    for _ in 0..columns + 1 { let _ = a.read()? }
+    loop {
+        let body = a.read()?.body
+        if number_at(body, 0, 1) == 0xfe && body.len() < 9 { return rows }
+        let row: Vec<Option<str>> = []
+        let at = 0u64
+        for _ in 0..columns { let (text, next) = text_at(body, at); row.push(text); at = next }
+        rows.push(row)
+        continue
+    }
+}

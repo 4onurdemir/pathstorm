@@ -1,0 +1,93 @@
+/// Each kind asks for its own order of events, and a run that cannot count is never taken for an answer.
+namespace pathstorm.holds
+
+priv fn an_order(kind: Kind) -> Order {
+    Order { id: "x", kind, steps: ["plays"], at: .Some("w"), writer: .Some("cron"), attempts: 2, hold: .None, written: .Null }
+}
+priv fn ended(code: u8) -> Finished { Finished { code: .Some(code), signal: .None, late: false, text: "" } }
+/// For each kind a run in which the disturbance took place.
+priv fn good_run(kind: Kind) -> Vec<str> {
+    match kind {
+        .Dies => ["begin a job", "at a w", "killed a SIGKILL", "begin a2 job", "end a2 ok"],
+        .Twice => ["begin a job-7", "end a ok", "begin b job-7", "end b ok"],
+        .SecondWriter => ["begin a web", "at a w", "begin b cron", "waited b", "end a ok", "end b ok"],
+        .Expires => ["begin a job", "at a w", "expired a", "begin b job", "end b ok", "end a refused"],
+        .Exhausted => ["begin a job", "end a error", "begin a2 job", "end a2 error", "exhausted a2"],
+        .Late => ["begin a pay", "at a w", "begin b cancel", "end b ok", "arrived a", "end a ok"],
+        .Leftover => ["left old-code a claimed row", "begin a job", "end a ok"],
+    }
+}
+priv fn with_end(run: Vec<str>) -> Vec<str> { let all = run.clone(); all.push("rule holds n=1"); all.push("work finished done"); all }
+priv fn state_of(kind: Kind, lines: Vec<str>) -> State { judge(an_order(kind), ended(0), lines, false).state }
+priv fn why_of(kind: Kind, lines: Vec<str>) -> str { std.text.join((judge(an_order(kind), ended(0), lines, false).why ?? .Hung).key(), ":") }
+
+test "every kind has a run that counts, and not without each of its events" {
+    for kind in KINDS {
+        let run = good_run(kind)
+        assert state_of(kind, with_end(run)) == .Holds
+        for i in 0..run.len() {
+            let (verb, _) = split_word(run[i])
+            if !(verb is "at" | "killed" | "expired" | "arrived" | "exhausted" | "left" | "waited") { continue }
+            let less = run.clone()
+            let _ = less.remove(i)?
+            assert state_of(kind, with_end(less)) != .Holds
+        }
+    }
+}
+
+test "the control run has to be calm" {
+    for kind in KINDS { assert judge(an_order(kind), ended(0), with_end(good_run(kind)), true).state == .Empty }
+    let quiet = with_end(["begin a job", "end a ok"])
+    assert judge(an_order(.Dies), ended(0), quiet, true).state == .Holds
+    assert judge(an_order(.Dies), ended(0), with_end(["begin a job"]), true).why == .Some(.NeverEnded("a"))
+}
+
+test "the rule is looked at once, at the end, and somebody says whether the work got done" {
+    let run = good_run(.Twice)
+    let early = run.clone()
+    early.insert(0, "rule holds n=1")?
+    early.push("work finished done")
+    assert why_of(.Twice, early) == "ruleTooEarly"
+    let silent = run.clone()
+    silent.push("rule holds n=1")
+    assert why_of(.Twice, silent) == "noWork"
+    assert why_of(.Twice, run) == "noRule"
+    let twice = with_end(run)
+    twice.push("rule holds n=1")
+    assert why_of(.Twice, twice) == "manyRules"
+}
+
+test "the colour of the test has to fit what it says" {
+    let broken = good_run(.Twice)
+    broken.push("rule broken n=2")
+    assert judge(an_order(.Twice), ended(1), broken, false).state == .Broken
+    let green = judge(an_order(.Twice), ended(0), broken, false)
+    assert green.state == .NoVerdict && green.broken_seen
+    assert judge(an_order(.Twice), ended(3), with_end(good_run(.Twice)), false).why == .Some(.HoldsButRed("exit 3"))
+    let killed = Finished { code: .None, signal: .Some("SIGKILL"), late: false, text: "" }
+    assert judge(an_order(.Twice), killed, ["begin a x"], false).why == .Some(.FailedBeforeRule("SIGKILL"))
+    let late = Finished { late: true, ..ended(0) }
+    assert judge(an_order(.Twice), late, with_end(good_run(.Twice)), false).why == .Some(.HungAfter("work finished done"))
+}
+
+test "an exception is no death, and a name begins only once" {
+    let soft = good_run(.Dies)
+    soft[2] = "killed a exception"
+    assert why_of(.Dies, with_end(soft)) == "notADeath:exception"
+    soft[2] = "killed a exited"
+    assert why_of(.Dies, with_end(soft)) == "notADeath:exited"
+    let again = good_run(.Dies)
+    again[3] = "begin a job"
+    assert why_of(.Dies, with_end(again)) == "badLine:begin a job (this name began before)"
+}
+
+test "the other one has to get somewhere while the first stands still" {
+    assert why_of(.SecondWriter, with_end(["begin a web", "at a w", "begin b cron", "end a ok", "end b ok"])) == "noOverlap"
+    assert why_of(.SecondWriter, with_end(["begin a web", "at a w", "begin b web", "end b ok", "end a ok"])) == "writerNeverBegan:cron"
+    assert why_of(.Exhausted, with_end(["begin a job", "end a error", "exhausted a"])) == "tooFewTries:1:2"
+}
+
+test "lines that say nothing are named" {
+    for line in ["hello", "begin a", "expired", "rule maybe x", "work lost x", "left somehow x", "end a one\u{2028}two"] { assert why_of(.Twice, [line.clone()]) == "badLine:$line" }
+    assert state_of(.Twice, with_end(["begin   a \t job", "end a ok", "begin b job", "end b ok"])) == .Holds
+}

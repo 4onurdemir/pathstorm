@@ -1,0 +1,90 @@
+/// Starts a throwaway MySQL server in a folder of its own and stops only that one.
+namespace pathstorm.holds.mysql
+
+const PLACES: [str; 4] = ["/opt/homebrew/bin/mysqld", "/usr/local/bin/mysqld", "/usr/local/mysql/bin/mysqld", "/usr/sbin/mysqld"]
+pub const DATABASE: str = "pathstorm_tmp"
+
+pub fn find_mysqld() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("PATHSTORM_MYSQLD") is .Some(given) && pathstorm.holds.is_there(given) { return .Some(given) }
+    for p in PLACES { if pathstorm.holds.is_there(p) { return .Some(p.clone()) } }
+    .None
+}
+
+pub struct Server { child: std.sys.IoChild, pub port: u16, pub password: str, pub admin: Admin }
+
+/// `folder`: empty, and removed by the caller. A signal ends the start.
+pub fn Server.start(folder: str, watch: std.sys.SignalWatcher) -> Server needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+    let .Some(program) = find_mysqld() else { fail pathstorm.holds.Trouble { message: "no mysqld program found; set PATHSTORM_MYSQLD" } }
+    let own: Vec<str> = ["--no-defaults", "--datadir=$folder/data", "--log-error=$folder/log"]
+    make_data(program, own, folder, watch)?
+    let password = secret()?
+    std.sys.write_text("$folder/init.sql", "ALTER USER root@localhost IDENTIFIED BY '$password';\nCREATE DATABASE `$DATABASE`;\n")?
+    let port = free_port()?
+    own.append_move(["--init-file=$folder/init.sql", "--bind-address=127.0.0.1", "--port=$port", "--socket=$folder/s", "--pid-file=$folder/pid", "--mysqlx=OFF", "--skip-log-bin", "--innodb-flush-log-at-trx-commit=0", "--innodb-buffer-pool-size=64M"])
+    let child = quiet_child(program, own)?
+    errdefer child.abort()
+    let admin = first_contact(mut child, folder, password, watch)?
+    Server { child, port, password, admin }
+}
+/// The data is thrown away, so nobody waits for an orderly end.
+pub fn Server.stop(move s: Server) needs { std.sys.Net, std.sys.Process } {
+    let Server { child, admin, .. } = move s
+    admin.close()
+    child.abort()
+}
+
+priv fn quiet_child(program: str, words: Vec<str>) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let c = std.sys.command(program)
+    c.args = words.clone()
+    std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?
+}
+priv fn stop_on_signal(watch: std.sys.SignalWatcher) needs { std.sys.Signals } fails { pathstorm.holds.Stopped } {
+    if (std.sys.Signals.try_recv(watch) ?? .None) is .Some(signal) { fail pathstorm.holds.Stopped { signal } }
+}
+priv fn make_data(program: str, own: Vec<str>, folder: str, watch: std.sys.SignalWatcher) needs { std.sys.Fs, std.sys.Process, std.sys.Signals } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+    let words = own.clone()
+    words.push("--initialize-insecure")
+    let child = quiet_child(program, words)?
+    defer child.abort()
+    loop {
+        stop_on_signal(watch)?
+        match child.wait_within(100_000_000)? {
+            .None => continue(),
+            .Some(.Code { code: 0 }) => return,
+            .Some(_) => { fail pathstorm.holds.Trouble { message: "mysqld could not make a data folder. ${errors_in(folder)}" } },
+        }
+    }
+}
+/// Asks until the server answers, at most 20 seconds.
+priv fn first_contact(mut child: std.sys.IoChild, folder: str, password: str, watch: std.sys.SignalWatcher) -> Admin needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped } {
+    let until = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < until {
+        stop_on_signal(watch)?
+        let ended = child.wait_within(100_000_000) ?? .Some(.Unknown)
+        if ended is .Some(_) { break }
+        match admin_or_none("$folder/s", password) { .Some(a) => return a, .None => {} }
+    }
+    fail pathstorm.holds.Trouble { message: "the temporary MySQL server did not start. ${errors_in(folder)}" }
+}
+priv fn admin_or_none(socket: str, password: str) -> Option<Admin> needs { std.sys.Net, std.sys.Unix } {
+    try { .Some(Admin.open(socket, password)?) } catch { pathstorm.holds.Trouble { .. } => .None }
+}
+priv fn errors_in(folder: str) -> str needs { std.sys.Fs } {
+    let lines = (pathstorm.holds.read_lossy("$folder/log") ?? "").split("\n")
+    std.text.join(lines.filter { l => l.contains("[ERROR]") }, "\n")
+}
+priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = listen_here()?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.local_port(fd)?
+}
+/// A listener on a free port of this computer only.
+pub fn listen_here() -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})? }
+/// 24 letters that nobody can guess.
+priv fn secret() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("/dev/urandom", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let bytes = std.bytes.Bytes.new()
+    while bytes.len() < 12 { let _ = std.sys.Fs.read_some_max(fd, mut bytes, 12)? }
+    std.text.to_hex(std.bytes.Bytes.into_vec(move bytes).slice(0, 12))
+}

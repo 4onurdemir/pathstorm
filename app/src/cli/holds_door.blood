@@ -1,0 +1,10 @@
+/// Connects `holds` to the command surface.
+namespace pathstorm.cli
+
+fn holds_try(settings: str, only: Vec<str>, init: Option<str>, lang: pathstorm.plan.Lang) -> Outcome needs { pathstorm.holds.World } {
+    let args: Vec<str> = []
+    if init is .Some(language) { args.push("--init"); args.push(language.clone()) } else { args.push(settings.clone()) }
+    if !only.is_empty() { args.push("--only"); args.push(std.text.join(only, ",")) }
+    let done = pathstorm.holds.holds_command(args, ".", if lang == .Tr { "tr" } else { "en" })
+    Outcome { code: done.code, text: done.text, json: done.json }
+}

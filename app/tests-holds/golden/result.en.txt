@@ -1,0 +1,52 @@
+DID NOT HOLD
+Must not happen: One order is charged twice.
+Went wrong on the old code too, and the fix does not close it: dies-charged
+
+Shortest order that breaks the new code: dies-charged
+  1. The money is taken, then it dies
+  2. It starts again
+  BROKEN; charges=2; work finished: the order is marked paid; 2 runs alike; without the disturbance: holds (charges=1)
+  the old code in this order: BROKEN; charges=2; work finished: the order is marked paid; 2 runs alike; without the disturbance: holds (charges=1)
+  What the run wrote:
+    begin a checkout
+    at a charged
+    killed a abandoned
+    begin a2 checkout
+    end a2 paid
+    rule broken charges=2
+    work finished the order is marked paid
+  Run it again: pathstorm holds holds.json --only dies-charged
+
+Also open:
+- of 3 further kinds that can happen here, 0 were tried
+- "flaky" gave a sign of trouble that does not count: UNSTABLE; charges=3; work finished: the order is marked paid; runs differ (holds: 1, BROKEN: 1); the rule was seen broken in a run that does not count
+- "always-red" gave a sign of trouble that does not count: broken also without the disturbance, so this order is not the reason; charges=3; work finished: the order is marked paid; 2 runs alike; without the disturbance: BROKEN (charges=3)
+
+The order that broke it: overlap
+- old code (old): BROKEN; charges=2; work finished: the order is marked paid; 2 runs alike; without the disturbance: holds (charges=1)
+- new code (takeover): holds; charges=1; work finished: the order is marked paid; 2 runs alike
+
+Neighbouring orders on the new code:
+- job, second-writer:retry-job (another path writes in between @ src/pay.mjs:1): holds; charges=1; work finished: the order is marked paid; 2 runs alike
+- dies-charged, dies:charged (dies and starts again @ src/pay.mjs:4): BROKEN; charges=2; work finished: the order is marked paid; 2 runs alike; without the disturbance: holds (charges=1)
+- dies-marked, dies:marked (dies and starts again @ src/pay.mjs:5): holds; charges=1; work finished: the order is marked paid; 2 runs alike
+- twice, twice (the same work comes twice): holds; charges=1; work finished: the order is marked paid; 2 runs alike
+- empty, second-writer:retry-job (another path writes in between @ src/pay.mjs:1): does not count, the disturbance did not happen; nobody stood still at "charged"; charges=1; work finished: the order is marked paid; not repeated
+- flaky, twice (the same work comes twice): UNSTABLE; charges=3; work finished: the order is marked paid; runs differ (holds: 1, BROKEN: 1); the rule was seen broken in a run that does not count
+- always-red, twice (the same work comes twice): broken also without the disturbance, so this order is not the reason; charges=3; work finished: the order is marked paid; 2 runs alike; without the disturbance: BROKEN (charges=3)
+- exception, dies:charged (dies and starts again @ src/pay.mjs:4): does not count, the disturbance did not happen; "exception" is not a death: cleanup code still runs; charges=1; work stuck: the order is not paid and nobody comes back; not repeated
+
+Not tried:
+- expires (the lock or lease runs out): no order and no reason given
+- late (the answer comes late): no way to hold the answer yet
+- leftover (a record the old version left): no order and no reason given
+- second-writer:checkout came in between only at some points, not at: marked
+- second-writer:retry-job came in between only at some points, not at: marked
+
+Ruled out by the author of the test; this tool did not check it:
+- exhausted (the tries are used up): nothing counts the tries
+
+This speaks only of the orders above, on this computer. The lines of evidence are written by the test, so read the test too. It does not say that the code is correct.
+Next: repair the code for this order, keep the order in the test, and run all orders again.
+
+To show the result on a page: pathstorm open <ID>

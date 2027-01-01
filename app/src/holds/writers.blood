@@ -1,0 +1,148 @@
+/// Looks for places that seem to write the data of the rule and that nobody spoke of. A hint from words, not an analysis.
+namespace pathstorm.holds
+
+const SKIPPED: [str; 9] = ["node_modules", "vendor", "dist", "build", ".git", ".venv", "venv", "target", "coverage"]
+const CODE: [str; 25] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "py", "php", "rb", "go", "java", "kt", "cs", "rs", "ex", "exs", "scala", "swift", "sql", "sh", "vue", "svelte", "prisma"]
+/// Folders whose code does not run in the product.
+const NOT_LIVE: [str; 18] = ["test", "tests", "spec", "specs", "__tests__", "fixture", "fixtures", "factories", "seed", "seeds", "seeders", "migration", "migrations", "migrate", "doc", "docs", "example", "examples"]
+const STATEMENTS: [(str, str); 7] = [("insert", "into"), ("update", ""), ("delete", "from"), ("replace", "into"), ("upsert", ""), ("merge", "into"), ("truncate", "")]
+const METHODS: [str; 10] = ["save", "create", "update", "destroy", "delete", "upsert", "insert", "increment", "decrement", "write"]
+const MOST_BYTES: u64 = 1000000
+
+pub fn is_word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+/// Does the word at `at` begin there and not one byte earlier?
+priv fn begins_word(s: str, at: u64) -> bool { at == 0 || !is_word_byte(s.byte(at - 1)) }
+/// The end of the word that goes on at `at`.
+priv fn word_end(s: str, at: u64) -> u64 { std.text.find_byte_from(s, at, { b => !is_word_byte(b) }) ?? s.len() }
+priv fn without_dot(path: str) -> str { std.text.strip_prefix(path, "./") ?? path.clone() }
+
+/// The files of this code, as paths from its folder.
+priv fn files_of(code: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    if is_there(std.path.join(code, ".git")) {
+        let git = std.sys.command("git")
+        git.args = ["-C", code.clone(), "ls-files", "-co", "--exclude-standard", "-z"]
+        git.stderr = .Null
+        let done = try std.sys.run_bytes(git, 1u64 << 28)
+        // Else it is looked through by hand.
+        if done is .Ok(d) && d.status is .Code { code: 0 } { return [ f.clone() for f in std.text.from_utf8_lossy(d.stdout).split("\0") if !f.is_empty() ] }
+    }
+    let all: Vec<str> = []
+    walk(code, "", mut all)
+    all
+}
+priv fn walk(code: str, below: str, mut all: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(std.path.join(code, below)) catch { std.sys.IoError { .. } => { return } }
+    for e in entries {
+        let path = std.path.join(below, e.name)
+        if e.kind is .Dir { if !SKIPPED.any({ d => d == e.name }) { walk(code, path, mut all) } } else if e.kind is .File { all.push(path) }
+    }
+}
+
+/// Code that runs in the product, not a test, a migration or a description of the tables.
+priv fn is_live_code(path: str) -> bool {
+    let low = std.text.ascii_lower_str(path)
+    let parts = low.split("/")
+    let name = parts[parts.len() - 1]
+    let dot = name.rfind(".") ?? { return false }
+    let base = name[..dot]
+    if !CODE.any({ x => x == name[dot + 1..] }) || name.ends_with(".d.ts") || base is "schema" | "structure" { return false }
+    for mark in ["test", "spec"] { if base.ends_with(mark) && base.len() > mark.len() && base.byte(base.len() - mark.len() - 1) is '.' | '_' | '-' { return false } }
+    !parts.any({ p => NOT_LIVE.any({ d => d == p }) }) && !path.split("/").any({ p => SKIPPED.any({ d => d == p }) })
+}
+
+/// Is one of these names in the line, and not as a part of a longer word? All in small letters.
+priv fn names_data(line: str, data: Vec<str>) -> bool {
+    for name in data {
+        let at = 0u64
+        while (try line.find_from(name, at)).ok() is .Some(from) {
+            let to = from + name.len()
+            if (from == 0 || !std.text.is_ascii_alnum(line.byte(from - 1))) && (to >= line.len() || !std.text.is_ascii_alnum(line.byte(to))) { return true }
+            at = from + 1
+        }
+    }
+    false
+}
+/// An SQL statement that writes, or a call like `.save(`, `->update(` or `::create `. In small letters.
+priv fn writes_something(low: str) -> bool {
+    for i in 0..low.len() { if has_statement(low, i) || has_method(low, i) { return true } }
+    false
+}
+priv fn has_statement(low: str, at: u64) -> bool {
+    if !begins_word(low, at) { return false }
+    for s in STATEMENTS {
+        if !low.matches_at(at, s.0) { continue }
+        let end = at + s.0.len()
+        if s.1.is_empty() { if word_end(low, end) == end { return true }; continue }
+        let next = low.skip_bytes(end, { b => std.text.is_ascii_space(b) })
+        if next > end && low.matches_at(next, s.1) && word_end(low, next + s.1.len()) == next + s.1.len() { return true }
+    }
+    false
+}
+priv fn has_method(low: str, at: u64) -> bool {
+    let from = if low.matches_at(at, ".") { at + 1 } else if low.matches_at(at, "->") || low.matches_at(at, "::") { at + 2 } else { return false }
+    if !METHODS.any({ m => low.matches_at(from, m) }) { return false }
+    let end = word_end(low, from)
+    let behind = if end < low.len() && low.byte(end) is '!' | '?' { end + 1 } else { end }
+    behind >= low.len() || low.byte(behind) == '(' || std.text.is_ascii_space(low.byte(behind))
+}
+
+/// "file:line", one per file: the first line near which the data is named and something is written.
+pub fn maybe_writers(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let known = [ without_dot(p.file()) for p in s.places() ]
+    let away = [ without_dot(b.name) for b in s.not_writers ]
+    for c in s.carry { away.push(without_dot(c)) }
+    let data = [ std.text.lower(d) for d in s.data ]
+    let out: Vec<str> = []
+    for f in files_of(code) {
+        if !is_live_code(f) || known.contains(f) || away.any({ a => f == a || f.starts_with(if a.ends_with("/") { a.clone() } else { "$a/" }) }) { continue }
+        if writing_line(std.path.join(code, f), data) is .Some(line) { out.push("$f:$line") }
+    }
+    out
+}
+priv fn writing_line(path: str, data: Vec<str>) -> Option<u64> needs { std.sys.Fs } {
+    let there = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => { return .None } }
+    if there.len > MOST_BYTES { return .None }
+    let lines = std.text.lower(read_lossy(path) ?? "").split("\n")
+    for i in 0..lines.len() {
+        if !names_data(lines[i], data) { continue }
+        for near in (if i > 0 { i - 1 } else { 0 })..std.num.min(i + 3, lines.len()) { if writes_something(lines[near]) { return .Some(i + 1) } }
+    }
+    .None
+}
+
+/// Does this word, in small letters, speak of the kind?
+priv fn speaks_of(kind: Kind, word: str) -> bool {
+    match kind {
+        .Expires => ["lease", "ttl", "expir", "lockedat", "locked_at", "lockeduntil", "locked_until", "visibilitytimeout", "visibility_timeout", "stale"].any({ x => word.contains(x) }),
+        .Exhausted => ["attempts", "retries", "retry", "retry_on", "maxtries", "max_tries"].any({ x => word.ends_with(x) }),
+        .Late => ["webhook", "callbackurl", "callback_url", "timeout"].any({ x => word.contains(x) }),
+        _ => false,
+    }
+}
+priv fn word_for(kind: Kind, line: str) -> Option<str> {
+    let at = 0u64
+    while at < line.len() {
+        let end = word_end(line, at)
+        // Only where a word begins: between words there may be letters of several bytes.
+        let word = if end > at { line[at..end].clone() } else { "" }
+        if speaks_of(kind, std.text.ascii_lower_str(word)) { return .Some(word) }
+        at = end + 1
+    }
+    .None
+}
+/// A kind was ruled out, but a file of the fix has a word for it: said next to the reason, for a second look.
+pub fn doubts_of(s: Settings, code: str) -> Vec<Because> needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    for p in s.places() { if !files.contains(p.file()) { files.push(p.file()) } }
+    let out: Vec<Because> = []
+    for kind in [Kind.Expires, Kind.Exhausted, Kind.Late] {
+        if reason_in(s.not_possible, kind.name()) is .None { continue }
+        for f in files {
+            let lines = (read_lossy(std.path.join(code, f)) ?? "").split("\n")
+            let .Some(i) = lines.find_index({ l => word_for(kind, l) is .Some(_) }) else { continue }
+            out.push(Because { name: kind.name(), why: "$f:${i + 1} \"${word_for(kind, lines[i]) ?? ""}\"" })
+            break
+        }
+    }
+    out
+}

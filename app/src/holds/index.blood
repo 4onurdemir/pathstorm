@@ -1,0 +1,93 @@
+/// "Did the fix hold?" Plays the orders of the project's own test on the old and on the new code.
+namespace pathstorm.holds
+
+/// What a command gives back. The caller prints `text` or `json`; `error`: the text belongs on standard error.
+pub struct Outcome { pub code: u8, pub text: str, pub json: str, pub error: bool = false }
+
+/// The words after `holds`.
+priv struct Asked { settings: Option<str>, init: Option<str>, only: Option<Vec<str>> }
+/// The caller asked for something that does not exist.
+priv struct Misused { message: str }
+
+/// `args`: the words after `holds`, for example `["tests/holds/pay.json", "--only", "two-clicks"]`; `--json` and `--lang` are the caller's and are passed over, `--help` gives `holds_help`.
+/// `folder`: where the command was started. `lang`: "tr" or "en". Progress goes to standard error while it runs.
+/// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
+pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { World } {
+    let l: Lang = if lang == "tr" { .Tr } else { .En }
+    if args.contains("--help") || args.contains("-h") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
+    try {
+        let asked = asked_for(args)?
+        let project = project_of(folder)
+        if asked.init is .Some(language) { return begin(project, language, l)? }
+        let .Some(given) = asked.settings else { fail Misused { message: say(l, "<settings.json> is missing", "<settings.json> eksik") } }
+        play(project, std.path.join(folder, given), given, asked.only, l)?
+    } catch {
+        Misused { message } | BadSettings { message } => failed(2, message),
+        Stopped { signal } => failed((128 + signal.number()).to_u8(), "stopped"),
+        Trouble { message } => failed(5, message),
+        std.sys.IoError { path, kind } => failed(5, "$path: $kind"),
+    }
+}
+priv fn failed(code: u8, message: str) -> Outcome {
+    Outcome { code, text: message.clone(), json: std.json.encode(object_value([("code", number_value(code.to_u64())), ("error", text_value(message))])), error: true }
+}
+
+priv fn asked_for(args: Vec<str>) -> Asked fails { Misused } {
+    let out = Asked { settings: .None, init: .None, only: .None }
+    let i = 0u64
+    while i < args.len() {
+        let word = args[i].clone()
+        i += 1
+        if word == "--json" { continue }
+        if !word.starts_with("-") {
+            if out.settings is .Some(_) { fail Misused { message: "$word: too many words" } }
+            out.settings = .Some(word)
+            continue
+        }
+        let equals = word.find("=") ?? word.len()
+        let flag = word[..equals].clone()
+        if !(flag is "--init" | "--only" | "--lang") { fail Misused { message: "Unknown option '$flag'" } }
+        let value = if equals < word.len() { word[equals + 1..].clone() } else if i < args.len() && !args[i].starts_with("-") { i += 1; args[i - 1].clone() } else { fail Misused { message: "Option '$flag <value>' argument missing" } }
+        if flag == "--init" { out.init = .Some(value) } else if flag == "--only" { out.only = .Some([ bare(x) for x in value.split(",") if !bare(x).is_empty() ]) }
+    }
+    out
+}
+
+/// `--init`: writes a test and its settings.
+priv fn begin(project: str, language: str, l: Lang) -> Outcome needs { std.sys.Fs } fails { Misused, BadSettings, std.sys.IoError } {
+    let chosen = if language.is_empty() { guess_language(project) } else { Option.Some(language.clone()) }
+    let .Some(name) = chosen else {
+        fail Misused { message: say(l, "--init \"<language>\": one of $LANGUAGES. For another language, take the one closest to it as a pattern.", "--init \"<dil>\": şunlardan biri: $LANGUAGES. Başka bir dil için en yakın olanı örnek al.") }
+    }
+    let made = write_skeleton(project, name)?
+    let settings = made[made.len() - 1]
+    let files = std.text.join(made, "\n  ")
+    Outcome {
+        code: 0,
+        text: say(l, "Written:\n  $files\n\nIt runs as it is, on a small example, and then says UNKNOWN because it is not your code:\n  pathstorm holds $settings\nNext: change the three places marked CHANGE in the test, put your own old and new code, places and orders into the settings, take out \"sample\", delete the sample folder.",
+            "Yazıldı:\n  $files\n\nOlduğu gibi, küçük bir örnek üstünde çalışır ve senin kodun olmadığı için BİLMİYORUM der:\n  pathstorm holds $settings\nSırada: testte CHANGE yazan üç yeri değiştir, ayara kendi eski ve yeni kodunu, yerlerini ve sıralarını yaz, \"sample\" satırını çıkar, sample klasörünü sil."),
+        json: std.json.encode(object_value([("code", number_value(0)), ("files", texts_value(made)), ("settings", text_value(settings))])),
+    }
+}
+
+/// `given`: the settings file as the user wrote it.
+priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lang) -> Outcome needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
+    let settings = read_settings(std.path.normalize(file))?
+    let again = "pathstorm holds $given"
+    let started = std.sys.Clock.wall()
+    let id = new_run_id(started)
+    let watch = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer std.sys.Signals.close(move watch) ?? ()
+    let report = examine(settings, project, only, l, watch)?
+    let fields = report.fields()
+    save_result(project, id, object_value([
+        ("schema", number_value(1)), ("runId", text_value(id)), ("startedAt", text_value(moment(started))), ("finishedAt", text_value(moment(std.sys.Clock.wall()))),
+        ("again", text_value(again)), ("settings", settings.kept()), ("result", object_value(fields.clone())),
+    ]))?
+    let code: u8 = match report.verdict { .Held => 0, .NotHeld => 1, .Unknown => 4 }
+    let all: Vec<(str, std.json.Value)> = [("code", number_value(code.to_u64())), ("runId", text_value(id)), ("mustNotHappen", text_value(settings.must_not_happen))]
+    all.append_move(move fields)
+    all.append_move([("notPossible", reasons_value(settings.not_possible)), ("notWriters", reasons_value(settings.not_writers)), ("notChecked", text_value(claim(l)))])
+    let show = say(l, "To show the result on a page: pathstorm open $id", "Sonucu sayfada göstermek için: pathstorm open $id")
+    Outcome { code, text: "${report.text(settings, l, again)}\n\n$show", json: std.json.encode(object_value(move all)) }
+}

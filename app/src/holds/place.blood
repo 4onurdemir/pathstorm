@@ -1,0 +1,121 @@
+/// Puts the old and the new code where the test can run in them.
+namespace pathstorm.holds
+
+/// Everything outside that an exam touches.
+pub layer World = { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Net.Live, std.sys.SystemProcess, std.sys.Signals.Live, std.sys.SystemStdio, std.sys.Unix.Live }
+
+/// Something this program needs is broken or missing: a file, a folder, the database. Never evidence about a rule.
+@derive(Eq)
+pub struct Trouble { pub message: str }
+pub fn trouble_of(e: std.sys.IoError) -> Trouble { Trouble { message: io_text(e) } }
+
+/// Why a folder or a commit could not be copied, in the words of the program that failed.
+pub struct NoCopy { why: str }
+
+/// The project folder is used as it is; every other code gets a copy, so that the same test runs in both.
+pub fn place(root: str, source: str, carry: Vec<str>, work: str, name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { BadSettings } {
+    let folder = anchor(root, source)
+    if folder == root { return root.clone() }
+    let to = std.path.join(work, name)
+    try { if is_folder(folder) { copy_folder(folder, to)? } else { copy_commit(root, source, to)? } } catch { NoCopy { why } => {
+        let lines = why.split("\n")
+        let last = lines[lines.len() - 1]
+        fail BadSettings { message: "$name: \"$source\" is neither a folder nor a commit that can be read here: ${if last.is_empty() { why } else { last }}" }
+    } }
+    carry_into(root, carry, to)?
+    to
+}
+
+priv fn copy_folder(folder: str, to: str) needs { std.sys.Fs } fails { NoCopy } {
+    let from = std.sys.Fs.resolve(folder) ?? folder.clone()
+    let above = std.sys.Fs.resolve(std.path.parent(to) ?? "/") ?? ""
+    if is_inside(from, above) { fail NoCopy { why: "the copy would land inside the code it copies" } }
+    copy_tree(from, to, .Some(".git"))?
+}
+/// Copies files, folders and links, each as what it is. A running project leaves sockets and pipes in its folder; they are no code.
+/// `leave_out`: the name of what stays behind, wherever it is.
+pub fn copy_tree(from: str, to: str, leave_out: Option<str>) needs { std.sys.Fs } fails { NoCopy } {
+    let s = try { std.sys.Fs.lstat(from)? } catch { e => { fail NoCopy { why: io_text(e) } } }
+    try {
+        match s.kind {
+            .File => { let _ = std.sys.Fs.copy_file(from, to)? },
+            .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(from)?, to)?,
+            .Dir => {
+                // Always open for this program, whatever the original allows.
+                std.sys.Fs.create_dir_mode(to, s.mode.to_u32() & 0o777 | 0o700)?
+                for e in std.sys.Fs.list(from)? { if leave_out != .Some(e.name.clone()) { copy_tree(std.path.join(from, e.name), std.path.join(to, e.name), leave_out)? } }
+            },
+            .Other => {},
+        }
+    } catch {
+        std.sys.IoError { path, kind } => { fail NoCopy { why: "$path: $kind" } },
+        _ => ?,
+    }
+}
+priv fn io_text(e: std.sys.IoError) -> str { "${e.path}: ${e.kind}" }
+
+/// Unpacks a commit; the repository is only read.
+priv fn copy_commit(repo: str, commit: str, to: str) needs { std.sys.Fs, std.sys.Process } fails { NoCopy } {
+    if !is_commit_name(commit) { fail NoCopy { why: "not a usable commit name: $commit" } }
+    let packed = "$to.tar"
+    run_program(["git", "-C", repo.clone(), "archive", "--format=tar", "--output=$packed", commit.clone()], "git -C $repo archive --format=tar $commit")?
+    std.sys.Fs.make_dir_all(to) catch { e => { fail NoCopy { why: io_text(e) } } }
+    run_program(["tar", "-xf", packed.clone(), "-C", to.clone()], "tar -xf - -C $to")?
+    std.sys.Fs.remove(packed) ?? ()
+}
+priv fn is_commit_name(s: str) -> bool {
+    !s.is_empty() && is_word_byte(s.byte(0)) && std.bytes.of_str(s).all { b => is_word_byte(b) || "./~^@{}-".contains(std.text.from_scalar(b.to_u32())) }
+}
+/// `shown`: how the command is written in a message.
+priv fn run_program(words: Vec<str>, shown: str) needs { std.sys.Process } fails { NoCopy } {
+    let c = std.sys.command(words[0])
+    c.args = words.slice(1, words.len())
+    let done = std.sys.Process.run_status(c) catch { e => { fail NoCopy { why: io_text(e) } } }
+    if !(done.status is .Code { code: 0 }) { fail NoCopy { why: "Command failed: $shown\n${done.stderr}" } }
+}
+
+/// The test and installed packages, put over the copy. Installed packages hold links that must stay links, or their programs no longer find their files.
+priv fn carry_into(root: str, carry: Vec<str>, target: str) needs { std.sys.Fs } fails { BadSettings } {
+    for f in carry {
+        let from = anchor(root, f)
+        let to = anchor(target, f)
+        if !is_inside(root, from) || !is_inside(target, to) || to == target { fail BadSettings { message: "carry: $f has to lie inside the project" } }
+        if !is_there(from) { fail BadSettings { message: "carry: $f does not exist" } }
+        try {
+            let above = std.path.parent(to) ?? ""
+            std.sys.Fs.make_dir_all(above)?
+            // Writing through a link would change the user's own files.
+            if !is_inside(std.sys.Fs.resolve(target)?, std.sys.Fs.resolve(above)?) { fail BadSettings { message: "carry: $f goes through a link out of the copy" } }
+            std.sys.Fs.remove_tree(to)?
+            copy_tree(from, to, .None)?
+        } catch {
+            std.sys.IoError { path, kind } => { fail BadSettings { message: "carry: $f: $path: $kind" } },
+            NoCopy { why } => { fail BadSettings { message: "carry: $f: $why" } },
+            _ => ?,
+        }
+    }
+}
+
+/// A new, empty folder of our own in the system's folder for such things.
+pub fn new_work_folder() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let base = std.sys.Fs.resolve(std.sys.temp_dir())?
+    loop (tries: u64 = 0) {
+        let path = std.path.join(base, "holds-${four_letters()}${four_letters()}")
+        let made = try { std.sys.Fs.create_dir_mode(path, 0o700)?; true } catch { std.sys.IoError { kind, .. } if kind is .Exists && tries < 20 => false, _ => ? }
+        if made { break path }
+        continue(tries + 1)
+    }
+}
+/// Four hexadecimal letters that differ from call to call and from process to process. Not a secret.
+pub fn four_letters() -> str needs { std.sys.Clock, std.sys.Fs } {
+    let (pid, nonce) = std.sys.Fs.temp_seed("holds")
+    let mixed = std.hash.mix64(std.sys.Clock.now() ^ nonce ^ (pid.to_u64() << 40))
+    std.text.fmt_hex_u64(mixed & 0xFFFF, 4)
+}
+/// Removes the folder with everything in it. A program that was just killed may still be busy there, so it is tried again.
+pub fn remove_folder(path: str) needs { std.sys.Clock, std.sys.Fs } {
+    for _ in 0..20 {
+        if (try std.sys.Fs.remove_tree(path)).is_ok() { return }
+        std.sys.Clock.sleep(std.time.Duration { ns: 50_000_000 })
+    }
+}
