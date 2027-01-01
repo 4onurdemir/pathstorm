@@ -1,7 +1,7 @@
 /// `pathstorm`: does the plan hold, and does the real code do what the plan says?
 Package {
     name: "pathstorm"
-    version: "0.5.0"
+    version: "0.6.0"
     toolchain: "0.0.28"
     entry: "pathstorm.main"
     caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler, .Net]

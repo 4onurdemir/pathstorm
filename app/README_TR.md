@@ -1,4 +1,4 @@
-# Pathstorm 0.5 (deneme sürümü, Blood ile yazıldı)
+# Pathstorm 0.6 (deneme sürümü, Blood ile yazıldı)
 
 Kod yokken planı sınar, kod yazılınca gerçek kodun planın dediğini yapıp yapmadığına bakar, bir düzeltmenin gerçekten tutup tutmadığını sınar.
 

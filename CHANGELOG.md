@@ -4,6 +4,16 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+## 0.6.0
+
+The pages of 0.4 are back, in the new program.
+
+- `pathstorm open` shows the page with the doors, for all three: `holds` (everybody who writes the same data, as doors), `plan` (a door for every sentence of the plan) and `follow` ("the plan says / the code did" side by side). Every way can be played step by step.
+- The storm is back: every dot is a real situation of your plan, and the ways that break a promise are lit. It needs no compiler and no separate map any more; it comes with every `plan`.
+- If an earlier version of the same plan was broken, the storm shows before and after.
+- `pathstorm open --plain` gives the simple page, for screen readers and without JavaScript.
+- Still one file, and no network.
+
 - `pathstorm open` has the page with the doors again, now for all three commands, in one file that asks the network for nothing. `holds`: the old and the new code side by side with the play button, and who comes right after which write as a table of doors; what somebody may lose stands right below the verdict. `plan`: what was found, step by step, and every sentence of the plan as a door; where the plan is silent, the question for you is the largest thing on the page. `follow`: the plan beside the code up to the place where they part, and the moves that were played by the sentence they come from.
 - The storm is back: every situation of the search of a plan, drawn as on a weather radar, with the way to what was found in it. When an earlier result of the same plan broke, the two stand side by side.
 - `pathstorm open --plain` keeps the page of text, for screen readers and browsers without JavaScript.
@@ -18,7 +28,7 @@ A trial version, and a new program: written again in Blood, one file without ins
 - `pathstorm holds` makes the table of encounters itself: everybody who writes the same data, and every death, right after every write. As long as one of them was neither tried nor given a reason, the answer is not HELD. The test also says whether the work of the other one was still there; if it got lost, that stands first, as a question for the user.
 - New: `pathstorm pick`: six questions, fixed rules, and "none, because ..." is an answer.
 - Results know the files they belong to. If the plan or the code changes, the old result counts no more.
-- `pathstorm open` shows every result on one plain page, in English and Turkish, light and dark. The page with the doors and the storm of maps are still in the older tool; they come next.
+- `pathstorm open` shows every result on one plain page, in English and Turkish, light and dark.
 - A server for coding agents (`pathstorm mcp`), and an installer that can be taken back.
 - macOS (Apple silicon) and Linux (x64, arm64). Windows has not been tried.
 

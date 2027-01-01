@@ -1,4 +1,4 @@
-# Pathstorm 0.5 (trial, written in Blood)
+# Pathstorm 0.6 (trial, written in Blood)
 
 Checks the plan before there is code, then checks that the real code does what the plan says, and checks whether a fix really held.
 

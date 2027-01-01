@@ -2,7 +2,7 @@
 namespace pathstorm.cli
 
 /// The same as in package.blood; a test compares them.
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.6.0"
 
 /// What the program prints and how it ends.
 pub enum Reply {

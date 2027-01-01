@@ -7,11 +7,11 @@
 
 **Tests the plan before there is code. Then checks that the real code does what the plan says.**
 
-*Trial version 0.5, written in [Blood](https://github.com/anomalyco/blood). [Türkçe](docs/README_TR.md)*
+*Trial version 0.6, written in [Blood](https://github.com/anomalyco/blood). [Türkçe](docs/README_TR.md)*
 
 Pathstorm is for people who write software with a coding agent such as Claude Code, Codex, Cursor, Gemini CLI or Qwen Code. It is about work where the order of things matters: payments, credits, queues, retries, cancel, sync. There, something can come twice, stop halfway, overlap or arrive late.
 
-![A plan that is silent about one moment: the question for you, and the steps that lead there](docs/assets/plan.jpg)
+![A plan that is silent about one moment: the question for you, the steps that lead there, the way through the storm of all situations, and a door for every sentence of the plan](docs/assets/plan.jpg)
 
 ## What it does
 
@@ -23,6 +23,10 @@ Pathstorm is for people who write software with a coding agent such as Claude Co
 | Before all that | `pick` | Which of these fits, or "none, because ..." |
 
 You do not type these. You ask your agent as before, and it opens the tool when the work needs it. `pathstorm open` shows you the result on one page. Nothing leaves your computer.
+
+**The storm** on that page is your plan: every dot is a real situation it can get into, further out means more steps, higher and brighter means more situations. The ways that break a promise are lit, and you can play them step by step.
+
+![The code did something else than the plan says: both values side by side, and the step where they part](docs/assets/follow.jpg)
 
 ## The locksmith and the guard
 
@@ -61,7 +65,7 @@ Then turn one line of `pay.mjs` round and run `follow` again.
 
 - [The guide your agent reads](app/skill/pathstorm/SKILL.md)
 - [Building it from source](app/README.md)
-- [The older tool (0.4)](docs/older-tool.md), for maps of large designs
+- [The older tool (0.4)](docs/older-tool.md), with its separate maps
 - [Privacy](docs/privacy.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md) · [Decisions](DECISIONS.md)
 
 ## Thanks
