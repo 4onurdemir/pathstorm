@@ -3,6 +3,10 @@ namespace pathstorm.follow
 pub fn pick(lang: pathstorm.plan.Lang, en: str, tr: str) -> str { match lang { .En => en.clone(), .Tr => tr.clone() } }
 priv fn both_ways(en: str, tr: str) -> pathstorm.plan.Sentence { pathstorm.plan.Sentence { en: en.clone(), tr: tr.clone() } }
 
+/// How a wrong version of the code is given. Whoever reads this may never have seen the settings.
+const BROKEN_EN: str = "it is written like this: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}"
+const BROKEN_TR: str = "böyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}"
+
 /// Every reason not to know. `at`: the move, or "start" or "resume". `who`: empty if it could not be found out.
 @derive(Eq)
 pub enum Doubt {
@@ -44,7 +48,7 @@ pub enum Doubt {
     PromiseUnseen { promise: str, names: str }
     /// `link`: behind it, and not in the project itself.
     TooMuchToCopy { link: str, files: u64, megabytes: u64 }
-    NoCopy { why: str }
+    NoCopy { en: str, tr: str }
     NotTheSameInCopy
     /// Writing there would have touched something that is not ours, so nothing was done.
     LeadsOut { path: str, real: str }
@@ -88,21 +92,22 @@ pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
         .Stale { word, files } => both_ways("An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
         .Only { ways, of } => both_ways("Only $ways of $of ways were played, as asked.", "İstendiği gibi $of yolun yalnız $ways tanesi denendi.")
         .PassesWithout(file) => both_ways("This exam also passes when the content of $file is deleted, so it does not test that code.", "Bu sınav $file dosyasının içi silinince de geçiyor, yani o kodu denemiyor.")
-        .NoLineMissed(tried) => both_ways("$tried lines of the code were taken out one at a time, and the exam missed none of them. So it may run the code and not look at what it did. If it does look, show it with a wrong version of the code (\"broken\" in the settings).", "Kodun $tried satırı tek tek çıkarıldı, sınav hiçbirinin yokluğunu fark etmedi. Yani kodu çalıştırıp ne yaptığına bakmıyor olabilir. Bakıyorsa bunu hatalı bir sürümle gösterin (ayarlarda \"broken\").")
+        .NoLineMissed(tried) => both_ways("$tried lines of the code were taken out one at a time, and the exam missed none of them. So it may run the code and not look at what it did. If it does look, show it with a wrong version of the code; in the settings $BROKEN_EN.", "Kodun $tried satırı tek tek çıkarıldı, sınav hiçbirinin yokluğunu fark etmedi. Yani kodu çalıştırıp ne yaptığına bakmıyor olabilir. Bakıyorsa bunu hatalı bir sürümle gösterin; ayarlara $BROKEN_TR.")
         .PromiseUnseen { promise, names } => both_ways("$promise speaks of $names, which is not compared. So the code can break this promise unseen.", "$promise sözü $names hakkında, ama bu karşılaştırılmıyor. Kod bu sözü kimse görmeden bozabilir.")
         .TooMuchToCopy { link, files, megabytes } => {
             let (en, tr) = if link.is_empty() { ("the project has", "projede") } else { ("a link of the project leads to $link, and there are", "projedeki bir bağ $link yerine çıkıyor, orada") }
             if megabytes == 0 { both_ways("$en more than $files files, too many to copy", "$tr $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("$en $megabytes MB in $files files, too much to copy", "$tr $files dosyada $megabytes MB var, kopyalamak için çok") }
         }
-        .NoCopy(why) => both_ways("the copy could not be made ($why)", "kopya yapılamadı ($why)")
+        .NoCopy { en, tr } => both_ways("the copy could not be made ($en)", "kopya yapılamadı ($tr)")
         .NotTheSameInCopy => both_ways("In an unchanged copy of the project the code does not do what the plan says. So the driver does something else there than in the project.", "Projenin değiştirilmemiş kopyasında kod planın dediğini yapmıyor. Demek ki sürücü orada başka, projede başka davranıyor.")
         .LeadsOut { path, real } => both_ways("$path leads out of the copy, to $real, so it was left alone", "$path kopyanın dışına, $real yerine çıkıyor; bu yüzden ona dokunulmadı")
-        .NotProved { en, tr } => both_ways("It was not shown that this exam looks at the code: $en. Give it a wrong version of the code (\"broken\" in the settings).", "Bu sınavın koda baktığı gösterilemedi: $tr. Kodun hatalı bir sürümünü verin (ayarlarda \"broken\").")
+        .NotProved { en, tr } => both_ways("It was not shown that this exam looks at the code: $en. Give it a wrong version of the code; in the settings $BROKEN_EN.", "Bu sınavın koda baktığı gösterilemedi: $tr. Kodun hatalı bir sürümünü verin; ayarlara $BROKEN_TR.")
         .TimeWasUp(tried) => both_ways("$tried lines of it were taken out one at a time in a copy, and it missed none of them before the time was up", "kopyada $tried satırı tek tek çıkarıldı, süre dolana kadar hiçbirinin yokluğunu fark etmedi")
         .CopyFails { en, tr } => both_ways("Not shown whether the exam needs the code: $en", "Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: $tr")
         .Output(text) => both_ways("Last output of the driver: $text", "Sürücünün son çıktısı: $text")
     }
 }
+pub fn no_copy(kind: std.sys.IoKind, path: str) -> Doubt { .NoCopy { en: "$path: ${pathstorm.plan.io_text(kind, .En)}", tr: "$path: ${pathstorm.plan.io_text(kind, .Tr)}" } }
 /// Ends a way. The plan and the code could not be compared from there on.
 @derive(Eq)
 pub struct Trouble { pub doubt: Doubt }

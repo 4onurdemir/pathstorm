@@ -67,7 +67,7 @@ priv fn without_code(own: Own, home: str, plan: pathstorm.plan.PlanFile, setting
         for f in settings.code {
             try { paths.push(own.place_in(copy, f)?) } catch {
                 Outside { path, real } => { why = .Some(.LeadsOut { path, real }) }
-                std.sys.IoError { kind, path } => { why = .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
+                std.sys.IoError { kind, path } => { why = .Some(no_copy(kind, path)) }
             }
         }
     }

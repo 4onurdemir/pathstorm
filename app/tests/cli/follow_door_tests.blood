@@ -30,7 +30,8 @@ fn starts(speech: str, needs_: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     let plan = std.sys.Fs.read_text("$dir/plan.json") ?? ""
     std.sys.write_text("$own/plan.json", plan.replace("paying-for-an-order", "mine").replace("CustomerPays", "SomebodyPays"))?
     std.sys.write_text("$own/plan.md", std.sys.Fs.read_text("$dir/plan.md") ?? "")?
-    assert follow_init("$own/follow.json", speech, .En).code == OK
+    let written = follow_init("$own/follow.json", speech, .Tr)
+    assert written.code == OK && written.text.contains("böyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"own/driver.")
     let settings = std.sys.Fs.read_text("$own/follow.json") ?? ""
     assert !there("$own/pay.mjs") && follow_in_folder(own, []).code == USAGE
     // The project is the folder above: there the command runs, and there the code is named from.
@@ -92,7 +93,7 @@ test "--init and --only do not go together, and mistakes in the settings come in
         assert follow_in_folder(dir, ["--init", "node", "--only", "r1"]).code == USAGE && !there("$dir/follow.json")
         std.sys.write_text("$dir/follow.json", "{\"plan\": \"plan.json\", \"command\": \"node driver.mjs\", \"code\": [\"a\"], \"broken\": \"HEAD~1\", \"timeoutSeconds\": 99999999999999}")?
         let settings = try { let _ = pathstorm.follow.read_follow("$dir/follow.json")?; "" } catch { pathstorm.follow.BadFollow { mistakes } => refused("follow.json", mistakes, .Tr).text }
-        for part in ["plan: ayar dosyasının klasöründe plan.json diye bir dosya yok", "command: içindeki hiçbir söz", "broken: şöyle yazılır: \"broken\": {\"code\": \"HEAD~1\"", "timeoutSeconds: 1 ile 86400 arasında"] { std.test.assert_msg(settings.contains(part), "$part\n$settings") }
+        for part in ["plan: ayar dosyasının klasöründe plan.json diye bir dosya yok", "command: içindeki hiçbir söz", "broken: böyle yazılır: \"broken\": {\"code\": \"HEAD~1\"", "timeoutSeconds: 1 ile 86400 arasında"] { std.test.assert_msg(settings.contains(part), "$part\n$settings") }
         assert !settings.contains("there is no") && !settings.contains("needed")
         // Nothing is written through a link that leads nowhere.
         std.sys.Fs.remove("$dir/follow.json")?

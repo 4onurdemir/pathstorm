@@ -164,7 +164,7 @@ pub fn read_follow(file: str) -> FollowSettings needs { std.sys.Fs } fails { Bad
 priv fn broken_of(v: Option<view std.json.Value>, root: str, code: Vec<str>, mut bad: Vec<pathstorm.plan.Sentence>) -> Option<Broken> needs { std.sys.Fs } {
     let .Some(b) = v else { return .None }
     if !b.is_object() {
-        bad.push(both_ways("broken: it is written like this: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}. code: a commit, or a folder with a wrong version of the project; carry: files of today that are put over it", "broken: şöyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}. code: bir commit ya da projenin hatalı bir sürümünü tutan klasör; carry: bugünkü projeden onun üstüne konacak dosyalar"))
+        bad.push(both_ways("broken: $BROKEN_EN. code: a commit, or a folder with a wrong version of the project; carry: files of today that are put over it", "broken: $BROKEN_TR. code: bir commit ya da projenin hatalı bir sürümünü tutan klasör; carry: bugünkü projeden onun üstüne konacak dosyalar"))
         return .None
     }
     unknown_in(b, "code, carry", "broken.", mut bad)

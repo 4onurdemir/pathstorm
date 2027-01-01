@@ -32,10 +32,10 @@ priv fn packages_in(home: str) -> Vec<str> needs { std.sys.Fs } { [n.clone() for
 /// The project without its packages, and with no link that leads out of the copy. `.Some`: why there is no copy.
 priv fn copy_project(own: Own, home: str, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside } {
     // Else the copy would copy itself.
-    if is_within(home, own.place) { return .Some(.NoCopy { why: "TMPDIR: ${own.place}" }) }
+    if is_within(home, own.place) { return .Some(.NoCopy { en: "TMPDIR lies in the project: ${own.place}", tr: "TMPDIR projenin içinde: ${own.place}" }) }
     let later = packages_in(home)
     let names = [e.name.clone() for e in std.sys.Fs.list(home) ?? [] if !LEFT_BEHIND.split(" ").contains(e.name) && !later.contains(e.name)]
-    try { own.folder(target)? } catch { std.sys.IoError { kind, path } => { return .Some(.NoCopy { why: "$path: ${kind.message()}" }) }, _ => ? }
+    try { own.folder(target)? } catch { std.sys.IoError { kind, path } => { return .Some(no_copy(kind, path)) }, _ => ? }
     copy_entries(own, home, names, target)?
 }
 priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, Clones } fails { Outside } {
@@ -59,7 +59,7 @@ priv fn copy_entries(own: Own, home: str, names: Vec<str>, target: str) -> Optio
         .None
     } catch {
         TooMuch { link, files, megabytes } => .Some(.TooMuchToCopy { link, files, megabytes })
-        std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" })
+        std.sys.IoError { kind, path } => .Some(no_copy(kind, path))
         _ => ?
     }
 }

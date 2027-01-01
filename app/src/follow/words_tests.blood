@@ -34,3 +34,13 @@ test "as JSON a result has the names of the contract, and comes back as it was" 
     assert v.get("differences")?.at(0)?.get("moves")?.at(0)?.get("step")? == .Str("Charges") && v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
     assert std.json.decode<FollowResult>(std.json.encode(r))? == r
 }
+
+test "whoever needs a wrong version is shown how it is written, and no reason mixes two languages" {
+    for d in [Doubt.NoLineMissed(3), Doubt.NotProved { en: "why", tr: "neden" }] {
+        assert d.say().en.contains("it is written like this: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}")
+        assert d.say().tr.contains("böyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"driver.mjs\"]}")
+    }
+    assert unproved_line(.Tr).contains("böyle yazılır: \"broken\": {") && unproved_line(.En).contains("it is written like this: \"broken\": {")
+    let locked = no_copy(.Denied, "/x").say()
+    assert locked.tr == "kopya yapılamadı (/x: izin yok)" && locked.en.contains("/x: ") && !locked.en.contains("izin")
+}

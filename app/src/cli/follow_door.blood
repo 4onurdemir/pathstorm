@@ -116,11 +116,12 @@ fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome n
     let json = Writing.new()
     json.texts("files", written)
     let own = files.len() == 2
+    let driver = std.path.relative(root, std.path.join(place, files[0].0))
     let list = std.text.join(written, "\n  ")
     let text = if own {
         lang.say(
-            "Written:\n  $list\n\nThe driver has a place for every step, fact and note of ${plan.name}. Fill the parts marked CHANGE, name the files of your code in \"code\", then run:\n  pathstorm follow $settings\nA version of the code that is known to be wrong (\"broken\": {\"code\": \"HEAD~1\"}) shows that the exam can find a mistake.",
-            "Yazıldı:\n  $list\n\nSürücüde ${plan.name} planının her adımı, olgusu ve notu için bir yer var. CHANGE yazan bölümleri doldur, kodunun dosyalarını \"code\" içine yaz, sonra çalıştır:\n  pathstorm follow $settings\nHatalı olduğu bilinen bir sürüm (\"broken\": {\"code\": \"HEAD~1\"}) sınavın hata bulabildiğini gösterir."
+            "Written:\n  $list\n\nThe driver has a place for every step, fact and note of ${plan.name}. Fill the parts marked CHANGE, name the files of your code in \"code\", then run:\n  pathstorm follow $settings\nA version of the code that is known to be wrong shows that the exam can find a mistake. In $settings it is written like this: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"$driver\"]}",
+            "Yazıldı:\n  $list\n\nSürücüde ${plan.name} planının her adımı, olgusu ve notu için bir yer var. CHANGE yazan bölümleri doldur, kodunun dosyalarını \"code\" içine yaz, sonra çalıştır:\n  pathstorm follow $settings\nKodun hatalı olduğu bilinen bir sürümü, sınavın hata bulabildiğini gösterir. $settings içine böyle yazılır: \"broken\": {\"code\": \"HEAD~1\", \"carry\": [\"$driver\"]}"
         )
     } else {
         lang.say(

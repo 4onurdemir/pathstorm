@@ -95,7 +95,7 @@ test "a driver that does not look at the code gets no SAME by being slow" {
 test "only a line that was missed is a proof" {
     assert line_doubt(LineOut { shown: .Noticed, file: "a", line: 1, tried: 3 }).is_none() && line_doubt(LineOut { shown: .Passes, tried: 9 }) == .Some(.NoLineMissed(9))
     let .Some(late) = line_doubt(LineOut { shown: .NotShown, tried: 9 }) else { assert false; return }
-    assert late.say().en == "It was not shown that this exam looks at the code: 9 lines of it were taken out one at a time in a copy, and it missed none of them before the time was up. Give it a wrong version of the code (\"broken\" in the settings)."
+    assert late.say().en == "It was not shown that this exam looks at the code: 9 lines of it were taken out one at a time in a copy, and it missed none of them before the time was up. Give it a wrong version of the code; in the settings $BROKEN_EN."
 }
 test "a driver that does something else in a copy of the project" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("two-faces"), .Some(.Unknown), "In an unchanged copy of the project the code does not do what the plan says")? } }
 test "a driver that changes the store when it wakes up is told on" {
