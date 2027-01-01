@@ -87,7 +87,8 @@ pub fn World.storm(mut w: World, n: Numbers, p: Product, walk: Walk, ways: Vec<V
         }
         bad.push(is_bad)
         let far = c.walk.far[i]
-        let said = match act_of(c.walk.by[i]) { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies(k) => n.deaths[k].len() + 2 }
+        // No move leads to the start.
+        let said = if i == 0 { DIES.len() + 2 } else { match act_of(c.walk.by[i]) { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies(k) => n.deaths[k].len() + 2 } }
         cost.push(BARE_DOT + said + digits(i) + digits(c.walk.from[i]) + digits(far) + if is_bad { all_names } else { 0 })
         while layers.len() <= far { layers.push(Layer { depth: layers.len(), states: 0, bad: 0 }) }
         layers[far].states += 1
@@ -117,5 +118,5 @@ pub fn Storm.as_before(s: Storm, name: str) -> Before {
     let cost = [std.json.encode(d).len() + 1 for d in s.sample]
     let picking = Picking.of(from, far, cost)
     let keep = picking.picked([], bad, ROOM_BEFORE)
-    Before { result: name.clone(), states: s.states, moves: s.moves, layers: s.layers.clone(), sample: [s.sample[i].clone() for i in 0..keep.len() if keep[i]] }
+    Before { result: name.clone(), states: s.states, moves: s.moves, ms: s.ms, layers: s.layers.clone(), sample: [s.sample[i].clone() for i in 0..keep.len() if keep[i]] }
 }

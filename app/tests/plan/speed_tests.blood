@@ -40,6 +40,24 @@ test "the short way to try a wrong answer and the walk over everything say the s
     }
     assert tried > 0
 }
+test "no way goes on behind the place where a wrong answer breaks a promise about the end" {
+    // Only an order that was asked for can be marked. Without the payment the work rests there at once, so nobody comes to the marked one.
+    let p = plan_from("""
+{
+ 'name': 'mark', 'doc': 'mark.md',
+ 'types': {'facts': {'order': {'values': ['Open', 'Asked', 'Paid'], 'start': 'Open'}, 'marked': {'values': [false, true], 'start': false}}, 'notes': {}, 'answers': {'Nothing': {}}},
+ 'dies': {'cannot': 'a test'},
+ 'steps': [{'name': 'Ask', 'by': 'Others', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'Mark', 'by': 'Others', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'Pay', 'by': 'Product', 'source': {'number': 'AC2', 'line': 2}}],
+ 'others': [{'step': 'Ask', 'status': {'order': 'Open'}, 'next': {'order': 'Asked'}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'Ask', 'status': {'order': {'not': 'Open'}}, 'source': {'number': 'AC1', 'line': 1}},
+  {'step': 'Mark', 'status': {'order': 'Asked'}, 'next': {'marked': true}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'Mark', 'status': {'order': {'not': 'Asked'}}, 'source': {'number': 'AC1', 'line': 1}}],
+ 'flows': [{'criterion': 'AC2', 'entries': [{'step': 'Pay', 'status': {'order': 'Asked'}, 'next': {'order': 'Paid'}, 'source': {'number': 'AC2', 'line': 2}}, {'step': 'Pay', 'status': {'order': {'not': 'Asked'}}, 'source': {'number': 'AC2', 'line': 2}}]}],
+ 'promises': [{'promise': 'P1', 'when': 'InTheEnd', 'never': {'order': 'Asked', 'marked': false}, 'source': {'number': 'P1', 'line': 3}}, {'promise': 'P2', 'when': 'InTheEnd', 'never': {'order': 'Asked', 'marked': true}, 'source': {'number': 'P2', 'line': 4}}]
+}
+""".replace("'", "\""))?
+    assert outcomes(p, 1000, false) == outcomes(p, 1000, true)
+    let doubts = [d.en.clone() for d in judged_at(p, 1000).doubts]
+    assert doubts.any({ d => d.starts_with("P2 (line 4) breaks for no wrong answer") }) && !doubts.any({ d => d.starts_with("P1 (line 3) breaks for no") })
+}
 test "a search that needs more memory than it may take stops and says so" {
     let n = Numbers.of(many_jobs(9))
     let w = World.of(n)

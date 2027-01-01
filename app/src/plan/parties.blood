@@ -47,7 +47,8 @@ priv fn Spelling.meant(s: Spelling, c: Copy, who: Whom, party: u64) -> Vec<u64> 
 /// The plain names that this name stands for in this copy.
 pub fn Spelling.names(mut s: Spelling, c: Copy, text: str, at: str) -> Vec<str> {
     let .Some((who, party, rest)) = s.spoken_of(text) else {
-        if text.contains(".") { let first = text.split(".")[0].clone(); s.wrong.push(placed(at, "there is no party \"$first\" in \"$text\"", "\"$text\" içindeki \"$first\" diye bir taraf yok")) }
+        // `first.work` is the work of this one.
+        if text.contains(".") && !s.parties.any({ p => p.members.contains(text.split(".")[0]) }) { let first = text.split(".")[0].clone(); s.wrong.push(placed(at, "there is no party \"$first\" in \"$text\"", "\"$text\" içindeki \"$first\" diye bir taraf yok")) }
         return [text.clone()]
     }
     let all = s.meant(c, who, party)

@@ -1,14 +1,14 @@
 /// `pathstorm example`: a whole plan of a real bug, before and after the repair. It is made to be looked at, with `open`.
 namespace pathstorm.cli
 
-const EXAMPLES: Vec<str> = ["file-upload", "file-upload-large"]
+const EXAMPLES: Vec<str> = ["file-upload"]
 
 /// Writes one example into a folder of its own name. Without a name: the first one.
 fn plan_example(name: Option<str>, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
     let wanted = name ?? EXAMPLES[0].clone()
     if !EXAMPLES.contains(wanted) { return Outcome { code: USAGE, text: lang.say("There is no example \"$wanted\". There are: ${std.text.join(EXAMPLES, ", ")}", "\"$wanted\" diye bir örnek yok. Olanlar: ${std.text.join(EXAMPLES, ", ")}") } }
     if there(wanted) { return Outcome { code: USAGE, text: lang.say("$wanted is there already. Nothing was written.", "$wanted zaten var. Hiçbir şey yazılmadı.") } }
-    let files = example_files(wanted, lang)
+    let files = example_files(lang)
     try {
         std.sys.Fs.make_dir_all(wanted)?
         for (file, text) in files { std.sys.write_text(std.path.join(wanted, file), "$text\n")? }
@@ -23,20 +23,15 @@ fn plan_example(name: Option<str>, lang: pathstorm.plan.Lang) -> Outcome needs {
         "Yazıldı:\n  ${std.text.join(paths, "\n  ")}\n\nÖnce hatalı plan, sonra onarılmışı, ardından iki fırtına yan yana:\n  pathstorm plan $before\n  pathstorm plan $after\n  pathstorm open"
     ) }
 }
-/// The files of an example with their texts.
-pub fn example_files(name: str, lang: pathstorm.plan.Lang) -> Vec<(str, str)> {
+/// The files of the example with their texts.
+pub fn example_files(lang: pathstorm.plan.Lang) -> Vec<(str, str)> {
     let all: Vec<(str, str)> = []
     for before in [true, false] {
         let doc = if before { "before.md" } else { "plan.md" }
         let sentence = if before { lang.say(UPLOAD_TRUSTS_EN, UPLOAD_TRUSTS_TR) } else { lang.say(UPLOAD_LOOKS_EN, UPLOAD_LOOKS_TR) }
         all.push((doc.clone(), lang.say(UPLOAD_TEXT_EN, UPLOAD_TEXT_TR).replace("REMOVES", sentence)))
-        // Three uploads need nothing more than their names.
-        let large = name.ends_with("-large")
-        let names = if large { "\"A\", \"B\", \"C\"" } else { "\"A\", \"B\"" }
-        let words = lang.say(UPLOAD_WORDS_EN, UPLOAD_WORDS_TR)
-        let data = UPLOAD_PLAN.replace("REMOVES", if before { UPLOAD_TRUSTS } else { UPLOAD_LOOKS }).replace("WORDS", words).replace("CANNOT", lang.say(UPLOAD_CANNOT_EN, UPLOAD_CANNOT_TR))
-        let plan = data.replace("\"plan.md\"", "\"$doc\"").replace("\"A\", \"B\"", names).replace("\"file-upload\"", "\"$name\"")
-        all.push((doc.replace(".md", ".json"), if large { plan } else { plan.replace(lang.say(", \"C\": \"upload C\"", ", \"C\": \"C yüklemesi\""), "") }))
+        let data = UPLOAD_PLAN.replace("REMOVES", if before { UPLOAD_TRUSTS } else { UPLOAD_LOOKS }).replace("WORDS", lang.say(UPLOAD_WORDS_EN, UPLOAD_WORDS_TR)).replace("CANNOT", lang.say(UPLOAD_CANNOT_EN, UPLOAD_CANNOT_TR))
+        all.push((doc.replace(".md", ".json"), data.replace("\"plan.md\"", "\"$doc\"")))
     }
     all
 }

@@ -222,7 +222,7 @@ pub struct Storm {
 }
 /// `result`: the name it is kept under.
 @derive(Eq, std.Json)
-pub struct Before { pub result: str, pub states: u64, pub moves: u64, pub layers: Vec<Layer>, pub sample: Vec<Dot> }
+pub struct Before { pub result: str, pub states: u64, pub moves: u64, pub ms: u64 = 0, pub layers: Vec<Layer>, pub sample: Vec<Dot> }
 
 /// A way from the start through the plan. The same moves always have the same `id`.
 @derive(Eq, std.Json)

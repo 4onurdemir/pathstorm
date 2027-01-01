@@ -87,14 +87,14 @@ WORDS
 const UPLOAD_TRUSTS: str = r#"   {"step": "CleanupRemoves", "status": {"some upload.listed": true}, "next": {"that upload.listed": false, "that upload.row": "Expired", "that upload.file": false, "that upload.given_back": {"after": "that upload.given_back"}}, "source": {"number": "AC7", "line": 17}}"#
 const UPLOAD_LOOKS: str = r#"   {"step": "CleanupRemoves", "status": {"some upload.listed": true, "that upload.row": ["Running", "Late"]}, "next": {"that upload.listed": false, "that upload.row": "Expired", "that upload.file": false, "that upload.given_back": {"after": "that upload.given_back"}}, "source": {"number": "AC7", "line": 17}},
    {"step": "CleanupRemoves", "status": {"some upload.listed": true, "that upload.row": {"not": ["Running", "Late"]}}, "next": {"that upload.listed": false}, "source": {"number": "AC7", "line": 17}}"#
-const UPLOAD_WORDS_EN: str = r#"  "A": "upload A", "B": "upload B", "C": "upload C",
+const UPLOAD_WORDS_EN: str = r#"  "A": "upload A", "B": "upload B",
   "upload.Begins": "{upload} begins", "upload.IsCancelled": "the user cancels {upload}", "upload.TakesLong": "{upload} is still running after an hour", "upload.RequestDies": "the request of {upload} dies",
   "upload.WritesFile": "the request of {upload} writes the file", "upload.Ends": "the request of {upload} ends",
   "CleanupReads": "the cleanup reads its list", "CleanupRemoves": "the cleanup removes the next one on its list", "CleanupDies": "the cleanup dies",
   "upload.row": "{upload}", "upload.file": "file of {upload}", "upload.request": "request of {upload}", "upload.listed": "{upload} is on the list", "upload.given_back": "place of {upload} given back", "upload.told": "the user saw {upload} as finished",
   "None": "not there", "Running": "running", "Late": "running for over an hour", "Ready": "finished", "Cancelled": "cancelled", "Expired": "expired",
   "Gone": "gone", "Writing": "writes", "Written": "has written", "Never": "never", "Once": "once", "Twice": "twice", "Finished": "Finished""#
-const UPLOAD_WORDS_TR: str = r#"  "A": "A yüklemesi", "B": "B yüklemesi", "C": "C yüklemesi",
+const UPLOAD_WORDS_TR: str = r#"  "A": "A yüklemesi", "B": "B yüklemesi",
   "upload.Begins": "{upload} başlar", "upload.IsCancelled": "kullanıcı iptal eder: {upload}", "upload.TakesLong": "{upload} bir saat geçtiği hâlde sürüyor", "upload.RequestDies": "{upload}: isteği ölür",
   "upload.WritesFile": "{upload}: isteği dosyayı yazar", "upload.Ends": "{upload}: isteği işini bitirir",
   "CleanupReads": "temizlik işi listesini okur", "CleanupRemoves": "temizlik işi listesindeki sıradakini kaldırır", "CleanupDies": "temizlik işi ölür",

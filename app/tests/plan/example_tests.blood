@@ -6,14 +6,14 @@ fn repository() -> str needs { std.sys.Fs } fails { std.sys.IoError } { if std.s
 test "the files of the example are those in the repository, in both languages" {
     provide { std.sys.SystemFs } {
         for (lang, folder) in [(pathstorm.plan.Lang.En, "plan"), (.Tr, "plan-tr")] {
-            for (name, text) in example_files("file-upload", lang) { assert std.sys.Fs.read_text("${repository()?}/file-upload/$folder/$name")? == "$text\n" }
+            for (name, text) in example_files(lang) { assert std.sys.Fs.read_text("${repository()?}/file-upload/$folder/$name")? == "$text\n" }
         }
     }
 }
 test "the example loses a finished upload and gives a place back twice, and repaired it holds, in both languages" {
     provide { std.sys.Host } { std.test.with_temp_dir("ps-example") { dir =>
         for lang in [pathstorm.plan.Lang.En, .Tr] {
-            for (name, text) in example_files("file-upload", lang) { std.sys.write_text("$dir/$name", text)? }
+            for (name, text) in example_files(lang) { std.sys.write_text("$dir/$name", text)? }
             let p = Project { root: dir.clone() }
             let before = plan_in(p, "$dir/before.json", false, lang)
             assert before.code == FOUND
@@ -30,14 +30,6 @@ test "the example loses a finished upload and gives a place back twice, and repa
             std.sys.Fs.remove_tree("$dir/.pathstorm")?
         }
     }? }
-}
-test "the large example has one upload more, and that is all" {
-    let small = example_files("file-upload", .En)
-    let large = example_files("file-upload-large", .En)
-    for i in 0..small.len() {
-        let back = large[i].1.replace("\"file-upload-large\"", "\"file-upload\"").replace("\"A\", \"B\", \"C\"", "\"A\", \"B\"").replace(", \"C\": \"upload C\"", "")
-        assert back == small[i].1
-    }
 }
 test "an example is written into a folder of its own, and never over something" {
     provide { std.sys.Host } {
