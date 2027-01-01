@@ -24,6 +24,8 @@ export function PlanPage({ page }: { page: Page }) {
 
   // At first the whole storm is there. Whoever looks at something that was found sees its way through it.
   const storm = useMemo(() => stormOf(page.data, { ...p, turns: p.findings.flatMap((f) => f.turns) }, w.steps), [p]), [opening, setOpening] = useOpening(storm, page.id)
+  // The storm also shows what lies behind a broken promise, so it can hold more than the verdict needed. One number stands on the page.
+  const situations = storm?.result.explorations.at(-1)!.states ?? p.situations
   const aim = useMemo((): Aim => {
     if (!storm || !door || route.id !== door.id) return { kind: 'all' }
     const { explorations } = storm.result
@@ -48,7 +50,7 @@ export function PlanPage({ page }: { page: Page }) {
     </aside>}>
     <Head look={LOOK[p.word]} question={x.question} word={x.word[p.word]} among={p.word === 'holds' ? x.among : undefined} quiet={p.word === 'hole'}>
       <p class="said">{page.said}</p>
-      <p>{[p.findings.length > 1 && `${counts.charAt(0).toLocaleUpperCase(page.lang)}${counts.slice(1)}.`, p.situations > 0 && x.situations(p.situations)].filter(Boolean).join(' ')}</p>
+      <p>{[p.findings.length > 1 && `${counts.charAt(0).toLocaleUpperCase(page.lang)}${counts.slice(1)}.`, situations > 0 && x.situations(situations)].filter(Boolean).join(' ')}</p>
       {page.reasons.length > 0 && (p.word === 'unsure' ? <section><h2>{w.missing}</h2><ul>{page.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></section> : <Folded title={w.also} items={page.reasons} />)}
     </Head>
     {door && <section class={`stage${isFinding(door) ? ` is-${door.kind}` : ''}`} ref={stage} tabIndex={-1} aria-label={isFinding(door) ? title(door) : door.number}>

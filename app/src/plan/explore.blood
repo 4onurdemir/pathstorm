@@ -17,14 +17,28 @@ pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult n
 }
 
 /// Everything that the walks and the exam showed, in the names of the plan. Nothing of it was played again yet.
-pub struct Tried { priv n: Numbers, priv w: World, priv p: Product, priv exam: Exam, priv findings: Vec<Finding>, priv limit: u64 }
+pub struct Tried { priv n: Numbers, priv w: World, priv p: Product, priv exam: Exam, priv findings: Vec<Finding>, priv storm: Storm, priv limit: u64 }
 pub fn Tried.of(plan: PlanFile, limit: u64) -> Tried {
     let n = Numbers.of(plan)
     let w = World.of(n)
     let exam = w.examine(n, limit)
     let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
-    let findings = w.findings(n, p, exam, limit)
-    Tried { n, w, p, exam, findings, limit }
+    // Where nothing breaks there is nothing to go on behind.
+    let all = if exam.walk.breaks.is_empty() { exam.walk.clone() } else { w.walk(n, p, limit, true) }
+    let found = w.findings(n, p, exam, all)
+    let (storm, paths) = w.storm(n, p, all, [f.way.clone() for f in found])
+    Tried { n, w, p, exam, findings: [found[i].what.on(paths[i]) for i in 0..found.len()], storm, limit }
+}
+/// A finding, and the situations that it goes through.
+priv struct Found { priv what: Finding, priv way: Vec<Hop> }
+/// The same with its dots in the storm.
+pub fn Finding.on(f: Finding, path: Vec<u64>) -> Finding {
+    match f.clone() {
+        .Breaks { promise, way, .. } => .Breaks { promise, way, on_storm: path.clone() },
+        .Hole { move_, way, at, places, .. } => .Hole { move_, way, at, places, on_storm: path.clone() },
+        .Disagree { move_, way, at, first, second, about, .. } => .Disagree { move_, way, at, first, second, about, on_storm: path.clone() },
+        .NeverEnds { way, circle, .. } => .NeverEnds { way, circle, on_storm: path.clone() },
+    }
 }
 
 /// `open`: reasons that come from the words of the plan.
@@ -42,7 +56,7 @@ pub fn Tried.judged(mut t: Tried, open: Vec<Sentence>, stamp: str) -> PlanResult
     unforbidden.sort_by { a, b => a.way.len().cmp(b.way.len()) }
     // The only place that says HOLDS. It needs a walk to the end, without any finding and without a single doubt.
     let word: Word = if !findings.is_empty() { first_word(findings) } else if doubts.is_empty() && !t.exam.found() && !t.exam.walk.stopped { .Holds } else { .Unsure }
-    PlanResult { word, findings, doubts, assumed: t.n.assumed(t.exam.look), situations: t.exam.walk.list.len(), stopped: t.exam.walk.stopped, unforbidden, stamp: stamp.clone() }
+    PlanResult { word, findings, doubts, assumed: t.n.assumed(t.exam.look), situations: t.exam.walk.list.len(), stopped: t.exam.walk.stopped, unforbidden, stamp: stamp.clone(), storm: .Some(t.storm.clone()) }
 }
 
 priv fn rank(f: Finding) -> u64 { match f { .Breaks { .. } => 0, .Hole { .. } => 1, .Disagree { .. } => 2, .NeverEnds { .. } => 3 } }
@@ -56,23 +70,30 @@ priv fn name_of(f: Finding) -> str {
     match f { .Breaks { promise, .. } => "BREAKS ${promise.promise}", .Hole { move_, .. } => "HOLE \"${move_.step}\"", .Disagree { move_, .. } => "DISAGREE \"${move_.step}\"", .NeverEnds { .. } => "NEVER ENDS" }
 }
 
-/// The shortest way first, and at the same length in the order of the words.
-priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, limit: u64) -> Vec<Finding> {
-    let all: Vec<Finding> = []
+/// The shortest way first, and at the same length in the order of the words. `behind`: the walk that went on behind broken promises.
+priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Walk) -> Vec<Found> {
+    let all: Vec<Found> = []
     let start = w.start
     for b in e.walk.breaks {
-        let way: Vec<Turn> = if b.case is .Some(case) { if w.case_turn(n, p, case) is .Some(turn) { [turn.clone()] } else { [] } } else { w.turns(n, p, start, e.walk.way(b.at)).0 }
-        all.push(.Breaks { promise: n.plan.promises[b.line].clone(), way })
+        let promise = n.plan.promises[b.line].clone()
+        if b.case is .Some(case) {
+            let way: Vec<Turn> = if w.case_turn(n, p, case) is .Some(turn) { [turn.clone()] } else { [] }
+            let hops: Vec<Hop> = if w.tried(n, p, case) is .To(next) { [Hop { act: .Does(p.cases[case].step), to: next }] } else { [] }
+            all.push(Found { what: .Breaks { promise, way }, way: hops })
+        } else { let acts = e.walk.way(b.at); all.push(Found { what: .Breaks { promise, way: w.turns(n, p, start, acts).0 }, way: w.hops(n, p, start, acts) }) }
     }
     // One broken promise must not hide another one that breaks only behind it.
     if !e.walk.breaks.is_empty() && e.walk.breaks.len() < n.promises.len() {
-        let behind = w.walk(n, p, limit, true)
         for b in behind.breaks {
             if b.case.is_some() || e.walk.breaks.any({ x => x.line == b.line }) { continue }
-            all.push(.Breaks { promise: n.plan.promises[b.line].clone(), way: w.turns(n, p, start, behind.way(b.at)).0 })
+            let acts = behind.way(b.at)
+            all.push(Found { what: .Breaks { promise: n.plan.promises[b.line].clone(), way: w.turns(n, p, start, acts).0 }, way: w.hops(n, p, start, acts) })
         }
     }
-    for h in e.walk.holes { all.push(.Hole { move_: move_of(n, .Does(h.step)), way: w.turns(n, p, start, e.walk.way(h.at)).0, at: w.situation_at(n, e.walk.list[h.at]), places: h.places }) }
+    for h in e.walk.holes {
+        let acts = e.walk.way(h.at)
+        all.push(Found { what: .Hole { move_: move_of(n, .Does(h.step)), way: w.turns(n, p, start, acts).0, at: w.situation_at(n, e.walk.list[h.at]), places: h.places }, way: w.hops(n, p, start, acts) })
+    }
     // Each two are shown once for a step and for each thing that they give differently.
     let known: Vec<(u64, Clash)> = []
     for c in e.walk.clashes {
@@ -81,14 +102,18 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, limit: u64
             if known.contains((step, clash)) { continue }
             known.push((step, clash))
             let (first, second) = n.sources_of(clash)
-            all.push(.Disagree { move_: move_of(n, c.act), way: w.turns(n, p, start, e.walk.way(c.at)).0, at: w.situation_at(n, e.walk.list[c.at]), first, second, about: n.told(clash) })
+            let acts = e.walk.way(c.at)
+            all.push(Found { what: .Disagree { move_: move_of(n, c.act), way: w.turns(n, p, start, acts).0, at: w.situation_at(n, e.walk.list[c.at]), first, second, about: n.told(clash) }, way: w.hops(n, p, start, acts) })
         }
     }
     if e.circle is .Some(c) {
         let steps: Vec<Act> = [.Does(s) for s in c.steps]
-        all.push(.NeverEnds { way: w.turns(n, p, start, e.walk.way(c.at)).0, circle: w.turns(n, p, e.walk.list[c.at], steps).0 })
+        let acts = e.walk.way(c.at)
+        let hops = w.hops(n, p, start, acts)
+        hops.append_copy(w.hops(n, p, e.walk.list[c.at], steps))
+        all.push(Found { what: .NeverEnds { way: w.turns(n, p, start, acts).0, circle: w.turns(n, p, e.walk.list[c.at], steps).0 }, way: hops })
     }
-    all.sort_by { a, b => (length(a) * 4 + rank(a)).cmp(length(b) * 4 + rank(b)) }
+    all.sort_by { a, b => (length(a.what) * 4 + rank(a.what)).cmp(length(b.what) * 4 + rank(b.what)) }
     all
 }
 /// Everything that disagrees about this move here: entries, lines of the notes, or single cases.

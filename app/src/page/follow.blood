@@ -1,9 +1,9 @@
 /// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.blood.
 namespace pathstorm.page
 
-/// A result of `follow` with the words of the plan it is about, and what that plan takes for granted.
+/// A result of `follow` with the words of the plan it is about, what that plan takes for granted, and its storm.
 @derive(Eq, std.Json)
-pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(omit_empty) pub words: Vec<pathstorm.plan.Called> = [], pub assumed: Vec<pathstorm.plan.Sentence> = [], @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
+pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(omit_empty) pub words: Vec<pathstorm.plan.Called> = [], pub assumed: Vec<pathstorm.plan.Sentence> = [], @std.Json(omit_empty) pub storm: Option<pathstorm.plan.Storm> = .None, @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
 
 fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     let word = std.text.upper(pathstorm.cli.text_in(r, "word"))

@@ -1,0 +1,48 @@
+/// The storm of the last result that was broken, for the one that comes after it.
+namespace pathstorm.cli
+
+/// Writes the small example, and the same with the worker writing first if it is `broken`. Then it is tried and kept, as the command does it.
+fn try_and_keep(p: Project, broken: bool) -> (str, pathstorm.plan.Storm) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let file = "${p.root}/plan.json"
+    if !there(file) { let _ = plan_init(file, .En) }
+    let now = std.sys.Fs.read_text(file)?
+    std.sys.write_text(file, if broken { now.replace("\"first\": \"answer\"", "\"first\": \"write\"") } else { now.replace("\"next\": { \"order\": \"Paid\" }, \"first\": \"write\"", "\"next\": { \"order\": \"Paid\" }, \"first\": \"answer\"") })?
+    let tried = plan_in(p, file, false, .En)
+    assert tried.code == if broken { FOUND } else { OK }
+    let id = keep_result(p, "plan", file, tried).ok() ?? ""
+    let shown = std.json.decode<pathstorm.page.PlanShown>(tried.json)?
+    (id, shown.result.storm ?? pathstorm.plan.Storm { states: 0, moves: 0, ms: 0, cut: true, layers: [], sample: [] })
+}
+test "a repaired plan brings the storm of the broken one along, and the broken one brings nothing" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-before") { dir =>
+        let p = Project { root: dir.clone() }
+        let (broken, storm) = try_and_keep(p, true)?
+        assert storm.before.is_none() && storm.layers.any({ l => l.bad > 0 })
+        // The same plan once more is no change.
+        let (_, again) = try_and_keep(p, true)?
+        assert again.before.is_none()
+        let (_, repaired) = try_and_keep(p, false)?
+        let .Some(before) = repaired.before else { assert false; return }
+        assert before.result.starts_with(broken[0..14]) && before.states == storm.states && before.moves == storm.moves && before.layers == storm.layers && before.sample == storm.sample
+        // What lies between, such as a result that held, hides nothing.
+        let (_, later) = try_and_keep(p, false)?
+        assert later.before.is_some()
+    }? }
+}
+test "only a broken result of a plan with this name counts, and no result that is damaged or has no storm" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-before") { dir =>
+        let p = Project { root: dir.clone() }
+        let (id, _) = try_and_keep(p, true)?
+        assert earlier_storm(p, "paying-for-an-order", "other").is_some()
+        assert earlier_storm(p, "paying-for-an", "other").is_none()
+        assert earlier_storm(Project { root: "$dir/none" }, "paying-for-an-order", "other").is_none()
+        let path = "${results_dir(p)}/$id.json"
+        let kept = std.sys.Fs.read_text(path)?
+        for (from, to) in [("\"code\":1", "\"code\":0"), ("\"storm\":", "\"cloud\":"), ("\"kind\":\"plan\"", "\"kind\":\"holds\"")] {
+            std.sys.write_text(path, kept.replace(from, to))?
+            assert earlier_storm(p, "paying-for-an-order", "other").is_none()
+        }
+        std.sys.write_text(path, kept[0..kept.floor_char_boundary(kept.len() / 2)].clone())?
+        assert earlier_storm(p, "paying-for-an-order", "other").is_none()
+    }? }
+}

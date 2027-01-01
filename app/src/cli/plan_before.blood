@@ -1,0 +1,30 @@
+/// The last broken result of the same plan, so that a repaired one can be shown beside it.
+namespace pathstorm.cli
+
+/// The name of a plan stands at the beginning of its result, so nobody has to read a large one to see that it is about something else.
+const HEAD: u64 = 6000
+
+/// `name`: of the plan. `stamp`: of the plan as it is now; a result with this stamp is about the same plan, and no step before it.
+fn earlier_storm(p: Project, name: str, stamp: str) -> Option<pathstorm.plan.Before> needs { std.sys.Fs } {
+    let wanted = "\"code\":1,\"result\":{\"name\":${std.json.encode(name)},"
+    for id in result_ids(p) {
+        if !id.starts_with("plan-") { continue }
+        let path = std.path.join(results_dir(p), "$id.json")
+        if !head_of(path).contains(wanted) { continue }
+        let text = std.sys.Fs.read_text(path) ?? ""
+        if text.contains("\"stamp\":${std.json.encode(stamp)}") || !text.contains("\"storm\":{") || text_in(json_from(text), "kind") != "plan" { continue }
+        let shown = try { std.json.decode<pathstorm.page.PlanShown>(field_in(json_from(text), "result").encode())? } catch { std.json.Bad { .. } => { continue } }
+        if shown.result.storm is .Some(storm) { return .Some(storm.as_before(id)) }
+    }
+    .None
+}
+/// The first bytes of a file, as text. Empty: nobody can read it.
+fn head_of(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        let bytes = std.bytes.Bytes.new()
+        let read = try std.sys.Fs.read_at(fd, 0, HEAD, mut bytes)
+        std.sys.Fs.close_quiet(move fd)
+        if read is .Ok(_) { bytes.into_str_lossy() } else { "" }
+    } catch { std.sys.IoError { .. } => "" }
+}

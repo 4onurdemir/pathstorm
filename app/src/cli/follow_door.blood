@@ -14,10 +14,12 @@ fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.
         let earlier = if last is .Some(l) { follow_in(l.result) } else { Option<pathstorm.page.FollowShown>.None }
         let wish = pathstorm.follow.Wish { only: only.clone(), earlier: if earlier is .Some(e) { .Some(e.result.clone()) } else { .None } }
         let r = provide { pathstorm.follow.Progress.Lines(lang) } { pathstorm.follow.follow(plan, result, routes, settings, file, wish)? }
+        let (storm, ways) = pathstorm.plan.storm_with(plan, (pathstorm.plan.Limits {}).situations, [d.moves.clone() for d in r.differences])
+        for i in 0..ways.len() { r.differences[i].on_storm = ways[i].clone() }
         let text = pathstorm.follow.follow_text(r, plan.words, lang)
         // The moves above can be the short way to the same place; the way itself has the name.
         if r.word == .Differs { let id = r.differences[0].route; text.push(lang.say("\n\nTo play only this again: pathstorm follow $file --only $id", "\n\nYalnız bunu yeniden oynatmak için: pathstorm follow $file --only $id")) }
-        Outcome { code: match r.word { .Same => OK, .Differs => FOUND, .Unknown => UNSURE }, text, json: std.json.encode(pathstorm.page.FollowShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), assumed: result.assumed.clone(), result: r }) }
+        Outcome { code: match r.word { .Same => OK, .Differs => FOUND, .Unknown => UNSURE }, text, json: std.json.encode(pathstorm.page.FollowShown { name: plan.name.clone(), sentences: plan.said(doc), words: plan.words.clone(), assumed: result.assumed.clone(), storm: .Some(storm), result: r }) }
     } catch {
         pathstorm.plan.BadPlan { .. } => bad_plan(plan_file, lang)
         pathstorm.follow.BadFollow { mistakes } => refused(file, mistakes, lang)
@@ -61,7 +63,11 @@ fn of_today(move stored: Stored) -> Stored needs { std.sys.Fs } {
         return Stored { result: std.json.Value.parse(std.json.encode(empty)) ?? .Null, ..move stored }
     }
     if stored.path.is_empty() { shown.result.doubts.push(pathstorm.plan.Sentence { en: "This comes from a loose file, so nobody has looked whether the code has changed since then.", tr: "Bu sonuç tek başına bir dosyadan geldi; o günden beri kod değişmiş mi, kimse bakmadı." }) }
-    else { shown.result = shown.result.today(stored.path) }
+    else {
+        // The storm is the one of the plan as it was.
+        if !shown.result.stale(stored.path).is_empty() { shown.storm = .None }
+        shown.result = shown.result.today(stored.path)
+    }
     let json = std.json.Value.parse(std.json.encode(shown)) ?? .Null
     Stored { result: json, ..move stored }
 }

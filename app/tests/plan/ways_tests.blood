@@ -1,0 +1,22 @@
+/// Ways from somewhere else in the storm of a plan, as `follow` needs them.
+namespace pathstorm.plan
+
+priv fn step(name: str, stop: Option<Stop>) -> Move { Move { step: name.clone(), stop } }
+
+test "the storm of a plan holds the ways that are asked for, dot by dot, and stops where the plan does" {
+    provide { std.sys.Host } {
+        let dir = if pathstorm.cli.there("../examples/pay-once/plan.json") { "../examples/pay-once" } else { "examples/pay-once" }
+        let plan = read_plan("$dir/plan.json")?
+        let result = explore_plan(plan, dir, Limits {})?
+        let way: Vec<Move> = [step("RequestComes", .None), step("FirstCharges", .Some(.AfterAnswer)), step("WorkerResumes", .None), step(DIES, .None)]
+        let (storm, paths) = storm_with(plan, (Limits {}).situations, [way.clone(), [step("RequestComes", .None), step("NoSuchStep", .None), step("RequestComes", .None)], []])
+        let .Some(own) = result.storm else { assert false; return }
+        assert storm.states == own.states && storm.moves == own.moves && storm.layers == own.layers
+        assert paths.len() == 3 && paths[0].len() == 5 && paths[0][0] == 0 && paths[1].len() == 2 && paths[2] == [0]
+        assert paths[0][1] == paths[1][1]
+        for path in paths { for id in path { assert storm.sample.any({ d => d.id == id }) } }
+        // The way stands in the dots as it was asked for.
+        let .Some(after) = storm.sample.find({ d => d.id == paths[0][2] }) else { assert false; return }
+        assert after.depth == 2 && after.parent == .Some(paths[0][1]) && after.move_ == .Some(way[1].clone())
+    }
+}

@@ -70,6 +70,9 @@ pub struct Difference {
     /// One for each of `moves`. For the page, and only with the differences that are told.
     @std.Json(omit_empty)
     pub way: Vec<Planned> = []
+    /// The dots of the storm on this way, from the start on.
+    @std.Json(rename: "onStorm", omit_empty)
+    pub on_storm: Vec<u64> = []
 }
 /// What the exam says when something is taken away from the code in a copy of the project.
 @derive(Copy, Eq, std.Json)
