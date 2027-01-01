@@ -16,6 +16,8 @@ export type Sentence = {
 export type Fact = { name: string; value: string }
 export type Finding = {
   id: string; look: Look; steps: Step[]; sentences: Sentence[]
+  /** The steps as they stand in the result, for the storm, and the dots of the storm on this way: the start, then one after each step. */
+  turns: unknown[]; onStorm: number[]
 } & (
   | { kind: 'breaks'; /** The values that the promise forbids, as they are at the end. */ broken: Fact[] }
   /** `step`: what nobody has a sentence for. `near`: sentences that speak of this step at another moment. */
@@ -77,18 +79,18 @@ export function planOf(data: unknown, lang: LangCode): Plan {
   }
   const situation = (v: unknown): Fact[] => has(obj(v).facts).map((h) => ({ name: n.name(h.name), value: n.value(h.value) })), raw = (step: string, v: unknown) => [step, ...has(obj(v).facts).map((h) => `${h.name} = ${rawValue(h.value)}`)].join(', ')
   // What gave the verdict comes first; among those, and behind them, the shortest way.
-  const word = WORDS[str(r.word)] ?? 'unsure', kindOf = (x: unknown) => Object.keys(obj(x))[0] ?? '', given = list(r.findings), ordered = [...given.filter((x) => WORDS[kindOf(x)] === word), ...given.filter((x) => WORDS[kindOf(x)] !== word)]
+  const word = WORDS[str(r.word)] ?? 'unsure', kindOf = (x: unknown) => Object.keys(obj(x)).find((k) => k in WORDS) ?? '', given = list(r.findings), ordered = [...given.filter((x) => WORDS[kindOf(x)] === word), ...given.filter((x) => WORDS[kindOf(x)] !== word)]
   const findings = ordered.flatMap((x, i): Finding[] => {
-    const kind = kindOf(x), f = obj(obj(x)[kind]), id = `f${i + 1}`, steps = list(f.way).map((t) => stepOf(t, n, silence)), move = str(obj(f.move_).step)
+    const kind = kindOf(x), f = obj(obj(x)[kind]), id = `f${i + 1}`, steps = list(f.way).map((t) => stepOf(t, n, silence)), move = str(obj(f.move_).step), turns = [...list(f.way), ...list(f.circle)], own = { id, turns, onStorm: list(obj(x).onStorm ?? f.onStorm).map(num) }
     switch (kind) {
       case 'Breaks': {
         const p = obj(f.promise), end = obj(obj(list(f.way).at(-1)).to), values = new Map([...has(end.facts), ...has(end.notes)].map((h) => [h.name, h.value]))
         const never = [...new Set(list(p.never).map((c) => str(obj(c).name)))].filter((name) => values.has(name))
-        return [{ id, kind: 'breaks', look: 'broken', steps, sentences: [at(p.source)], broken: never.map((name) => ({ name: n.name(name), value: n.value(values.get(name)) })) }]
+        return [{ ...own, kind: 'breaks', look: 'broken', steps, sentences: [at(p.source)], broken: never.map((name) => ({ name: n.name(name), value: n.value(values.get(name)) })) }]
       }
-      case 'Hole': return [{ id, kind: 'hole', look: 'asks', steps, sentences: [], step: move === DIES ? '' : n.name(move), dies: move === DIES, now: situation(f.at), places: num(f.places), near: sentences.some((s) => s.steps.length) ? sentences.filter((s) => s.steps.includes(move)) : null, raw: raw(move, f.at) }]
-      case 'Disagree': { const both = [at(f.first), at(f.second)]; return [{ id, kind: 'disagree', look: 'broken', steps, sentences: both[0] === both[1] ? [both[0]!] : both, step: n.name(move), ...told(say(f.about, lang)), now: situation(f.at), raw: raw(move, f.at) }] }
-      case 'NeverEnds': return [{ id, kind: 'never-ends', look: 'stuck', steps: [...steps, ...list(f.circle).map((t) => stepOf(t, n, silence))], sentences: [], back: steps.length }]
+      case 'Hole': return [{ ...own, kind: 'hole', look: 'asks', steps, sentences: [], step: move === DIES ? '' : n.name(move), dies: move === DIES, now: situation(f.at), places: num(f.places), near: sentences.some((s) => s.steps.length) ? sentences.filter((s) => s.steps.includes(move)) : null, raw: raw(move, f.at) }]
+      case 'Disagree': { const both = [at(f.first), at(f.second)]; return [{ ...own, kind: 'disagree', look: 'broken', steps, sentences: both[0] === both[1] ? [both[0]!] : both, step: n.name(move), ...told(say(f.about, lang)), now: situation(f.at), raw: raw(move, f.at) }] }
+      case 'NeverEnds': return [{ ...own, kind: 'never-ends', look: 'stuck', steps: [...steps, ...list(f.circle).map((t) => stepOf(t, n, silence))], sentences: [], back: steps.length }]
       default: return []
     }
   })

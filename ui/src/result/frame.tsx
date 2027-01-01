@@ -40,7 +40,10 @@ export function useStage(id: string | undefined) {
 }
 
 /** `mood`: what the verdict is worth, for its colour. `chosen`: the title of the door on show, said to those who cannot see it change. */
-export function Frame({ page, mood, sheet, chosen, children, plate }: { page: Page; mood: 'good' | 'bad' | 'wait'; sheet: { current: HTMLElement | null }; chosen: string; children: ComponentChildren; plate: ComponentChildren }) {
+export function Frame({ page, mood, sheet, chosen, children, plate, storm, opening }: {
+  page: Page; mood: 'good' | 'bad' | 'wait'; sheet: { current: HTMLElement | null }; chosen: string; children: ComponentChildren; plate: ComponentChildren
+  /** The storm lies above the doors. `opening`: it has the whole window to itself for a moment. */ storm?: ComponentChildren; opening?: boolean
+}) {
   const t = WORDS[page.lang], box = useRef<HTMLDivElement>(null)
   // What is folded on the screen is not lost on paper.
   useEffect(() => {
@@ -50,9 +53,9 @@ export function Frame({ page, mood, sheet, chosen, children, plate }: { page: Pa
     addEventListener('beforeprint', open); addEventListener('afterprint', close)
     return () => { removeEventListener('beforeprint', open); removeEventListener('afterprint', close) }
   }, [])
-  return <div class="shell" ref={box}>
-    <header class="bar"><span class="name"><Logo /><span>Pathstorm</span></span>{page.name && <span class="title"><span class="vh">{t.made} </span>{page.name}</span>}<span class="grow" /><span class="written">{when(page.at, page.lang)}</span></header>
-    <div class={`run held result m-${mood}`}><main class="sheet" ref={sheet} tabIndex={-1}>{children}</main>{plate}</div>
+  return <div class={`shell${opening ? ' is-opening' : ''}`} ref={box}>
+    <header class="bar" inert={opening}><span class="name"><Logo /><span>Pathstorm</span></span>{page.name && <span class="title"><span class="vh">{t.made} </span>{page.name}</span>}<span class="grow" /><span class="written">{when(page.at, page.lang)}</span></header>
+    <div class={`run held result m-${mood}${storm ? ' has-storm' : ''}`}><main class="sheet" ref={sheet} inert={opening} tabIndex={-1}>{children}</main>{storm}{plate}</div>
     <p class="vh" role="status">{chosen}</p>
   </div>
 }

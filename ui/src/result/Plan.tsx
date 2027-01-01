@@ -1,10 +1,13 @@
 /** "Does the plan hold?" What was found stands first, step by step; every sentence of the plan is a door. Where the plan is silent, the question to the reader is the largest thing on the page. */
 import { useMemo } from 'preact/hooks'
+import type { Aim } from '../Plate.tsx'
 import { Twin, type TwinRow } from '../twin.tsx'
 import type { Page } from './data.ts'
 import { DoorLink, Folded, Frame, Head, useRoute, useStage } from './frame.tsx'
 import { type Finding, type Plan, planOf, type Sentence } from './plan.ts'
-import { ChangeCell, Facts, StepCell, Switch } from './steps.tsx'
+import { ChangeCell, Facts, labelOf, StepCell, Switch } from './steps.tsx'
+import { pathOf, stormOf } from './storm.ts'
+import { StormPlate, useOpening } from './Storm.tsx'
 import { WORDS, type Words } from './words.ts'
 
 const KINDS = ['breaks', 'hole', 'disagree', 'never-ends'] as const
@@ -19,13 +22,24 @@ export function PlanPage({ page }: { page: Page }) {
   const counts = KINDS.map((k) => [k, p.findings.filter((f) => f.kind === k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => x.counts[k](n)).join(', ')
   const on = route.id === door?.id ? route.at : undefined
 
+  // At first the whole storm is there. Whoever looks at something that was found sees its way through it.
+  const storm = useMemo(() => stormOf(page.data, { ...p, turns: p.findings.flatMap((f) => f.turns) }, w.steps), [p]), [opening, setOpening] = useOpening(storm, page.id)
+  const aim = useMemo((): Aim => {
+    if (!storm || !door || route.id !== door.id) return { kind: 'all' }
+    const { explorations } = storm.result
+    if (!isFinding(door)) return explorations[0]!.sample.nodes.some((x) => x.bad.includes(door.number)) ? { kind: 'rule', id: door.number } : { kind: 'all' }
+    const { path, start } = pathOf(door, labelOf(w.steps))
+    return path.length ? { kind: 'path', path, nodes: door.onStorm, at: Math.min(on ?? path.length, path.length), side: storm.pair ? 'after' : 'before', start, goesWrong: true, says: door.kind === 'breaks' ? w.steps.broken(title(door)) : title(door) } : { kind: 'all' }
+  }, [storm, door, route.id, on])
+
   const text = (s: Sentence) => <><b class="no">{s.number}</b> {s.text}</>
   const list = (name: string, all: Sentence[], note?: string) => all.length > 0 && <><h3>{name} <b>{all.length}</b></h3>{note && <p>{note}</p>}<ul class="doors">{all.map((s) => <DoorLink key={s.id} id={s.id} look={s.look} says={says(s)} what={text(s)} on={s === door} />)}</ul></>
   const found = new Set(p.findings.flatMap((f) => f.sentences)), rest = p.sentences.filter((s) => !found.has(s))
 
   return <Frame page={page} mood={p.word === 'holds' ? 'good' : p.word === 'hole' || p.word === 'unsure' ? 'wait' : 'bad'} sheet={sheet} chosen={door ? `${says(door)}. ${isFinding(door) ? title(door) : door.number}` : ''}
-    plate={<aside class="plate guard-plate sentences" aria-label={w.steps.sentences}>
-      <h2>{w.steps.sentences}</h2><p>{x.lead}</p>
+    opening={opening} storm={storm && <StormPlate {...{ page, storm, aim, opening, setOpening }} onStep={(n) => { if (door) step(door.id, n) }} />}
+    plate={<aside class="plate guard-plate sentences" aria-label={w.steps.sentences} inert={opening}>
+      <h2>{w.steps.sentences}{aim.kind !== 'all' && <a href="#/">{w.steps.whole}</a>}</h2><p>{x.lead}</p>
       {p.findings.length > 0 && <><h3>{x.found} <b>{p.findings.length}</b></h3><ul class="doors">{p.findings.map((f) => <DoorLink key={f.id} id={f.id} look={f.look} says={says(f)} on={f === door}
         what={f.kind === 'breaks' ? text(f.sentences[0]!) : f.kind === 'disagree' ? <><b class="no">{f.sentences.map((s) => s.number).join(', ')}</b> {f.about}</> : title(f)} />)}</ul></>}
       {list(x.untried, rest.filter((s) => s.look === 'not-tried'))}

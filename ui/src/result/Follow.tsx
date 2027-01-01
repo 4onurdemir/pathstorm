@@ -1,11 +1,14 @@
 /** "Does the code do what the plan says?" The plan beside the code up to the move where they part; the moves that were played stand on the plate, by the sentence of the plan they come from. */
 import { useMemo } from 'preact/hooks'
+import type { Aim } from '../Plate.tsx'
 import { DoorSign, type Look } from '../order.tsx'
 import { Twin, type TwinRow } from '../twin.tsx'
 import type { Page } from './data.ts'
 import { type Exam, type Follow, followOf, type Group, type Place } from './follow.ts'
 import { DoorLink, Folded, Frame, Head, useRoute, useStage } from './frame.tsx'
-import { Deltas, StepCell, Switch } from './steps.tsx'
+import { Deltas, labelOf, StepCell, Switch } from './steps.tsx'
+import { partingOf, stormOf } from './storm.ts'
+import { StormPlate, useOpening } from './Storm.tsx'
 import { WORDS, type Words } from './words.ts'
 
 const LOOK = { same: 'held', differs: 'broken', unknown: 'not-tried' } as const
@@ -19,11 +22,20 @@ export function FollowPage({ page }: { page: Page }) {
   const count = (g: Group) => (f.grouped ? x.some(g.moves, g.parted, g.moves - g.played) : undefined)
   const list = (title: string, look: Look) => { const all = f.groups.filter((g) => g.look === look); return all.length > 0 && <><h3>{title} <b>{all.length}</b></h3><ul class="doors">{all.map((g) => <DoorLink key={g.id} id={g.places[0]?.id ?? g.id} look={g.look} says={says(g)} what={name(g)} small={count(g)} on={g === group} />)}</ul></> }
   const title = shown ? x.title(shown.moves.length, shown.offs.map((o) => (o.isAnswer ? x.answer : o.what)).join(', ')) : group?.sentence?.number ?? x.deaths
+  // The storm of the plan, if the result brings it: the way that was played on the real code goes through it, up to where they part.
+  const storm = useMemo(() => stormOf(page.data, { names: f.names, sentences: f.sentences, turns: [] }, w.steps), [f]), [opening, setOpening] = useOpening(storm, page.id)
+  const on = route.id === shown?.id ? route.at : undefined
+  const aim = useMemo((): Aim => {
+    if (!storm || !shown || route.id !== shown.id) return { kind: 'all' }
+    const { path, start } = partingOf(shown, labelOf(w.steps))
+    return { kind: 'path', path, nodes: shown.onStorm, at: Math.min(on ?? path.length, path.length), side: storm.pair ? 'after' : 'before', start, goesWrong: true, says: title }
+  }, [storm, shown, route.id, on])
   const rest = page.untried.filter((u) => !page.reasons.includes(u))
 
   return <Frame page={page} mood={f.word === 'same' ? 'good' : f.word === 'differs' ? 'bad' : 'wait'} sheet={sheet} chosen={id ? title : ''}
-    plate={<aside class="plate guard-plate sentences" aria-label={x.moves}>
-      <h2>{x.moves}</h2><p>{f.grouped ? x.lead : x.old}</p>
+    opening={opening} storm={storm && <StormPlate {...{ page, storm, aim, opening, setOpening }} onStep={(n) => { if (shown) step(shown.id, n) }} />}
+    plate={<aside class="plate guard-plate sentences" aria-label={x.moves} inert={opening}>
+      <h2>{x.moves}{aim.kind !== 'all' && <a href="#/">{w.steps.whole}</a>}</h2><p>{f.grouped ? x.lead : x.old}</p>
       {list(x.parted, 'broken')}{list(x.odd, 'not-counted')}{list(x.left, 'not-tried')}{list(x.same, 'held')}
     </aside>}>
     <Head look={LOOK[f.word]} question={x.question} word={x.word[f.word]} among={f.word === 'same' ? x.among : undefined}>
@@ -34,7 +46,7 @@ export function FollowPage({ page }: { page: Page }) {
     </Head>
     {(shown || group) && <section class="stage" ref={stage} tabIndex={-1} aria-label={title}>
       {shown && <Switch ids={f.places.map((p) => p.id)} at={shown.id} label={x.place} prev={w.plan.prev} next={w.plan.next} />}
-      {shown ? <Parting key={shown.id} {...{ w, f }} p={shown} title={title} at={route.id === shown.id ? route.at : undefined} onStep={(n) => step(shown.id, n)} />
+      {shown ? <Parting key={shown.id} {...{ w, f }} p={shown} title={title} at={on} onStep={(n) => step(shown.id, n)} />
         : <header><p class="says">{says(group!)}</p><h2>{group!.sentence ? <><span class="no">{group!.sentence.number}</span> {group!.sentence.text}</> : x.deaths}</h2></header>}
       {!shown && group?.look === 'not-counted' && <p class="warn">{x.once}</p>}
       {group && group.kinds.length > 0 && (shown ? <details><summary>{x.kinds} ({group.moves})</summary><Kinds g={group} w={w} /></details> : <div><h3>{x.kinds} ({group.moves})</h3><Kinds g={group} w={w} /></div>)}

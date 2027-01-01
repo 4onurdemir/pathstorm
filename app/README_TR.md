@@ -8,7 +8,7 @@ Kod yokken planı sınar, kod yazılınca gerçek kodun planın dediğini yapıp
 | Kod yokken | `pathstorm plan plan.json` | Plan nerede kendi sözünü bozuyor, nerede susuyor, nerede çelişiyor |
 | Kod yazılınca | `pathstorm follow follow.json` | Gerçek kodda adım adım "planın dediği / kodun yaptığı"; süreç gerçekten öldürülür |
 | Hata düzeltilince | `pathstorm holds holds.json` | Hatayı çıkaran sıra eski ve yeni kodda, sonra benzer sıralar |
-| Bakmak için | `pathstorm open` | Tek sayfa, tek dosya; bilgisayardan dışarı bir şey gitmez |
+| Bakmak için | `pathstorm open` | Hüküm, Oynat düğmesiyle her adım ve denenen her şey için bir kapı. Tek dosya; bilgisayardan dışarı bir şey gitmez. `--plain`: yalnız yazı |
 
 Bunları sen yazmazsın, kodlama ajanın yazar. Yönergesi: [skill/pathstorm](skill/pathstorm/SKILL.md).
 

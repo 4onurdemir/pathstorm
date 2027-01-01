@@ -6,7 +6,7 @@ import { type Change, DIES, type Sentence, sentencesOf, type Step, stopOf } from
 
 export type Off = { what: string; /** It is the answer of the step, not a value. */ isAnswer: boolean; plan: string; code: string; raw: string }
 /** One way to a difference. The plan and the code agree at every move before the last one. */
-export type Place = { id: string; moves: Step[]; offs: Off[]; sources: string[]; route: string }
+export type Place = { id: string; moves: Step[]; offs: Off[]; sources: string[]; route: string; /** The dots of the storm on this way, if the result names them. */ onStorm: number[] }
 /** `step`: as in `Step`. `parted`: the code did something else there. What is neither played nor parted waits for its turn. */
 export type Moves = { step: Pick<Step, 'text' | 'dies' | 'stop' | 'raw'>; moves: number; played: number; parted: number }
 /** The moves of one sentence. `not-counted`: a move went another way once, and not when it was played again. Without a number: the deaths between two steps, which no sentence speaks of. */
@@ -23,7 +23,7 @@ export type Follow = {
   word: 'same' | 'differs' | 'unknown'; places: Place[]; groups: Group[]; played: number; moves: number; kills: number
   /** Older results do not say which move belongs to which sentence. */
   grouped: boolean; exam: Exam; /** A good result, and nobody has seen that this exam finds a mistake. */ unproved: boolean
-  names: Names
+  names: Names; sentences: Sentence[]
 }
 
 const place = (v: unknown) => JSON.stringify(v)
@@ -41,7 +41,7 @@ export function followOf(data: unknown, lang: LangCode): Follow {
   const all = list(r.differences).map(obj), ways = [...new Set(all.map((d) => place(d.moves)))]
   const places = ways.map((way, i): Place => {
     const same = all.filter((d) => place(d.moves) === way), first = same[0]!, said = list(same.find((d) => list(d.way).length)?.way)
-    return { id: `d${i + 1}`, moves: list(first.moves).map((m, k) => moveOf(m, said[k])), offs: same.map(off), sources: [...new Set(same.flatMap((d) => list(d.sources).map((s) => `${str(obj(s).number)} ${num(obj(s).line)}`)))], route: str(first.route) }
+    return { id: `d${i + 1}`, moves: list(first.moves).map((m, k) => moveOf(m, said[k])), offs: same.map(off), sources: [...new Set(same.flatMap((d) => list(d.sources).map((s) => `${str(obj(s).number)} ${num(obj(s).line)}`)))], route: str(first.route), onStorm: list(same.find((d) => list(d.onStorm).length)?.onStorm).map(num) }
   })
 
   const tally = list(r.tally).map(obj), grouped = tally.length > 0
@@ -70,5 +70,5 @@ export function followOf(data: unknown, lang: LangCode): Follow {
     ...(obj(r.redBy).what ? { found: off(obj(r.redBy)) } : {}), ...(str(out.shown) === 'noticed' ? { line: { file: str(out.file), line: num(out.line) } } : {}),
   }
   const same = word === 'same'
-  return { word: same ? 'same' : word === 'differs' ? 'differs' : 'unknown', places, groups, played: num(r.played), moves: num(r.moves), kills: num(r.kills), grouped, exam, unproved: same && typeof red !== 'boolean', names: n }
+  return { word: same ? 'same' : word === 'differs' ? 'differs' : 'unknown', places, groups, played: num(r.played), moves: num(r.moves), kills: num(r.kills), grouped, exam, unproved: same && typeof red !== 'boolean', names: n, sentences }
 }

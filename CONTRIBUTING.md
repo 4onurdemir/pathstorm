@@ -38,7 +38,7 @@ Set `PATHSTORM_TEST_CLIENTS` to that `$DIR`.
 | `engine/`, `src/engine/` | The engine program, and the only code that knows about Blood |
 | `src/bind/` | Comparing a map with real code, races and proofs |
 | `src/cli/`, `src/mcp/`, `src/report/`, `src/server/`, `src/setup/` | Commands, MCP server, report, local page, agent setup |
-| `ui/` | The local page and the exported report |
+| `ui/` | The local page and the exported report. `ui/src/result` is the page of `pathstorm open` in `app/`; `npm run result --prefix ui` puts it into the program |
 | `skills/` | Instructions for agents |
 | `examples/` | Maps to learn from |
 

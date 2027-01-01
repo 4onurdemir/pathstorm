@@ -4,6 +4,10 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+- `pathstorm open` has the page with the doors again, now for all three commands, in one file that asks the network for nothing. `holds`: the old and the new code side by side with the play button, and who comes right after which write as a table of doors; what somebody may lose stands right below the verdict. `plan`: what was found, step by step, and every sentence of the plan as a door; where the plan is silent, the question for you is the largest thing on the page. `follow`: the plan beside the code up to the place where they part, and the moves that were played by the sentence they come from.
+- `pathstorm open --plain` keeps the page of text, for screen readers and browsers without JavaScript.
+- Results say more for the page, and older ones are still shown: which sentences of a plan nobody tried, which steps a sentence speaks of, what the plan says on the way to a difference, and how the moves of each sentence went.
+
 ## 0.5.0
 
 A trial version, and a new program: written again in Blood, one file without installation, in `app/`. The tool of 0.4 stays beside it for maps ([docs/older-tool.md](docs/older-tool.md)).

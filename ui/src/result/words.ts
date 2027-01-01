@@ -22,7 +22,7 @@ const en = {
   steps: {
     dies: 'The process dies and starts again', dead: 'death',
     stop: { 'after-answer': 'the process dies in the middle of it: what it does outside is done, nothing is written yet', 'after-write': 'the process dies in the middle of it: everything is written, nothing has gone out yet' },
-    nothing: 'Nothing changes', answer: (a: string) => `answer: ${a}`, sentences: 'The sentences of the plan', names: 'What the names of the plan file are called here',
+    nothing: 'Nothing changes', answer: (a: string) => `answer: ${a}`, sentences: 'The sentences of the plan', whole: 'Show the whole storm', silent: 'The plan is silent here', broken: (s: string) => `Broken promise: ${s}`, names: 'What the names of the plan file are called here',
   },
   plan: {
     question: 'Does the plan hold?', word: { holds: 'Holds', breaks: 'Breaks', hole: 'Has a hole', disagree: 'Contradicts itself', 'never-ends': 'Never ends', unsure: 'Unknown' }, among: 'in every order that was tried',
@@ -75,7 +75,7 @@ const tr: Words = {
   steps: {
     dies: 'Süreç ölür ve yeniden başlar', dead: 'ölüm',
     stop: { 'after-answer': 'süreç bunun ortasında ölür: dışarıdaki işi oldu, daha hiçbir şey yazılmadı', 'after-write': 'süreç bunun ortasında ölür: her şey yazıldı, dışarıya daha hiçbir şey gitmedi' },
-    nothing: 'Hiçbir şey değişmez', answer: (a) => `cevap: ${a}`, sentences: 'Planın cümleleri', names: 'Plan dosyasındaki adların buradaki karşılığı',
+    nothing: 'Hiçbir şey değişmez', answer: (a) => `cevap: ${a}`, sentences: 'Planın cümleleri', whole: 'Bütün fırtınayı göster', silent: 'Plan burada susuyor', broken: (s) => `Bozulan söz: ${s}`, names: 'Plan dosyasındaki adların buradaki karşılığı',
   },
   plan: {
     question: 'Plan tutuyor mu?', word: { holds: 'Tutuyor', breaks: 'Bozuluyor', hole: 'Eksik', disagree: 'Çelişiyor', 'never-ends': 'Hiç bitmiyor', unsure: 'Bilmiyorum' }, among: 'denenen bütün sıralarda',
