@@ -83,9 +83,11 @@ priv fn carry_into(root: str, carry: Vec<str>, target: str) needs { std.sys.Fs }
         if !is_there(from) { fail BadSettings { message: "carry: $f does not exist" } }
         try {
             let above = std.path.parent(to) ?? ""
+            // Writing through a link would change the user's own files; making a folder there would, too.
+            let there = above.clone()
+            while there != target && !is_there(there) { there = std.path.parent(there) ?? target.clone() }
+            if !is_inside(std.sys.Fs.resolve(target)?, std.sys.Fs.resolve(there)?) { fail BadSettings { message: "carry: $f goes through a link out of the copy" } }
             std.sys.Fs.make_dir_all(above)?
-            // Writing through a link would change the user's own files.
-            if !is_inside(std.sys.Fs.resolve(target)?, std.sys.Fs.resolve(above)?) { fail BadSettings { message: "carry: $f goes through a link out of the copy" } }
             std.sys.Fs.remove_tree(to)?
             copy_tree(from, to, .None)?
         } catch {

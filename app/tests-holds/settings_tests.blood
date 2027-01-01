@@ -21,6 +21,7 @@ test "each mistake is named with its place" {
         assert mistakes("{\"neighbours\": [{\"id\": \"overlap\", \"kind\": \"exhausted\", \"steps\": []}]}")? == "neighbours[0].steps: the events in words are needed; neighbours[0].attempts: how many tries does the code allow?; the order \"overlap\" is there twice"
         assert mistakes("{\"repeats\": 1, \"timeoutSeconds\": 2.5}")? == "repeats: a whole number of at least 2 is needed; timeoutSeconds: a whole number of at least 1 is needed"
         assert mistakes("{\"repeats\": 3.0}")? == ""
+        assert mistakes("{\"timeoutSeconds\": 99999999999999}")? == "timeoutSeconds: at most 86400, which is a day" && mistakes("{\"timeoutSeconds\": 86400}")? == ""
         assert mistakes("{\"parallel\": 2, \"sharesNothing\": \"too short\"}")?.starts_with("parallel: say in \"sharesNothing\"")
         assert mistakes("{\"parallel\": 5, \"sharesNothing\": \"ığüşöç ığüşöç ığ\"}")? == "parallel: at most 4"
         assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"hold\": {\"near\": \"x\"}}}")? == "breaking.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}; breaking.hold: needs \"mysql\"; breaking.hold: needs \"at\""
@@ -57,6 +58,9 @@ test "nothing is carried through a link that leads out of the copy" {
         std.sys.Fs.symlink("$at/own", "$at/copy/test")?
         let bad = (try carry_into("$at/root", ["test/in"], "$at/copy")).err()
         assert bad == .Some(BadSettings { message: "carry: test/in goes through a link out of the copy" })
+        // Nothing is made on the other side of the link, not even an empty folder.
+        std.sys.Fs.make_dir_all("$at/root/test/new/deep")?
+        assert (try carry_into("$at/root", ["test/new/deep"], "$at/copy")).is_err() && !is_there("$at/own/new")
         carry_into("$at/root", ["test"], "$at/copy")?
         assert std.sys.Fs.read_text("$at/copy/test/in/x")? == "new" && std.sys.Fs.read_text("$at/own/x")? == "mine"
     }

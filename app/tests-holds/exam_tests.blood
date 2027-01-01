@@ -116,6 +116,29 @@ test "mistakes of the caller come back together, with exit code 2, and nothing r
     }
 }
 
+test "settings that begin with the mark of an editor are read, and a long wait is refused and not a crash" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("mark-")?
+        defer t.close()?
+        shop(t.path(), "{\"timeoutSeconds\": 99999999999999}")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 2 && r.text.ends_with("- timeoutSeconds: at most 86400, which is a day")
+        shop(t.path(), "{}")?
+        std.sys.write_text("${t.path()}/holds.json", "\u{FEFF}${std.sys.Fs.read_text("${t.path()}/holds.json")?}")?
+        assert holds_command(["holds.json", "--only", "twice"], t.path(), "en").code == 4
+    }
+}
+test "a result that cannot be kept is told all the same" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("full-")?
+        defer t.close()?
+        shop(t.path(), "{}")?
+        std.sys.write_text("${t.path()}/.pathstorm", "a file where the folder should be")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 0 && r.text.starts_with("HELD") && r.text.contains("\n\nThis result could not be kept, so there is no page for it: ") && !r.text.contains("pathstorm open") && r.json.contains("\"notKept\":\"")
+    }
+}
+
 /// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0, and what 0.5 adds was read by hand.
 test "the whole result stays as it was, in both languages and as JSON" {
     provide { std.sys.Host } {

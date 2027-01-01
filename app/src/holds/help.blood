@@ -2,95 +2,54 @@
 namespace pathstorm.holds
 
 /// A complete settings file.
-pub const SETTINGS_EXAMPLE: str = """
-{
+pub const SETTINGS_EXAMPLE: str = r#"{
   "mustNotHappen": "One order is charged twice.",
   "whyNotOneConstraint": "The charge is made at the payment service; a unique key in our database cannot stop the call.",
   "old": "HEAD~1",
   "new": ".",
   "command": "node tests/holds/charge.mjs",
-  "carry": [
-    "tests/holds",
-    "node_modules"
-  ],
-  "data": [
-    "charges",
-    "Charge"
-  ],
+  "carry": ["tests/holds", "node_modules"],
+  "data": ["charges", "Charge"],
   "writes": [
-    {
-      "id": "claim",
-      "at": "src/pay.ts:31",
-      "what": "marks the order as being paid"
-    },
-    {
-      "id": "charged",
-      "at": "src/pay.ts:40",
-      "what": "the payment service took the money"
-    }
+    {"id": "claim", "at": "src/pay.ts:31", "what": "marks the order as being paid"},
+    {"id": "charged", "at": "src/pay.ts:40", "what": "the payment service took the money"}
   ],
   "writers": [
-    {
-      "id": "checkout",
-      "at": "src/pay.ts:22",
-      "what": "the pay button"
-    },
-    {
-      "id": "retry-job",
-      "at": "src/jobs/retry.ts:14",
-      "what": "pays failed orders again every minute"
-    }
+    {"id": "checkout", "at": "src/pay.ts:22", "what": "the pay button"},
+    {"id": "retry-job", "at": "src/jobs/retry.ts:14", "what": "pays failed orders again every minute"},
+    {"id": "cancel", "at": "src/cancel.ts:9", "what": "the cancel button"}
   ],
-  "notWriters": {
-    "src/reports/": "only reads"
-  },
-  "breaking": {
-    "id": "two-clicks",
-    "kind": "second-writer",
-    "at": "claim",
-    "writer": "checkout",
-    "steps": [
-      "a claims the order",
-      "b pays the same order",
-      "a goes on"
-    ]
-  },
+  "notWriters": {"src/reports/": "only reads", "src/pay.ts:58": "another function of the same file; only used by the seeder"},
+  "breaking": {"id": "two-clicks", "kind": "second-writer", "at": "claim", "writer": "checkout", "steps": ["a claims the order", "b pays the same order", "a goes on"]},
   "neighbours": [
-    {
-      "id": "dies-after-charge",
-      "kind": "dies",
-      "at": "charged",
-      "steps": [
-        "a takes the money and dies",
-        "the job runs again"
-      ]
-    },
-    {
-      "id": "job-meets-click",
-      "kind": "second-writer",
-      "at": "claim",
-      "writer": "retry-job",
-      "steps": [
-        "a claims the order",
-        "the retry job picks it up",
-        "a goes on"
-      ]
-    }
+    {"id": "dies-after-charge", "kind": "dies", "at": "charged", "steps": ["a takes the money and dies", "the job runs again"]},
+    {"id": "job-meets-click", "kind": "second-writer", "at": "claim", "writer": "retry-job", "steps": ["a claims the order", "the retry job picks it up", "a goes on"]},
+    {"id": "cancel-meets-click", "kind": "second-writer", "at": "claim", "writer": "cancel", "steps": ["a claims the order", "the customer cancels it", "a goes on"], "mayLose": "a payment that has begun wins over a cancel, and the customer is told"}
   ],
-  "notPossible": {
-    "expires": "the claim has no time limit (src/pay.ts:31)"
-  },
-  "notTried": {
-    "leftover": "no copy of old records here"
-  }
-}
-"""
+  "notPossible": {"expires": "the claim has no time limit (src/pay.ts:31)"},
+  "notTried": {"leftover": "no copy of old records here"}
+}"#
+const MORE_FIELDS: str = r#"notWriters       why something that seems to write the data does not: a folder, a file, or one function of a file by "file:line"
+notPossible      why a kind cannot happen here; notTried: why you did not play it. Names as in the result: "dies:charged", "second-writer:cancel", "late"
+repeats          how often each order is played: at least 2, left out 3
+timeoutSeconds   the longest time for one run: left out 60, at most 86400
+parallel         2, 3 or 4: so many neighbours side by side. Only with sharesNothing: why two runs cannot meet (no common port, database, queue or file)
+mysql            {} or {"schema": "tables.sql"}: a throwaway MySQL server, with an empty database and these tables for every run
+In an order, beside id, kind, steps, at (an id from writes) and writer (an id from writers):
+attempts         exhausted: how many tries the code allows
+hold             only with mysql: {"after": "^insert into charges"} or {"before": "..."}; the tool holds process "a" at this statement
+mayLose          second-writer, late, expires: why it is right that whoever comes in between loses what it wrote. The reason stands in the result"#
 
 /// `guide`: where the page about writing the test lies.
 pub fn holds_help(guide: str) -> str {
     """
-The settings file, paths from the project folder:
+A whole settings file, paths from the project folder:
 $SETTINGS_EXAMPLE
+
+The fields that are not plain from it:
+$MORE_FIELDS
+
+Kinds: ${std.text.join([ k.name() for k in KINDS ], ", ")}
 
 The command runs once per order and repeat, in the folder of the code under test, with:
 PATHSTORM_CASE      id of the order to play
@@ -103,6 +62,7 @@ It ends red when the rule is broken, green when it holds.
 Lines of evidence:
 $LINES
 
+Ctrl-C ends it with exit code 130 (another signal: 128 and its number). Then there is no result, and nothing stays behind.
 How to write the test: $guide
 """
 }

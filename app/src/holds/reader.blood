@@ -4,6 +4,7 @@ namespace pathstorm.holds
 priv struct Reader { all: std.json.Value, bad: Vec<str> }
 
 const TOP: [str; 20] = ["mustNotHappen", "whyNotOneConstraint", "old", "new", "command", "carry", "data", "writes", "writers", "notWriters", "breaking", "neighbours", "notPossible", "notTried", "repeats", "timeoutSeconds", "mysql", "parallel", "sharesNothing", "sample"]
+const MOST_SECONDS: u64 = 86400
 const ORDER: [str; 8] = ["id", "kind", "steps", "at", "writer", "attempts", "hold", "mayLose"]
 
 priv fn keys_of(v: std.json.Value) -> Vec<str> { match v { .Object { keys, .. } => keys.view_of().to_vec(), _ => [] } }
@@ -85,6 +86,13 @@ priv fn Reader.whole(mut r: Reader, key: str, default: u64, least: u64) -> u64 {
     default
 }
 
+/// No longer than a day: who waits longer has forgotten it.
+priv fn Reader.seconds(mut r: Reader) -> u64 {
+    let n = r.whole("timeoutSeconds", 60, 1)
+    if n <= MOST_SECONDS { return n }
+    r.bad.push("timeoutSeconds: at most $MOST_SECONDS, which is a day")
+    MOST_SECONDS
+}
 priv fn Reader.places(mut r: Reader, key: str) -> Vec<Place> {
     let out: Vec<Place> = []
     let all = r.list(key, true)
@@ -209,7 +217,7 @@ pub fn settings_of(all: std.json.Value) -> (Settings, Vec<str>) {
     let settings = Settings {
         must_not_happen: r.text("mustNotHappen"), why_not_one_constraint: r.text("whyNotOneConstraint"), old: r.text("old"), new: r.text("new"), command: r.text("command"),
         carry: r.texts("carry", false), data: r.texts("data", true), writes, writers, not_writers: r.reasons("notWriters"), breaking, neighbours, not_possible, not_tried,
-        repeats: r.whole("repeats", 3, 2), timeout_seconds: r.whole("timeoutSeconds", 60, 1), mysql, parallel, shares_nothing, sample,
+        repeats: r.whole("repeats", 3, 2), timeout_seconds: r.seconds(), mysql, parallel, shares_nothing, sample,
     }
     (settings, r.bad)
 }

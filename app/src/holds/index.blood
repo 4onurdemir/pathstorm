@@ -14,7 +14,7 @@ priv struct Misused { message: str }
 /// A signal (Ctrl-C) ends every test it started, removes its folders and comes back with 128 + the number of the signal.
 pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { World } {
     let l: Lang = if lang == "tr" { .Tr } else { .En }
-    if args.contains("--help") || args.contains("-h") { return Outcome { code: 0, text: holds_help("orders.md of the pathstorm skill"), json: "{\"code\":0}" } }
+    if args.contains("--help") || args.contains("-h") { return Outcome { code: 0, text: holds_help("orders.md, beside the SKILL.md of pathstorm"), json: "{\"code\":0}" } }
     try {
         let asked = asked_for(args)?
         // "." says nothing about the folders above.
@@ -85,14 +85,20 @@ priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lan
     defer std.sys.Signals.close(move watch) ?? ()
     let report = examine(settings, stamp, project, only, l, watch)?
     let fields = report.fields()
-    save_result(project, id, object_value([
+    let record = object_value([
         ("schema", number_value(1)), ("runId", text_value(id)), ("startedAt", text_value(moment(started))), ("finishedAt", text_value(moment(std.sys.Clock.wall()))),
         ("again", text_value(again)), ("settings", settings.kept()), ("result", object_value(fields.clone())),
-    ]))?
+    ])
+    // The verdict was hard to get; a folder that cannot be written does not take it away.
+    let kept = try save_result(project, id, record)
     let code: u8 = match report.verdict { .Held => 0, .NotHeld => 1, .Unknown => 4 }
     let all: Vec<(str, std.json.Value)> = [("code", number_value(code.to_u64())), ("runId", text_value(id)), ("mustNotHappen", text_value(settings.must_not_happen))]
     all.append_move(move fields)
     all.append_move([("notPossible", reasons_value(settings.not_possible)), ("notWriters", reasons_value(settings.not_writers)), ("notChecked", text_value(claim(l)))])
     let show = say(l, "To show the result on a page: pathstorm open $id", "Sonucu sayfada göstermek için: pathstorm open $id")
+    if kept is .Err(e) {
+        all.push(("notKept", text_value(io_text(e))))
+        show = say(l, "This result could not be kept, so there is no page for it: ${io_text(e)}", "Bu sonuç saklanamadı, bu yüzden sayfası yok: ${io_text(e)}")
+    }
     Outcome { code, text: "${report.text(settings, l, again)}\n\n$show", json: std.json.encode(object_value(move all)) }
 }
