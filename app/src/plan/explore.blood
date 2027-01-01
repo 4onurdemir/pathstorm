@@ -9,7 +9,11 @@ pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult n
     let misplaced = source_mistakes(plan, doc)
     if !misplaced.is_empty() { fail BadPlan.of(misplaced) }
     let tried = Tried.of(plan, limits.situations)
-    tried.judged([unplaced_sentence(s) for s in unplaced(plan, doc)], stamp_of(plan, doc))
+    let r = tried.judged(open_sentences(plan, doc), stamp_of(plan, doc))
+    let assumed = seen_numbers(plan, doc)
+    assumed.append_cloned(r.assumed)
+    r.assumed = assumed
+    r
 }
 
 /// Everything that the walks and the exam showed, in the names of the plan. Nothing of it was played again yet.

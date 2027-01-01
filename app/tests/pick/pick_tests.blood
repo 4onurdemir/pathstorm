@@ -76,14 +76,15 @@ test "follow is only for a plan that was tried and holds" {
         let plan = "$dir/plan.json"
         let text = "{\"work\":{\"answer\":\"written\",\"why\":\"the code is finished now\",\"plan\":\"$plan\"}}"
         assert judge(text, p, .En).text.contains("must name the plan file")
-        std.sys.write_text(plan, "{}")?
+        assert pathstorm.cli.plan_init(plan, .En).code == 0
         let untried = judge(text, p, .En)
         assert untried.code == 4 && untried.text.contains("no result yet")
-        let _ = pathstorm.cli.keep_result(p, "plan", plan, pathstorm.cli.Outcome { code: 0, text: "", json: "{\"findings\":[]}" })
+        let tried = pathstorm.cli.plan_try(plan, false, .En)
+        let _ = pathstorm.cli.keep_result(p, "plan", plan, tried)
         let ready = judge(text, p, .En)
         assert ready.code == 0 && ready.text.starts_with("FOLLOW")
         // The newest result counts: a plan that broke since then doesn't hold.
-        let _ = pathstorm.cli.keep_result(p, "plan", plan, pathstorm.cli.Outcome { code: 1, text: "", json: "{\"findings\":[]}" })
+        let _ = pathstorm.cli.keep_result(p, "plan", plan, pathstorm.cli.Outcome { code: 1, text: "", json: tried.json.clone() })
         assert judge(text, p, .En).code == 4
     }? }
 }

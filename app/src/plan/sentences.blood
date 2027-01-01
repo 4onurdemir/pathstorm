@@ -73,6 +73,7 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
         },
     }
 }
+priv fn second_sentence(s: Source) -> Sentence { both("${s.number} begins another sentence on line ${s.line}, and no rule and no promise comes from there; give it a number of its own", "${s.number} ${s.line}. satırda başka bir cümleye daha başlıyor, oradan gelen bir kural ya da söz yok; ona kendi numarasını ver") }
 priv fn unplaced_sentence(s: Source) -> Sentence { both("no rule and no promise in the data comes from ${s.number} (line ${s.line}), so nobody tried this sentence", "veride ${s.number} (satır ${s.line}) cümlesinden gelen bir kural ya da söz yok, yani bu cümle denenmedi") }
 priv fn differs(what: str) -> Sentence { both("$what gave another result when it was played a second time", "$what ikinci kez oynatılınca başka sonuç verdi") }
 

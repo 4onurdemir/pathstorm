@@ -41,17 +41,33 @@ fn bad_plan(file: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs 
     Outcome { code: USAGE, text: std.text.join(all, "\n"), json: json.done() }
 }
 
+/// Is this result of `plan` about the plan as it stands now? A plan that is gone or broken is another one.
+pub fn is_plan_of_today(stored: Stored) -> bool needs { std.sys.Fs } {
+    try {
+        let plan = pathstorm.plan.read_plan(stored.path)?
+        plan.is_stamped(pathstorm.plan.PlanDoc.read(plan, folder_of(stored.path))?, text_in(stored.result, "stamp"))
+    } catch { pathstorm.plan.BadPlan { .. } => false }
+}
+/// A result of `plan` as it may be shown today: with a changed plan it says so, and nothing else.
+fn plan_of_today(move stored: Stored) -> Stored needs { std.sys.Fs } {
+    let shown = try { std.json.decode<pathstorm.page.PlanShown>(stored.result.encode())? } catch { std.json.Bad { .. } => { return stored } }
+    if stored.path.is_empty() { shown.result.doubts.push(pathstorm.plan.Sentence { en: "This comes from a loose file, so nobody has looked whether the plan has changed since then.", tr: "Bu sonuç tek başına bir dosyadan geldi; o günden beri plan değişmiş mi, kimse bakmadı." }) }
+    else if !is_plan_of_today(stored) {
+        let again = "pathstorm plan ${stored.file}"
+        let stale = pathstorm.plan.Sentence { en: "The plan has changed since this result, or it is gone, so the result counts no more. Run: $again", tr: "Plan bu sonuçtan sonra değişti ya da silindi, sonuç artık geçersiz. Çalıştır: $again" }
+        shown = pathstorm.page.PlanShown { name: shown.name.clone(), sentences: [], result: pathstorm.plan.PlanResult { word: .Unsure, findings: [], doubts: [stale], assumed: [], situations: 0, unforbidden: [], stamp: "" } }
+    } else { return stored }
+    let json = std.json.Value.parse(std.json.encode(shown)) ?? .Null
+    Stored { result: json, ..move stored }
+}
+
 /// Is the last kept result of this file still about the plan of today?
 fn plan_status(file: str, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs } {
-    let (plan, doc) = try {
-        let plan = pathstorm.plan.read_plan(file)?
-        let doc = pathstorm.plan.PlanDoc.read(plan, folder_of(file))?
-        (plan, doc)
-    } catch { pathstorm.plan.BadPlan { .. } => { return bad_plan(file, lang) } }
+    if !pathstorm.plan.mistakes_of(file).is_empty() { return bad_plan(file, lang) }
     let .Some(last) = last_result(project, "plan", file) else {
         return Outcome { code: UNSURE, text: lang.say("$file was never tried here. Run: pathstorm plan $file", "$file burada hiç denenmedi. Çalıştır: pathstorm plan $file"), json: "{\"fresh\":false}" }
     }
-    let fresh = plan.is_stamped(doc, text_in(last.result, "stamp"))
+    let fresh = is_plan_of_today(last)
     let json = Writing.new()
     json.raw("fresh", if fresh { "true" } else { "false" })
     json.text("result", last.id)

@@ -24,6 +24,8 @@ priv fn mistakes(old: str, new: str) -> Vec<str> {
     let text = RIGHT.replace(old, new).replace("'", "\"")
     try { let _ = plan_from(text)?; [] } catch { BadPlan { mistakes } => mistakes }
 }
+/// The same with every sentence on one line, as the data says.
+priv const BELL_LINES: str = "- **U1** Somebody rings.\n- **AC1** The light shows it once, brightly.\n- **P1** The light never shows it darkly."
 priv fn bell_plan() -> PlanFile fails { BadPlan } { plan_from(RIGHT.replace("'", "\""))? }
 
 test "the right plan has no mistake, and it holds" {
@@ -100,6 +102,12 @@ test "a text that is no JSON is refused with its line" {
     assert found == ["no JSON: line 3 needs a key in quotes, or no comma in front of the }"]
     assert (try { let _ = plan_from("[]")?; [] } catch { BadPlan { mistakes } => mistakes })[0] == "the plan: an object is needed, not []"
 }
+test "a mark at the beginning of the file that no editor shows is no mistake" {
+    let p = plan_from("\u{FEFF}${RIGHT.replace("'", "\"")}")?
+    assert p.name == "bell"
+    // The words of the plan can have one, too.
+    assert unplaced(p, PlanDoc.of("\u{FEFF}$BELL_LINES")).is_empty()
+}
 test "a single case is a step of the product without an entry" {
     let cases = "'cases': [{'criterion': 'AC2', 'step': 'LightShows', 'response': 'Shows', 'source': {'number': 'AC1', 'line': 2}}], 'promises': [{"
     assert mistakes("'promises': [{", cases) == ["cases[0].step: LightShows also has an entry, and the step of a single case stands in no flow"]
@@ -117,23 +125,52 @@ test "a source stands on its line, and a number is not a part of another one" {
 }
 test "a numbered sentence that nothing comes from is found, in every usual way to write it" {
     let p = bell_plan()?
-    let words = "$BELL_WORDS\n* **AC2** two\n**P2:** three\n| **AC3** | four |\n1. **AC4** five\n__P3__ six\nsee **AC5** seven\n**AC** eight\n**PDF1** nine\n```\n**AC6** ten\n```\n- [ ] **AC1** again\n### **AC7a** eleven"
-    assert [s.number.clone() for s in unplaced(p, PlanDoc.of(words))] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
-    // Without bold letters, too, but only in a list. A lone S3 is a name, and a second U is a sentence like the first one.
-    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- AC8: x\n  P9 goes on here\nAC9 in a text\n- **S3** a bucket\n- **U2** Somebody rings twice."))] == ["AC8", "U2"]
-    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_WORDS\n- **R1** x\n- **R2** y"))] == ["R1", "R2"]
+    let words = "$BELL_WORDS\n* **AC2** two\n**P2:** three\n| **AC3** | four |\n1. **AC4** five\n__P3__ six\nsee AC5 seven\n**AC** eight\n**PDF1** nine\n```\n**AC6** ten\n```\n- [ ] **AC1** again\n### **AC7a** eleven"
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of(words.replace(BELL_WORDS, BELL_LINES)))] == ["AC2", "P2", "AC3", "AC4", "P3", "AC7a"]
+    // Other letters count if the data uses them, as in U1.
+    assert [s.number.clone() for s in unplaced(p, PlanDoc.of("$BELL_LINES\n- **S3** a bucket\n- **U2** Somebody rings twice."))] == ["U2"]
 }
 priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, PlanDoc.of(words)) }
+/// The numbers that nobody tries, if this stands below the plan in words.
+priv fn open_with(more: str) -> str needs { std.test.Asserts } fails { BadPlan } { std.text.join([s.number.clone() for s in unplaced(bell_plan()?, PlanDoc.of("$BELL_LINES\n$more"))], " ") }
+
+test "a sentence that nobody tries is found in every way that people write its number" {
+    for line in ["- **P4** x", "- P4: x", "- [ ] **P4** x", "- [ ] P4: x", "* [x] **P4** x", "P4: x", "P4 - x", "P4. x", "P4 Given x", "(P4) x", "- [P4] x", "- `P4` x", "- <b>P4</b> x", "<li><strong>P4</strong> x</li>", "- **P 4** x", "- P-4: x", "- P#4 x", "- ***P4*** x", "- _P4_ x",
+        "• **P4** x", "– **P4** x", "— P4: x", "1) P4 x", "12. **P4:** x", "> **P4** x", "### P4 — x", "| P4 | x |", "\t- P4 x", "- p4: x", "**P4**: x", "- \"P4\" x", "- **P4.** x", "- **P4 –** x", "- ✅ **P4** x",
+        "- **AC1, P4** x", "- AC1/P4: x", "- **AC1** and **P4** x", "- AC1 ve P4: x", "The light is bright.- **P4** x", "```sql update```\n- **P4** x", "~~~\ncode\n~~~\n- **P4** x", "```\nnever closed\n- **P4** x", "````\n```\n````\n- **P4** x", "<!-- a remark -->\n- **P4** x"] {
+        std.test.assert_eq(line, open_with(line)?, "P4")
+    }
+    assert open_with("- **AC5, P4** x")? == "AC5 P4"
+    assert open_with("- **AC 5** x\n- AC-6: y\n- ac7: z")? == "AC5 AC6 AC7"
+}
+test "a second sentence under a number that is used already is a sentence, too" {
+    assert open_with("- **P1** A light that is broken never shows anything.")? == "P1"
+    let p = bell_plan()?
+    let doubts = open_sentences(p, PlanDoc.of("$BELL_LINES\n- **P1** A light that is broken never shows anything."))
+    assert doubts[0].en == "P1 begins another sentence on line 4, and no rule and no promise comes from there; give it a number of its own"
+}
+test "what only looks like a sentence is no reason" {
+    for line in ["See P1 and AC1.", "P1 and AC1 belong together.", "AC1 covers the first ring and every other one after it.", "- see **P1** above", "- AC1: bell.test.ts", "| AC1 | bell.test.ts |", "AC1–P1 are about the light.", "- Tests for AC1 are missing", "- **S3** a bucket", "- P2P between two bells is fine",
+        "- **SHA256** or\n- **SHA512**", "- UTF-8\n- UTF-16", "**PDF4** x", "- Product4 x", "- AC/DC x", "- **AC** x", "```\n- **P4** x\n```", "```md\n- **P4** x\n```", "<!--\n- **P4** x\n-->", "- **Price** x", "P: x", "- 4P x", "- PS4 x"] {
+        std.test.assert_eq(line, open_with(line)?, "")
+    }
+}
+priv fn said(more: str) -> Vec<str> { [s.en.clone() for s in seen_numbers(PlanFile { doc: "bell.md", ..random_plan(1, false) }, PlanDoc.of("$BELL_LINES\n$more"))] }
+test "the numbers that were seen stand in the result, and those that are only mentioned" {
+    assert said("- **AC2** x\n- **AC3** y\n- **AC5** z")[0] == "5 numbered sentences were seen in bell.md, and nothing else counts as one: AC1–AC3, AC5, P1"
+    assert said("About P9.\n```\n- **P7** x\n```\n- **U2** z")[1] == "these numbers stand in bell.md, too, and nobody tried them: U1, P9, P7, U2"
+    assert seen_numbers(bell_plan()?, PlanDoc.of("nothing"))[0].en == "no numbered sentence was seen in bell.md"
+}
 test "a sentence is not tried because a step or a note names it, and no entry hides under the number of another one" {
     let p = bell_plan()?
     // Only the step still names AC1.
     let bare = p.clone()
     bare.flows = []
-    assert [s.number.clone() for s in unplaced(bare, PlanDoc.of(BELL_WORDS))] == ["AC1"]
+    assert [s.number.clone() for s in unplaced(bare, PlanDoc.of(BELL_LINES))] == ["AC1"]
     // Only the notes still name P1.
     let silent = p.clone()
     silent.promises = []
-    assert [s.number.clone() for s in unplaced(silent, PlanDoc.of(BELL_WORDS))] == ["P1"]
+    assert [s.number.clone() for s in unplaced(silent, PlanDoc.of(BELL_LINES))] == ["P1"]
     let hidden = p.clone()
     hidden.flows[0].entries[1].source = Source { number: "AC2", line: 5 }
     hidden.promises[0].promise = "P2"

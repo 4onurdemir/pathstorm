@@ -1,6 +1,9 @@
 /// Reading and writing JSON of which only the names are known. What is missing or strange is empty, never an error.
 namespace pathstorm.cli
 
+/// This text as JSON; empty if it is none. Some editors put a mark at the beginning that nobody sees.
+pub fn json_from(text: str) -> std.json.Value { std.json.Value.parse(text.strip_prefix("\u{FEFF}") ?? text.clone()) ?? std.json.Value.Null }
+
 pub fn field_in(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
 
 pub fn text_in(v: std.json.Value, key: str) -> str {

@@ -4,6 +4,8 @@ namespace pathstorm.plan
 
 /// The plan in this text, or everything that is wrong with it. Nobody has looked at its words yet.
 priv fn parsed(text: str) -> Result<PlanFile, Vec<Sentence>> {
+    // Some editors put a mark at the beginning that nobody sees.
+    let text = text.strip_prefix("\u{FEFF}") catch { NotFound { .. } => text.clone() }
     let v = std.json.Value.parse(text) catch {
         std.json.Bad { at, expected, found, .. } => {
             let need = needed(expected, found)
