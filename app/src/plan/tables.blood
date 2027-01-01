@@ -2,14 +2,9 @@
 /// because hundreds of plans that differ in a single value are walked one after the other.
 namespace pathstorm.plan
 
-/// Gives each different list of values a number of its own.
-pub struct Space { priv all: Map<Vec<u64>, bool> = Map.new() }
-pub fn Space.id(mut s: Space, move now: Vec<u64>) -> u64 { s.all.ensure(move now, true) }
-pub fn Space.at(s: Space, id: u64) -> [u64] { s.all.keys_view()[id].view_of() }
-
-/// What one move does: the whole step, a death inside it, or a death between two steps.
+/// What one move does: the whole step, a death inside it, or the death of a process between two steps.
 @derive(Copy, Eq)
-pub enum Act { Does(u64), Answers(u64), Writes(u64), Dies }
+pub enum Act { Does(u64), Answers(u64), Writes(u64), Dies(u64) }
 /// Where a move leads. `NoMove`: there is no such death here.
 @derive(Copy, Eq)
 pub enum Place { Hole, Cut, Clash, NoMove, To(u64) }
@@ -20,32 +15,42 @@ pub enum Place { Hole, Cut, Clash, NoMove, To(u64) }
 pub struct Deed { priv reply: u64, priv after: u64, priv answered: u64, priv wrote: u64, priv dies_answered: bool, priv dies_wrote: bool }
 @derive(Copy, Eq)
 pub enum Outcome { Hole, Cut, Clash, Goes(Deed) }
+/// The step changes these facts, or nobody knows what it does with them.
+pub fn Outcome.is_work(o: Outcome, facts: u64) -> bool { if o is .Goes(d) { d.after != facts } else { true } }
+/// A step that does something with some facts, or of which nobody knows what it does. Most steps do nothing most of the time, and they are not written down.
+@derive(Copy, Eq)
+pub struct Active { priv step: u32, priv what: Outcome }
 
-/// One step with its rules. A table with `right` is a wrong answer: it differs from that one only where `odd` fits, so it asks `right` for everything else.
-pub struct Table {
-    priv step: u64
-    priv rules: Vec<Rule>
-    priv right: Option<u64>
-    priv odd: Vec<Cond>
-    priv deeds: Map<u64, Outcome> = Map.new()
-    /// For the whole step, a death after the answer, and one after the write: where it leads from each situation. 0: not asked yet.
-    priv kept: [Vec<u32>; 3] = [[], [], []]
-}
+/// Where the active steps with some facts stand in `active`, one too high, and how many they are. `busy`: how many steps of the product among them are work, so that this is no end.
+@derive(Copy)
+pub struct Row { priv from: u32, priv count: u32, priv busy: u32 }
+
+/// A step with its rules. The first tables are those of the plan, one for each step. One behind them is a wrong answer, or a criterion that is gone: it is laid
+/// over the table of its step, and differs from that one only where one of `odd` fits. `at`: by the facts, 0: not asked yet, 1: nothing differs, and above that
+/// what it does, two too high.
+pub struct Table { priv step: u64, priv rules: Vec<Rule>, priv odd: Vec<Vec<Cond>> = [], priv at: Vec<u32> = [], priv done: Vec<Outcome> = [] }
 
 /// Everything that stays the same when a rule changes, and all tables.
 pub struct World {
-    priv facts: Space = Space {}
-    priv whole: Space = Space {}
-    /// The facts of each situation.
-    priv facts_of: Vec<u64> = []
-    /// Each different answer: its form, and then the values of its parts. The first one is silence.
-    priv replies: Space = Space {}
+    priv facts: Space
+    priv notes: Space
+    /// A situation is its facts and its notes. `values`: both, one situation behind the other.
+    priv whole: Pairs
+    priv values: Vec<u16> = []
+    /// Each different answer: its form, the values of its parts, and zeros behind them. The first one is silence.
+    priv replies: Space
     priv start: u64 = 0
     priv tables: Vec<Table> = []
     /// For each step, the lines of the notes that watch it.
-    priv watching: Vec<Vec<u64>> = []
-    /// Where a death between two steps leads. 0: not asked yet, and otherwise one too high.
-    priv dead: Vec<u32> = []
+    priv watching: Vec<Vec<u64>>
+    /// For each process, where its death leads, by the facts. 0: not asked yet, and otherwise one too high.
+    priv dead: Vec<Vec<u32>>
+    /// The active steps of the plan itself by the facts.
+    priv active: Vec<Active> = []
+    priv row: Vec<Row> = []
+    /// The moves of the plan itself by the situation, as `packed` writes them, and where those of each one stand.
+    priv moves: Vec<u64> = []
+    priv moves_at: Vec<(u32, u32)> = []
     /// The lines of the promises that say "always", and those about the end, whose `never` fits. The place of the list in `lists`, one too high.
     priv always: Vec<u32> = []
     priv in_the_end: Vec<u32> = []
@@ -53,138 +58,199 @@ pub struct World {
     /// The last walk that came to each situation.
     priv walked: Vec<u32> = []
     priv walks: u32 = 0
+    /// What `work` writes on while it works: the entries that fit, the answer, and the facts after it.
+    priv here: Vec<u64> = []
+    priv said: Vec<u16> = []
+    priv next: Vec<u16> = []
+    /// How many steps of its own work the plan itself has in front of it at most, by the facts, one too high. 0: its walk didn't come there.
+    priv level: Vec<u32> = []
+    /// How many bytes all of this may take.
+    priv room: u64 = MEMORY
 }
 priv const SILENT: u64 = 0
+/// The search never takes more than about 1 GB.
+priv const MEMORY: u64 = 1000000000
 
 pub fn World.of(n: Numbers) -> World {
-    let w = World { watching: [[l for l in 0..n.notes.len() if n.notes[l].steps.is_empty() || n.notes[l].steps.contains(s)] for s in 0..n.product.len()] }
-    let _ = w.replies.id([SILENT])
-    w.start = w.situation(n, n.start.clone())
-    for s in 0..n.product.len() { let _ = w.table(s, [r.clone() for r in n.rules if r.step == s]) }
+    let longest: u64 = 0
+    for a in n.plan.answers { longest = std.num.max(longest, a.parts.len()) }
+    let w = World {
+        replies: Space.of(longest + 1), facts: Space.of(n.facts), notes: Space.of(n.slots.len() - n.facts), whole: Pairs.new(), dead: [[] for _ in n.processes]
+        watching: [[l for l in 0..n.notes.len() if n.notes[l].steps.is_empty() || n.notes[l].steps.contains(s)] for s in 0..n.product.len()]
+    }
+    let _ = w.reply_id([SILENT])
+    w.start = w.situation(n, n.start)
+    for s in 0..n.product.len() { w.tables.push(Table { step: s, rules: [r.clone() for r in n.rules if r.step == s] }) }
     w
 }
-/// The number of this situation. A new one gets room in every list.
-pub fn World.situation(mut w: World, n: Numbers, move now: Vec<u64>) -> u64 {
-    let facts = now.slice(0, n.facts)
-    let id = w.whole.id(move now)
-    if id == w.facts_of.len() {
-        w.facts_of.push(w.facts.id(move facts))
-        w.dead.push(0); w.always.push(0); w.in_the_end.push(0); w.walked.push(0)
+/// The number of this answer: its form, and then the values of its parts.
+pub fn World.reply_id(mut w: World, said: Vec<u64>) -> u64 {
+    let all: Vec<u16> = Vec.filled(w.replies.width, 0)
+    for i in 0..said.len() { all[i] = said[i].to_u16() }
+    w.replies.id(all)
+}
+/// The situation with these values, those of the facts first.
+pub fn World.situation(mut w: World, n: Numbers, now: Vec<u64>) -> u64 {
+    let values: Vec<u16> = [v.to_u16() for v in now]
+    let facts = w.facts.id(values[0..n.facts])
+    let notes = w.notes.id(values[n.facts..values.len()])
+    w.meeting(facts, notes)
+}
+/// The situation with these facts and these notes. A new one gets room in every list.
+pub fn World.meeting(mut w: World, facts: u64, notes: u64) -> u64 {
+    let id = w.whole.id(facts, notes)
+    if id == w.walked.len() {
+        for i in 0..w.facts.width { w.values.push(w.facts.all[facts * w.facts.width + i]) }
+        for i in 0..w.notes.width { w.values.push(w.notes.all[notes * w.notes.width + i]) }
+        w.moves_at.push((0, 0)); w.always.push(0); w.in_the_end.push(0); w.walked.push(0)
     }
     id
 }
-/// The facts that live only in the memory of the process go back to their start.
-priv fn forgotten(n: Numbers, facts: Vec<u64>) -> Vec<u64> {
-    let left = facts.clone()
-    if n.forgets is .Some(all) { for f in all { left[f] = n.start[f] } }
-    left
+/// The value of each fact, and then of each note.
+pub fn World.at(w: World, id: u64) -> [u16] { let width = w.facts.width + w.notes.width; w.values[id * width..(id + 1) * width] }
+pub fn World.facts_at(w: World, id: u64) -> u64 { w.whole.first(id) }
+/// How much memory all of this takes, about.
+pub fn World.bytes(w: World) -> u64 {
+    w.values.len() * 2 + w.whole.len() * 48 + w.facts.all.len() * 2 + w.facts.len() * (24 + 4 * w.dead.len()) + w.moves.len() * 8 + w.active.len() * 48
 }
-/// The process dies between two steps.
-pub fn World.dies(mut w: World, n: Numbers, id: u64) -> u64 {
-    if w.dead[id] != 0 { return w.dead[id].to_u64() - 1 }
-    let after = w.situation(n, forgotten(n, w.whole.at(id).to_vec()))
-    w.dead[id] = (after + 1).to_u32()
+/// The facts that live only in the memory of this process go back to their start.
+priv fn forget(n: Numbers, mut facts: Vec<u16>, process: u64) { for f in n.processes[process] { facts[f] = n.start[f].to_u16() } }
+/// The facts after the death of this process.
+pub fn World.facts_dead(mut w: World, n: Numbers, facts: u64, process: u64) -> u64 {
+    fill_to(mut w.dead[process], facts + 1, 0)
+    if w.dead[process][facts] != 0 { return w.dead[process][facts].to_u64() - 1 }
+    let left = w.facts.at(facts).to_vec()
+    forget(n, mut left, process)
+    let after = w.facts.id(left)
+    w.dead[process][facts] = (after + 1).to_u32()
     after
-}
-/// The same, by the numbers of the facts alone.
-pub fn World.facts_dead(mut w: World, n: Numbers, facts: u64) -> u64 { w.facts.id(forgotten(n, w.facts.at(facts).to_vec())) }
-
-// ---------- The notes
-
-/// The lines of the notes that write when this step gives this answer here.
-pub fn World.writers(w: World, n: Numbers, id: u64, step: u64, reply: u64) -> Vec<u64> {
-    let now = w.whole.at(id)
-    let said = w.replies.at(reply)
-    [l for l in w.watching[step] if (n.notes[l].form ?? said[0]) == said[0] && fits(now, n.notes[l].status) && n.notes[l].parts.all({ c => c.is_met(now, said[c.slot + 1]) })]
-}
-/// The value that a line of the notes writes into this note. After the last value of its list a note stays as it is, and the step still happens.
-pub fn World.written(w: World, n: Numbers, id: u64, reply: u64, note: u64, write: Write) -> u64 {
-    let now = w.whole.at(id)
-    match write { .Said(part) => w.replies.at(reply)[part + 1], .New(give) => value_of(now, give, n.slots[note]) ?? now[note] }
-}
-/// The situation with these facts, and with what the lines of the notes write. All of them write at the same time: each one reads the situation before the step. `.Clash`: two of them write different values.
-pub fn World.noted(mut w: World, n: Numbers, id: u64, step: u64, reply: u64, facts: u64) -> Place {
-    let next = w.facts.at(facts).to_vec()
-    next.append_cloned(w.whole.at(id)[n.facts..n.slots.len()].to_vec())
-    let done: Vec<u64> = []
-    for l in w.writers(n, id, step, reply) {
-        for (note, write) in n.notes[l].next {
-            let v = w.written(n, id, reply, note, write)
-            if done.contains(note) && next[note] != v { return .Clash }
-            done.push(note)
-            next[note] = v
-        }
-    }
-    .To(w.situation(n, move next))
 }
 
 // ---------- One step
 
 /// The rules of this table that speak about these facts.
-pub fn Table.here(t: Table, now: [u64]) -> Vec<view Rule> {
+pub fn Table.here(t: Table, now: [u16]) -> Vec<view Rule> {
     let all: Vec<view Rule> = []
     for i in 0..t.rules.len() { if fits(now, t.rules[i].status) { let r: view Rule = t.rules[i]; all.push(r) } }
     all
 }
+/// Is this all that the table says here: one entry, and that one says "nothing happens"? This is asked most of all.
+pub fn Table.is_quiet(t: Table, now: [u16]) -> bool {
+    let quiet = false
+    for r in t.rules { if fits(now, r.status) { if quiet || !r.is_quiet() { return false }; quiet = true } }
+    quiet
+}
+/// What a table that is laid over another one does with these facts. `.None`: nothing differs.
+pub fn World.odd_deed(mut w: World, n: Numbers, table: u64, facts: u64) -> Option<Outcome> {
+    fill_to(mut w.tables[table].at, facts + 1, 0)
+    let known = w.tables[table].at[facts].to_u64()
+    if known == 1 { return .None }
+    if known > 1 { return .Some(w.tables[table].done[known - 2]) }
+    if !w.tables[table].odd.any({ status => fits(w.facts.at(facts), status) }) { w.tables[table].at[facts] = 1; return .None }
+    let new = w.work(n, table, facts)
+    w.tables[table].done.push(new)
+    w.tables[table].at[facts] = (w.tables[table].done.len() + 1).to_u32()
+    .Some(new)
+}
 
+/// The active steps of the plan itself with these facts: where they stand in `active`, and how many.
+pub fn World.row_of(mut w: World, n: Numbers, facts: u64) -> (u64, u64) {
+    fill_to(mut w.row, facts + 1, Row { from: 0, count: 0, busy: 0 })
+    if w.row[facts].from == 0 {
+        let now = w.facts.at(facts).to_vec()
+        let new: Vec<Active> = []
+        let busy: u32 = 0
+        for step in 0..n.product.len() {
+            if w.tables[step].is_quiet(now) { continue }
+            let what = w.work(n, step, facts)
+            if what is .Goes(d) && d.reply == SILENT && d.after == facts { continue }
+            new.push(Active { step: step.to_u32(), what })
+            if n.is_own[step] && what.is_work(facts) { busy += 1 }
+        }
+        w.row[facts] = Row { from: (w.active.len() + 1).to_u32(), count: new.len().to_u32(), busy }
+        w.active.append_copy(new)
+    }
+    (w.row[facts].from.to_u64() - 1, w.row[facts].count.to_u64())
+}
 /// What the step does with these facts. No entry reads a note.
 pub fn World.deed(mut w: World, n: Numbers, table: u64, facts: u64) -> Outcome {
-    if w.tables[table].right is .Some(right) && !fits(w.facts.at(facts), w.tables[table].odd) { return w.deed(n, right, facts) }
-    if w.tables[table].deeds.lookup(facts) is .Some(known) { return known }
-    let new = w.work(n, table, facts)
-    w.tables[table].deeds.insert(facts, new)
-    new
+    let step = w.tables[table].step
+    if table != step && w.odd_deed(n, table, facts) is .Some(odd) { return odd }
+    let (from, count) = w.row_of(n, facts)
+    for i in from..from + count { if w.active[i].step.to_u64() == step { return w.active[i].what } }
+    .Goes(w.quiet(n, step, facts))
 }
 pub fn World.work(mut w: World, n: Numbers, table: u64, facts: u64) -> Outcome {
-    let now = w.facts.at(facts).to_vec()
     let step = w.tables[table].step
-    let here = w.tables[table].here(now)
-    if here.is_empty() { return .Hole }
-    if here.len() > 1 && !n.clashes(now, here).is_empty() { return .Clash }
+    w.here.clear()
+    for i in 0..w.tables[table].rules.len() { if fits(w.facts.at(facts), w.tables[table].rules[i].status) { w.here.push(i) } }
+    if w.here.is_empty() { return .Hole }
+    if w.here.len() > 1 { let now = w.facts.at(facts); if !n.clashes(now, w.tables[table].here(now)).is_empty() { return .Clash } }
     // Two entries that give the same thing give the same value here. What no entry gives is silence, the first value, or the fact as it was.
     let form = SILENT
-    for r in here { form = r.form ?? form }
-    let slots = n.plan.answers[form].parts
-    let reply: Vec<u64> = Vec.filled(slots.len() + 1, 0)
-    reply[0] = form
-    // `world`: only what others do. `own`: only what the criteria say.
-    let after = now.clone()
-    let world = now.clone()
-    let own = now.clone()
-    for r in here {
-        for g in r.parts { let .Some(v) = value_of(now, g.give, slots[g.slot]) else { return .Cut }; reply[g.slot + 1] = v }
+    for i in w.here { form = w.tables[table].rules[i].form ?? form }
+    w.said.clear()
+    for _ in 0..w.replies.width { w.said.push(0) }
+    w.said[0] = form.to_u16()
+    w.next.clear()
+    for v in w.facts.at(facts) { w.next.push(v) }
+    // Does something change because of what others do, and because of what the criteria say?
+    let theirs = false
+    let ours = false
+    for i in w.here {
+        let r = w.tables[table].rules[i]
+        for g in r.parts { let .Some(v) = value_of(w.facts.at(facts), g.give, n.plan.answers[form].parts[g.slot]) else { return .Cut }; w.said[g.slot + 1] = v.to_u16() }
         for g in r.next {
-            let .Some(v) = value_of(now, g.give, n.slots[g.slot]) else { return .Cut }
-            after[g.slot] = v
-            if r.criterion.is_none() { world[g.slot] = v } else { own[g.slot] = v }
+            let .Some(v) = value_of(w.facts.at(facts), g.give, n.slots[g.slot]) else { return .Cut }
+            let was = w.facts.at(facts)[g.slot]
+            w.next[g.slot] = v.to_u16()
+            if v.to_u16() != was { if r.criterion.is_none() { theirs = true } else { ours = true } }
         }
     }
+    let to = if theirs || ours { w.facts.id(w.next) } else { facts }
+    // `world`: only what others do. `own`: only what the criteria say.
+    let world = if !theirs { facts } else if !ours { to } else { w.part_of(n, table, facts, false) }
+    let own = if !ours { facts } else if !theirs { to } else { w.part_of(n, table, facts, true) }
     // Two things happen here if the product answers, or if something changes outside, before the product writes or because of it.
     // A plan that forgets to name the answer must not hide the death between the two.
-    let two_things = form != SILENT || world != now || n.unspoken
-    let (dies_answered, dies_wrote) = if n.forgets.is_some() && two_things && after != world { deaths(here, form == SILENT && !n.product[step]) } else { (false, false) }
-    let to = w.facts.id(after.clone())
-    if n.forgets.is_none() { return .Goes(Deed { reply: w.replies.id(move reply), after: to, answered: to, wrote: to, dies_answered, dies_wrote }) }
+    let two_things = form != SILENT || world != facts || n.unspoken
+    let (dies_answered, dies_wrote) = if n.doer[step].is_some() && two_things && to != world { w.deaths(table, form == SILENT && !n.product[step]) } else { (false, false) }
+    let said = if form == SILENT { SILENT } else { w.replies.id(w.said) }
+    let .Some(process) = n.doer[step] else { return .Goes(Deed { reply: said, after: to, answered: to, wrote: to, dies_answered, dies_wrote }) }
     // On a step of others their change comes first, and it stays. On a step of the product it follows from the answer: without the answer it doesn't happen.
-    let wrote = w.facts.id(forgotten(n, if n.product[step] { own } else { after }))
-    .Goes(Deed { reply: w.replies.id(move reply), after: to, answered: w.facts.id(forgotten(n, world)), wrote, dies_answered, dies_wrote })
+    let wrote = if n.product[step] { own } else { to }
+    .Goes(Deed { reply: said, after: to, answered: w.facts_dead(n, world, process), wrote: w.facts_dead(n, wrote, process), dies_answered, dies_wrote })
+}
+/// The facts after the changes of the criteria alone (`ours`), or of the others alone.
+priv fn World.part_of(mut w: World, n: Numbers, table: u64, facts: u64, ours: bool) -> u64 {
+    let now = w.facts.at(facts).to_vec()
+    for i in w.here {
+        let r = w.tables[table].rules[i]
+        if r.criterion.is_some() != ours { continue }
+        for g in r.next { if value_of(w.facts.at(facts), g.give, n.slots[g.slot]) is .Some(v) { now[g.slot] = v.to_u16() } }
+    }
+    w.facts.id(now)
 }
 /// The deaths between the answer and the writes. One is left out only if every entry of the product here rules it out.
 /// `came`: others have done their part, and nobody waits for an answer. Then there is nothing left to miss behind the write.
-priv fn deaths(here: Vec<view Rule>, came: bool) -> (bool, bool) {
-    let own = [r.tears for r in here if r.criterion.is_some()]
-    if own.all({ t => t == .Never }) { return (false, false) }
-    (!own.all({ t => t == .Only(.Write) }), !came && !own.all({ t => t == .Only(.Answer) }))
+priv fn World.deaths(w: World, table: u64, came: bool) -> (bool, bool) {
+    // Does an entry of the product leave it in?
+    let answered = false
+    let wrote = false
+    for i in w.here {
+        let r = w.tables[table].rules[i]
+        if r.criterion.is_none() { continue }
+        if r.tears != .Only(.Write) { answered = true }
+        if r.tears != .Only(.Answer) { wrote = true }
+    }
+    if w.here.all({ i => w.tables[table].rules[i].criterion.is_none() || w.tables[table].rules[i].tears == .Never }) { return (false, false) }
+    (answered, !came && wrote)
 }
 
 /// Where this move of the table leads. `kind` 0: the whole step. 1: a death after the answer. 2: a death after the write.
 pub fn World.to(mut w: World, n: Numbers, table: u64, id: u64, kind: u64) -> Place {
-    let facts = w.facts_of[id]
-    if w.tables[table].right is .Some(right) && !fits(w.facts.at(facts), w.tables[table].odd) { return w.to(n, right, id, kind) }
-    let kept = if id < w.tables[table].kept[kind].len() { w.tables[table].kept[kind][id] } else { 0 }
-    match kept { 0 => {}, 1 => return .Hole, 2 => return .Cut, 3 => return .Clash, 4 => return .NoMove, _ => return .To(kept.to_u64() - 5) }
     let step = w.tables[table].step
-    let place: Place = match w.deed(n, table, facts) {
+    match w.deed(n, table, w.facts_at(id)) {
         .Hole => if kind == 0 { .Hole } else { .NoMove },
         .Cut => if kind == 0 { .Cut } else { .NoMove },
         .Clash => if kind == 0 { .Clash } else { .NoMove },
@@ -194,10 +260,6 @@ pub fn World.to(mut w: World, n: Numbers, table: u64, id: u64, kind: u64) -> Pla
             _ => if d.dies_wrote { w.noted(n, id, step, SILENT, d.wrote) } else { .NoMove },
         },
     }
-    let code: u64 = match place { .Hole => 1, .Cut => 2, .Clash => 3, .NoMove => 4, .To(next) => next + 5 }
-    while w.tables[table].kept[kind].len() <= id { w.tables[table].kept[kind].push(0) }
-    w.tables[table].kept[kind][id] = code.to_u32()
-    place
 }
 
 // ---------- The promises
@@ -206,63 +268,9 @@ pub fn World.to(mut w: World, n: Numbers, table: u64, id: u64, kind: u64) -> Pla
 pub fn World.forbids(mut w: World, n: Numbers, id: u64, when: When) -> u64 {
     let known = if when == .Always { w.always[id] } else { w.in_the_end[id] }
     if known != 0 { return known.to_u64() - 1 }
-    let lines = [l for l in 0..n.promises.len() if n.promises[l].when == when && !n.promises[l].never.is_empty() && fits(w.whole.at(id), n.promises[l].never)]
+    let lines: Vec<u64> = []
+    for l in 0..n.promises.len() { if n.promises[l].when == when && !n.promises[l].never.is_empty() && fits(w.at(id), n.promises[l].never) { lines.push(l) } }
     let at: u64 = if lines.is_empty() { 0 } else { w.lists.push(move lines); w.lists.len() - 1 }
     if when == .Always { w.always[id] = (at + 1).to_u32() } else { w.in_the_end[id] = (at + 1).to_u32() }
     at
-}
-
-// ---------- One product
-
-/// The plan, the plan without a criterion, or the plan with a wrong answer. `tables`: the one of each step. `walked`: the steps that have no single case. `own`: the steps of the product among them.
-pub struct Product { priv tables: Vec<u64>, priv cases: Vec<CaseRule>, priv walked: Vec<u64>, priv own: Vec<u64> }
-pub fn Product.of(n: Numbers, tables: Vec<u64>, cases: Vec<CaseRule>) -> Product {
-    let walked = [s for s in 0..n.product.len() if !cases.any({ c => c.step == s })]
-    Product { tables: tables.clone(), cases: cases.clone(), own: [s for s in walked if n.product[s]], walked }
-}
-/// A new table for this step with these rules.
-pub fn World.table(mut w: World, step: u64, move rules: Vec<Rule>) -> u64 { w.tables.push(Table { step, rules, right: .None, odd: [] }); w.tables.len() - 1 }
-/// The same without the entries and the cases of this criterion. If a step has no other case, it comes back into the walk.
-pub fn World.without(mut w: World, n: Numbers, p: Product, criterion: u64) -> Product {
-    let tables: Vec<u64> = []
-    for t in p.tables {
-        if !w.tables[t].rules.any({ r => r.criterion == .Some(criterion) }) { tables.push(t); continue }
-        let rules = [r.clone() for r in w.tables[t].rules if r.criterion != .Some(criterion)]
-        let step = w.tables[t].step
-        tables.push(w.table(step, rules))
-    }
-    Product.of(n, tables, [c.clone() for c in p.cases if c.criterion != criterion])
-}
-/// The same, and `wrong` stands in the place of the rule with its number.
-pub fn World.with_rule(mut w: World, n: Numbers, p: Product, wrong: Rule) -> Product {
-    let right = p.tables[wrong.step]
-    w.tables.push(Table { step: wrong.step, rules: [if r.id == wrong.id { wrong.clone() } else { r.clone() } for r in w.tables[right].rules], right: .Some(right), odd: wrong.status.clone() })
-    let tables = p.tables.clone()
-    tables[wrong.step] = w.tables.len() - 1
-    Product.of(n, tables, p.cases)
-}
-
-/// Every move that this product knows. Whether one can happen depends on the situation.
-pub fn Product.acts(p: Product, n: Numbers) -> Vec<Act> {
-    let all: Vec<Act> = []
-    for s in p.walked { all.push(.Does(s)); if n.forgets.is_some() { all.push(.Answers(s)); all.push(.Writes(s)) } }
-    if n.forgets.is_some() { all.push(.Dies) }
-    all
-}
-pub fn World.after(mut w: World, n: Numbers, p: Product, id: u64, act: Act) -> Place {
-    match act { .Does(s) => w.to(n, p.tables[s], id, 0), .Answers(s) => w.to(n, p.tables[s], id, 1), .Writes(s) => w.to(n, p.tables[s], id, 2), .Dies => .To(w.dies(n, id)) }
-}
-/// The end: each step of the product can happen here, and none of them changes a fact. Dying is no step of the product, so an end doesn't wait for it.
-pub fn World.is_end(mut w: World, n: Numbers, p: Product, id: u64) -> bool {
-    for s in p.own { if w.to(n, p.tables[s], id, 0) is .To(next) { if w.facts_of[next] != w.facts_of[id] { return false } } else { return false } }
-    true
-}
-/// The lines of the promises that break here.
-pub fn World.broken(mut w: World, n: Numbers, p: Product, id: u64) -> Vec<u64> {
-    let always = w.forbids(n, id, .Always)
-    let about_the_end = w.forbids(n, id, .InTheEnd)
-    if about_the_end == 0 || !w.is_end(n, p, id) { return w.lists[always].clone() }
-    let lines = w.lists[always].clone()
-    lines.append_cloned(w.lists[about_the_end])
-    lines
 }

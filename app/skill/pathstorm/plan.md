@@ -42,6 +42,26 @@ The example is cut short, so it gets HOLE: no step leads to `Asked`, and no entr
 - **`source`**: the number and the line in `plan.md`. The tool checks both. Each sentence begins with a number of its own (`- **AC5** ...`), and no number begins two sentences. The result lists the numbers it saw; compare that list with the plan.
 - **`words`**: names for people, in the user's language. Results are read by the user.
 
+## Several that do the same
+
+Two requests, three workers, two open screens: write them once.
+
+```json
+"parties": { "request": ["first", "second"] },
+"types": { "facts": { "request.work": { "values": ["None", "Asks"], "start": "None" }, "paid": { "values": [false, true], "start": false } }, "...": {} },
+"steps": [{ "name": "request.Pays", "by": "Product", "answers": ["BankAsked"], "source": { "number": "AC2", "line": 4 } }],
+"...": "and in a flow:",
+"entries": [{ "step": "request.Pays", "status": { "request.work": "Asks", "every other request.work": "None" }, "response": "BankAsked", "next": { "request.work": "None", "paid": true }, "source": { "number": "AC2", "line": 4 } }]
+```
+
+- **Where `request.` stands in a part of the file, that part is there once for each request.** In the results they are `first.Pays` and `first.work`.
+- To look at the others: `every request.work`, `every other request.work`, `some request.work`, `some other request.work`. "some" finds the first one in the list, and `that request.work` in `next` is the same one. `first.work` means this one only.
+- One of them as a value, such as the holder of a lock: `"lock": { "values": ["free", { "every": "request" }], "start": "free" }`, and then `{ "lock": { "who": "request" } }`.
+- **Who dies?** `"dies": { "forgets": [] }` is one process for all. `"dies": { "each": { "request": ["request.work"] } }` lets each request die alone and forget its own work. Use it if they run in processes of their own. `follow` can't play that yet.
+- In `words`, name each member, and write `{request}` where the name belongs: `"first": "the first request", "request.Pays": "{request} pays"`.
+
+Two are enough for nearly every bug. Take a third one only if a limit or a lock counts them; each one multiplies the situations. A design with several parties needs no separate map: a plan goes through 20000 situations in under a second. `pathstorm example` writes one, with the bug and repaired.
+
 ## Questions before you trust HOLDS
 
 - For each step that takes time: what can happen before it is done? Then the time in between is a value, and the end is a step of its own.

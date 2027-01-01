@@ -1,0 +1,88 @@
+{
+ "name": "file-upload",
+ "doc": "before.md",
+ "parties": {"upload": ["A", "B"]},
+ "types": {
+  "facts": {
+   "upload.row": {"values": ["None", "Running", "Late", "Ready", "Cancelled", "Expired"], "start": "None"},
+   "upload.file": {"values": [false, true], "start": false},
+   "upload.request": {"values": ["Gone", "Writing", "Written"], "start": "Gone"},
+   "upload.listed": {"values": [false, true], "start": false},
+   "upload.given_back": {"values": ["Never", "Once", "Twice"], "start": "Never"}
+  },
+  "notes": {"upload.told": {"values": [false, true], "start": false}},
+  "answers": {"Nothing": {}, "Finished": {}}
+ },
+ "dies": {"cannot": "each death that matters is a step of its own here (U4, U5); left out is a request that dies after its upload was cancelled or has expired, and before it deletes the file"},
+ "steps": [
+  {"name": "upload.Begins", "by": "Others", "source": {"number": "U1", "line": 4}},
+  {"name": "upload.IsCancelled", "by": "Others", "source": {"number": "U2", "line": 5}},
+  {"name": "upload.TakesLong", "by": "Others", "source": {"number": "U3", "line": 6}},
+  {"name": "upload.RequestDies", "by": "Others", "source": {"number": "U4", "line": 7}},
+  {"name": "CleanupDies", "by": "Others", "source": {"number": "U5", "line": 8}},
+  {"name": "upload.WritesFile", "by": "Product", "source": {"number": "AC2", "line": 12}},
+  {"name": "upload.Ends", "by": "Product", "answers": ["Finished"], "source": {"number": "AC3", "line": 13}},
+  {"name": "CleanupReads", "by": "Product", "source": {"number": "AC6", "line": 16}},
+  {"name": "CleanupRemoves", "by": "Product", "source": {"number": "AC7", "line": 17}}
+ ],
+ "flows": [
+  {"criterion": "AC1", "promises": ["P2"], "entries": [
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": "Gone", "upload.listed": false}, "next": {"upload.row": "Running", "upload.request": "Writing", "upload.file": false, "upload.given_back": "Never"}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["Running", "Late", "Ready"]}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": {"not": "Gone"}}, "source": {"number": "AC1", "line": 11}},
+   {"step": "upload.Begins", "status": {"upload.row": ["None", "Cancelled", "Expired"], "upload.request": "Gone", "upload.listed": true}, "source": {"number": "AC1", "line": 11}}
+  ]},
+  {"criterion": "AC2", "promises": ["P3"], "entries": [
+   {"step": "upload.WritesFile", "status": {"upload.request": "Writing"}, "next": {"upload.file": true, "upload.request": "Written"}, "source": {"number": "AC2", "line": 12}},
+   {"step": "upload.WritesFile", "status": {"upload.request": {"not": "Writing"}}, "source": {"number": "AC2", "line": 12}}
+  ]},
+  {"criterion": "AC3", "promises": ["P1", "P3"], "entries": [
+   {"step": "upload.Ends", "status": {"upload.request": "Written", "upload.row": ["Running", "Late"]}, "response": "Finished", "next": {"upload.row": "Ready", "upload.request": "Gone"}, "source": {"number": "AC3", "line": 13}},
+   {"step": "upload.Ends", "status": {"upload.request": "Written", "upload.row": {"not": ["Running", "Late"]}}, "next": {"upload.file": false, "upload.request": "Gone"}, "source": {"number": "AC3", "line": 13}},
+   {"step": "upload.Ends", "status": {"upload.request": {"not": "Written"}}, "source": {"number": "AC3", "line": 13}}
+  ]},
+  {"criterion": "AC4", "promises": ["P2"], "entries": [
+   {"step": "upload.IsCancelled", "status": {"upload.row": ["Running", "Late"]}, "next": {"upload.row": "Cancelled", "upload.file": false, "upload.given_back": {"after": "upload.given_back"}}, "source": {"number": "AC4", "line": 14}},
+   {"step": "upload.IsCancelled", "status": {"upload.row": {"not": ["Running", "Late"]}}, "source": {"number": "AC4", "line": 14}}
+  ]},
+  {"criterion": "AC5", "entries": [
+   {"step": "upload.TakesLong", "status": {"upload.row": "Running"}, "next": {"upload.row": "Late"}, "source": {"number": "AC5", "line": 15}},
+   {"step": "upload.TakesLong", "status": {"upload.row": {"not": "Running"}}, "source": {"number": "AC5", "line": 15}}
+  ]},
+  {"criterion": "AC6", "entries": [
+   {"step": "CleanupReads", "status": {"every upload.listed": false, "upload.row": "Late"}, "next": {"upload.listed": true}, "source": {"number": "AC6", "line": 16}},
+   {"step": "CleanupReads", "status": {"every upload.listed": false, "every upload.row": {"not": "Late"}}, "source": {"number": "AC6", "line": 16}},
+   {"step": "CleanupReads", "status": {"some upload.listed": true}, "source": {"number": "AC6", "line": 16}}
+  ]},
+  {"criterion": "AC7", "promises": ["P2"], "entries": [
+   {"step": "CleanupRemoves", "status": {"some upload.listed": true}, "next": {"that upload.listed": false, "that upload.row": "Expired", "that upload.file": false, "that upload.given_back": {"after": "that upload.given_back"}}, "source": {"number": "AC7", "line": 17}},
+   {"step": "CleanupRemoves", "status": {"every upload.listed": false}, "source": {"number": "AC7", "line": 17}}
+  ]}
+ ],
+ "others": [
+  {"step": "upload.RequestDies", "status": {"upload.row": ["Running", "Late"], "upload.request": {"not": "Gone"}}, "next": {"upload.request": "Gone"}, "source": {"number": "U4", "line": 7}},
+  {"step": "upload.RequestDies", "status": {"upload.row": ["Running", "Late"], "upload.request": "Gone"}, "source": {"number": "U4", "line": 7}},
+  {"step": "upload.RequestDies", "status": {"upload.row": {"not": ["Running", "Late"]}}, "source": {"number": "U4", "line": 7}},
+  {"step": "CleanupDies", "status": {"some upload.listed": true}, "next": {"every upload.listed": false}, "source": {"number": "U5", "line": 8}},
+  {"step": "CleanupDies", "status": {"every upload.listed": false}, "source": {"number": "U5", "line": 8}}
+ ],
+ "notes": [
+  {"steps": ["upload.Ends"], "response": "Finished", "next": {"upload.told": true}, "source": {"number": "P1", "line": 20}}
+ ],
+ "promises": [
+  {"promise": "P1", "when": "Always", "never": {"upload.told": true, "upload.row": {"not": "Ready"}}, "source": {"number": "P1", "line": 20}},
+  {"promise": "P2", "when": "Always", "never": {"upload.given_back": "Twice"}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P2", "when": "Always", "never": {"upload.row": ["Running", "Late", "Ready"], "upload.given_back": {"not": "Never"}}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P2", "when": "Always", "never": {"upload.row": ["Cancelled", "Expired"], "upload.given_back": "Never"}, "source": {"number": "P2", "line": 21}},
+  {"promise": "P3", "when": "Always", "never": {"upload.file": true, "upload.row": ["Cancelled", "Expired"], "upload.request": "Gone"}, "source": {"number": "P3", "line": 22}}
+ ],
+ "words": {
+  "A": "upload A", "B": "upload B",
+  "upload.Begins": "{upload} begins", "upload.IsCancelled": "the user cancels {upload}", "upload.TakesLong": "{upload} is still running after an hour", "upload.RequestDies": "the request of {upload} dies",
+  "upload.WritesFile": "the request of {upload} writes the file", "upload.Ends": "the request of {upload} ends",
+  "CleanupReads": "the cleanup reads its list", "CleanupRemoves": "the cleanup removes the next one on its list", "CleanupDies": "the cleanup dies",
+  "upload.row": "{upload}", "upload.file": "file of {upload}", "upload.request": "request of {upload}", "upload.listed": "{upload} is on the list", "upload.given_back": "place of {upload} given back", "upload.told": "the user saw {upload} as finished",
+  "None": "not there", "Running": "running", "Late": "running for over an hour", "Ready": "finished", "Cancelled": "cancelled", "Expired": "expired",
+  "Gone": "gone", "Writing": "writes", "Written": "has written", "Never": "never", "Once": "once", "Twice": "twice", "Finished": "Finished"
+ }
+}

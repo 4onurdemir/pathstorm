@@ -1,0 +1,76 @@
+/// The walks of the exam know nothing of each other, so they are shared out among the cores. What comes back stands in the order of the jobs,
+/// and it is the same on every computer.
+namespace pathstorm.plan
+
+/// What breaks if a death can come between the facts that this step writes? What happens without this criterion, or with this wrong answer?
+@derive(Copy)
+pub enum Job { Torn(u64), Without(u64), Wrong(Wrong) }
+/// A wrong answer that changes no fact leads nowhere else, so the work of the product still comes to rest.
+priv fn Job.can_go_round(j: Job) -> bool { !(j is .Wrong(wrong) && wrong.given is .Part { .. }) }
+/// How a job ended. `Breaks`: a promise broke. `Found`: something else was wrong. `Nobody`: nothing was, and nobody hears a difference.
+@derive(Eq)
+pub enum End { Stopped, Full(u64), Breaks, Found, Heard(Vec<Act>), HearingStopped, Nobody }
+/// `breaks`: the lines of the promises that broke. `wrote`: the lines of the notes that changed a note.
+pub struct Done { priv end: End, priv breaks: Vec<u64> = [], priv wrote: Vec<u64> = [] }
+/// What is the same for every job. `right`: the walk of the plan itself, and `settled`: so many situations it came to. `idle`: the lines of the notes that changed no note yet.
+pub struct Crew { priv limit: u64, priv right: Walk, priv settled: u64, priv idle: Vec<u64> }
+
+/// So many bytes more than twice what the plan itself needs may stay from one job to the next.
+priv const SPARE: u64 = 50000000
+
+pub fn World.job_done(mut w: World, n: Numbers, p: Product, crew: Crew, job: Job) -> Done {
+    if job is .Torn(step) { return Done { end: .Breaks, breaks: w.breaks_if_torn(n, p, step, crew.limit) } }
+    let tables = w.tables.len()
+    let other = match job {
+        .Without(criterion) => w.without(n, p, criterion),
+        .Wrong(wrong) => w.with_rule(n, p, n.with_wrong(wrong)),
+        .Torn(_) => p.clone(),
+    }
+    let done = w.walked_with(n, other, crew, job)
+    w.tables.truncate(tables)
+    done
+}
+priv fn World.walked_with(mut w: World, n: Numbers, other: Product, crew: Crew, job: Job) -> Done {
+    if w.changed_by(n, other, crew, job.can_go_round()) is .Some(seen) {
+        return Done { end: if !seen.breaks.is_empty() { .Breaks } else if seen.found { .Found } else { w.heard_by(n, other, crew, job) }, breaks: seen.breaks.clone(), wrote: seen.wrote.clone() }
+    }
+    let walk = w.walk(n, other, crew.limit, false)
+    if walk.full { return Done { end: .Full(walk.list.len()) } }
+    if walk.stopped { return Done { end: .Stopped } }
+    let breaks: Vec<u64> = []
+    for b in walk.breaks { if !breaks.contains(b.line) { breaks.push(b.line) } }
+    let wrote = w.wrote(n, other, walk, crew)
+    let end: End = if !breaks.is_empty() { .Breaks }
+        else if walk.found() || job.can_go_round() && !w.goes_down(n, other, walk) && w.circle(n, other, walk).is_some() { .Found }
+        else { w.heard_by(n, other, crew, job) }
+    Done { end, breaks, wrote }
+}
+/// Nothing went wrong. Does anybody hear the wrong answer?
+priv fn World.heard_by(mut w: World, n: Numbers, other: Product, crew: Crew, job: Job) -> End {
+    if job is .Without(_) { return .Nobody }
+    match w.way_to_hear(n, other, crew.limit) { .Way(way) => .Heard(way.clone()), .Nobody => .Nobody, .Stopped => .HearingStopped }
+}
+/// The rule with this wrong answer in it.
+priv fn Numbers.with_wrong(n: Numbers, wrong: Wrong) -> Rule {
+    match wrong.given {
+        .Part { rule, at } => { let r = n.rules[rule].clone(); r.parts[at].give = wrong.give; r },
+        .Next { rule, at } => { let r = n.rules[rule].clone(); r.next[at].give = wrong.give; r },
+        .Case { .. } => n.rules[0].clone(),
+    }
+}
+
+/// What came out of each job, in their order. A wrong answer can lead to situations that the plan never comes to. They are kept for the next job, but not without end.
+pub fn World.all_done(w: World, n: Numbers, p: Product, crew: Crew, jobs: Vec<Job>) -> Vec<Done> {
+    let most = w.bytes() * 2 + SPARE
+    let mine = w.clone()
+    let mine_crew = crew.clone()
+    let all: Vec<Done> = []
+    for job in jobs {
+        if mine.bytes() > most { mine = w.clone() }
+        let done = mine.job_done(n, p, mine_crew, job)
+        // What one of them has shown nobody has to look for again.
+        mine_crew.idle.retain({ l => !done.wrote.contains(l) })
+        all.push(done)
+    }
+    all
+}

@@ -6,7 +6,7 @@ pub fn explore_plan(plan: PlanFile, folder: str, limits: Limits) -> PlanResult n
     let mistakes = mistakes_in(plan)
     if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
     let doc = PlanDoc.read(plan, folder)?
-    let misplaced = source_mistakes(plan, doc)
+    let misplaced = plan.as_written(source_mistakes(plan, doc), [])
     if !misplaced.is_empty() { fail BadPlan.of(misplaced) }
     let tried = Tried.of(plan, limits.situations)
     let r = tried.judged(open_sentences(plan, doc), stamp_of(plan, doc))
@@ -22,7 +22,7 @@ pub fn Tried.of(plan: PlanFile, limit: u64) -> Tried {
     let n = Numbers.of(plan)
     let w = World.of(n)
     let exam = w.examine(n, limit)
-    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let p = Product.right(n)
     // Where nothing breaks there is nothing to go on behind.
     let all = if exam.walk.breaks.is_empty() { exam.walk.clone() } else { w.walk(n, p, limit, true) }
     let found = w.findings(n, p, exam, all)
@@ -78,7 +78,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
         let promise = n.plan.promises[b.line].clone()
         if b.case is .Some(case) {
             let way: Vec<Turn> = if w.case_turn(n, p, case) is .Some(turn) { [turn.clone()] } else { [] }
-            let hops: Vec<Hop> = if w.tried(n, p, case) is .To(next) { [Hop { act: .Does(p.cases[case].step), to: next }] } else { [] }
+            let hops: Vec<Hop> = if w.tried(n, p, case) is .To(next) { [Hop { what: what_of(.Does(p.cases[case].step)), to: next }] } else { [] }
             all.push(Found { what: .Breaks { promise, way }, way: hops })
         } else { let acts = e.walk.way(b.at); all.push(Found { what: .Breaks { promise, way: w.turns(n, p, start, acts).0 }, way: w.hops(n, p, start, acts) }) }
     }
@@ -97,7 +97,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
     // Each two are shown once for a step and for each thing that they give differently.
     let known: Vec<(u64, Clash)> = []
     for c in e.walk.clashes {
-        let step = match c.act { .Does(s) | .Answers(s) | .Writes(s) => s, .Dies => 0 }
+        let step = match c.act { .Does(s) | .Answers(s) | .Writes(s) => s, .Dies(_) => 0 }
         for clash in w.clashes_at(n, p, e.walk.list[c.at], c) {
             if known.contains((step, clash)) { continue }
             known.push((step, clash))
@@ -114,7 +114,25 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
         all.push(Found { what: .NeverEnds { way: w.turns(n, p, start, acts).0, circle: w.turns(n, p, e.walk.list[c.at], steps).0 }, way: hops })
     }
     all.sort_by { a, b => (length(a.what) * 4 + rank(a.what)).cmp(length(b.what) * 4 + rank(b.what)) }
+    if n.plan.written.is_empty() { return all }
+    // What breaks for the first one breaks for the second one in the same way. What was written once is told once.
+    let told: Vec<str> = []
+    all.retain { f =>
+        let place = n.plan.written_of(f.what)
+        let new = place == "" || !told.contains(place)
+        if new { told.push(place) }
+        new
+    }
     all
+}
+/// Where the promise that breaks or the step without an entry stands in a file with parties. Empty: it isn't written once for several.
+pub fn PlanFile.written_of(p: PlanFile, f: Finding) -> str {
+    let at: Option<str> = match f {
+        .Breaks { promise, .. } => if p.promises.find_index({ x => x == promise }) is .Some(i) { .Some("promises[$i]") } else { .None },
+        .Hole { move_, .. } => if p.steps.find_index({ x => x.name == move_.step }) is .Some(i) { .Some("steps[$i]") } else { .None },
+        .Disagree { .. } | .NeverEnds { .. } => .None,
+    }
+    if at is .Some(place) && p.written.find({ w => w.at == place }) is .Some(w) && w.who != "" { w.place.clone() } else { "" }
 }
 /// Everything that disagrees about this move here: entries, lines of the notes, or single cases.
 pub fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashAt) -> Vec<Clash> {
@@ -123,8 +141,8 @@ pub fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashA
         for k in case + 1..p.cases.len() { if w.cases_differ(n, p, case, k) { all.push(Clash { one: case, other: k, about: .Response }) } }
         return all
     }
-    let (step, silent) = match c.act { .Writes(s) => (s, true), .Does(s) | .Answers(s) => (s, false), .Dies => return [] }
-    let facts = w.facts_of[id]
+    let (step, silent) = match c.act { .Writes(s) => (s, true), .Does(s) | .Answers(s) => (s, false), .Dies(_) => return [] }
+    let facts = w.facts_at(id)
     match w.deed(n, p.tables[step], facts) {
         .Goes(d) => w.note_clashes(n, id, step, if silent { SILENT } else { d.reply }),
         _ => { let now = w.facts.at(facts); n.clashes(now, w.tables[p.tables[step]].here(now)) },
@@ -188,7 +206,7 @@ pub fn Numbers.hears(n: Numbers, w: Wrong, way: Vec<Turn>) -> bool {
         let other = wrong.play(now, t.move_, true)
         if i + 1 == way.len() { return if other is .Goes(o) { o.answer != t.answer } else { t.answer.name != n.plan.answers[SILENT].name } }
         // A step that can't happen in the wrong product changes nothing there, but the process still dies.
-        let next = if t.move_.stop.is_some() && !(other is .Goes(_)) { wrong.play(now, Move { step: DIES.clone(), stop: .None }, true) } else { other }
+        let next = if t.move_.stop.is_some() && !(other is .Goes(_)) { wrong.play(now, Move { step: n.plan.death_of(t.move_.step), stop: .None }, true) } else { other }
         if next is .Goes(o) { now = o.to.clone() }
     }
     false

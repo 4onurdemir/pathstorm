@@ -14,7 +14,7 @@ priv fn plan_at(file: str) -> Result<PlanFile, Vec<Sentence>> needs { std.sys.Fs
         std.Malformed { .. } => return .Err([both("it is no UTF-8 text", "UTF-8 bir metin değil")]),
     }
     let plan = match parsed(text) { .Ok(plan) => plan.clone(), .Err(wrong) => return .Err(wrong.clone()) }
-    let misplaced: Vec<Sentence> = match doc_at(plan, std.path.parent(file) ?? ".") { .Ok(doc) => source_mistakes(plan, doc), .Err(why) => [why.clone()] }
+    let misplaced: Vec<Sentence> = match doc_at(plan, std.path.parent(file) ?? ".") { .Ok(doc) => plan.as_written(source_mistakes(plan, doc), []), .Err(why) => [why.clone()] }
     if misplaced.is_empty() { .Ok(plan) } else { .Err(misplaced) }
 }
 pub fn BadPlan.of(wrong: Vec<Sentence>) -> BadPlan { BadPlan { mistakes: [w.en.clone() for w in wrong] } }

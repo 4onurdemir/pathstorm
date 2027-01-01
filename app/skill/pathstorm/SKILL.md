@@ -26,7 +26,7 @@ Four things never change:
 
 In doubt run `pathstorm pick`: six questions, fixed rules. Do not run it for work that is plainly in the last row.
 
-Keep it small. A plan is one piece of work, five to ten steps, not the whole program. If two parts do not touch the same data, they are two plans.
+Keep it small. A plan is one piece of work, five to ten steps, not the whole program. If two parts do not touch the same data, they are two plans. If several do the same work at once (three requests, two workers), write it once with `parties` ([plan.md](plan.md)); `pathstorm example file-upload` shows one.
 
 ## 2. `plan`: before the code
 

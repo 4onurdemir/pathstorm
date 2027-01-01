@@ -15,9 +15,10 @@ priv fn Net.is_open(t: Net, at: u64) -> bool { t.made[at] < t.edges[at].len() }
 pub fn routes_of(plan: PlanFile, limits: Limits) -> Routes fails { BadPlan } {
     let mistakes = mistakes_in(plan)
     if !mistakes.is_empty() { fail BadPlan.of(mistakes) }
+    if !plan.processes.is_empty() { fail BadPlan.of([placed("dies.each", "this is for plan alone: follow runs one program, and it can't let one of several processes die", "bu yalnız plan için: follow tek bir program çalıştırır, birkaç süreçten yalnız birini öldüremez")]) }
     let n = Numbers.of(plan)
     let w = World.of(n)
-    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let p = Product.right(n)
     let walk = w.walk(n, p, limits.situations, false)
     let found = Routes { routes: [], moves: 0, cut: walk.stopped }
     let made: u64 = 0
@@ -91,7 +92,7 @@ priv fn World.net(mut w: World, n: Numbers, p: Product, walk: Walk) -> Net {
 priv fn Net.nearest(t: Net, here: u64, most: u64) -> Vec<Edge> {
     // Each situation with the one before it, the move between them, and the distance.
     let seen: Map<u64, (u64, Edge, u64)> = Map.new()
-    seen.insert(here, (here, Edge { act: .Dies, to: here }, 0))
+    seen.insert(here, (here, Edge { act: .Dies(0), to: here }, 0))
     let i: u64 = 0
     while i < seen.len() && seen.len() < NEAR {
         let at = seen.keys_view()[i]

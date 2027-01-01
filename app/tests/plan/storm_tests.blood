@@ -196,7 +196,9 @@ test "a result of an older version has no storm, and can still be read" {
 }
 test "an earlier storm gets smaller, and every dot keeps its way" {
     let s = storm_in(judged_at(many_jobs(8), 200000))
+    s.ms = 7
     let b = s.as_before("plan-1")
+    assert b.ms == 7
     assert b.result == "plan-1" && b.states == s.states && b.moves == s.moves && b.layers == s.layers
     assert b.sample.len() > 500 && b.sample.len() < s.sample.len() && std.json.encode(b).len() < 110000
     for d in b.sample { assert d.parent.is_none() || b.sample.any({ x => Option.Some(x.id) == d.parent }) }

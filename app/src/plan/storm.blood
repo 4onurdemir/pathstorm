@@ -5,14 +5,14 @@ namespace pathstorm.plan
 priv const ROOM: u64 = 170000
 priv const ROOM_BEFORE: u64 = 100000
 
-/// A move of a finding, and the situation that it leads to.
+/// A move of a finding as `packed` writes it, and the situation that it leads to.
 @derive(Copy, Eq)
-pub struct Hop { priv act: Act, priv to: u64 }
+pub struct Hop { priv what: u64, priv to: u64 }
 /// These moves from this situation on, each with the situation behind it.
 pub fn World.hops(mut w: World, n: Numbers, p: Product, id: u64, acts: Vec<Act>) -> Vec<Hop> {
     let all: Vec<Hop> = []
     let now = id
-    for act in acts { let .To(next) = w.after(n, p, now, act) else { break }; all.push(Hop { act, to: next }); now = next }
+    for act in acts { let .To(next) = w.after(n, p, now, act) else { break }; all.push(Hop { what: what_of(act), to: next }); now = next }
     all
 }
 
@@ -21,9 +21,9 @@ pub fn World.hops(mut w: World, n: Numbers, p: Product, id: u64, acts: Vec<Act>)
 priv struct Cloud { priv walk: Walk, priv place: Vec<u32>, priv alone: Vec<u64> }
 /// The dot of this situation. It was reached from the dot `here` by `act`.
 priv fn Cloud.dot_of(mut c: Cloud, here: u64, hop: Hop) -> u64 {
-    for _ in c.place.len()..std.num.max(c.place.len(), hop.to + 1) { c.place.push(0) }
+    fill_to(mut c.place, hop.to + 1, 0)
     if c.place[hop.to] == 0 {
-        c.walk.list.push(hop.to); c.walk.from.push(here); c.walk.by.push(hop.act); c.walk.far.push(c.walk.far[here] + 1)
+        c.walk.list.push(hop.to); c.walk.from.push(here); c.walk.by.push(hop.what); c.walk.far.push(c.walk.far[here] + 1)
         c.place[hop.to] = c.walk.list.len().to_u32()
     }
     c.place[hop.to].to_u64() - 1
@@ -38,8 +38,8 @@ priv fn Cloud.paths(mut c: Cloud, n: Numbers, ways: Vec<Vec<Hop>>) -> Vec<Vec<u6
         for hop in way {
             let here = path[path.len() - 1]
             let next = c.dot_of(here, hop)
-            if next >= reached && hop.act is .Does(s) && n.cases.any({ x => x.step == s }) && !c.alone.contains(next) { c.alone.push(next) }
-            if c.walk.far[next] == c.walk.far[here] + 1 && !taken.contains(next) { c.walk.from[next] = here; c.walk.by[next] = hop.act; taken.insert(next) }
+            if next >= reached && act_of(hop.what) is .Does(s) && n.cases.any({ x => x.step == s }) && !c.alone.contains(next) { c.alone.push(next) }
+            if c.walk.far[next] == c.walk.far[here] + 1 && !taken.contains(next) { c.walk.from[next] = here; c.walk.by[next] = hop.what; taken.insert(next) }
             path.push(next)
         }
         all.push(path)
@@ -51,25 +51,26 @@ priv fn Cloud.paths(mut c: Cloud, n: Numbers, ways: Vec<Vec<Hop>>) -> Vec<Vec<u6
 priv const BARE_DOT: u64 = 66
 priv fn digits(n: u64) -> u64 { let d: u64 = 1; let left = n / 10; while left > 0 { d += 1; left = left / 10 }; d }
 /// What is bad in this situation: the promises that are broken, and the steps of which nobody says what they do.
-priv fn World.bad_names(mut w: World, n: Numbers, p: Product, acts: Vec<Act>, id: u64, alone: bool) -> Vec<str> {
+priv fn World.bad_names(mut w: World, n: Numbers, p: Product, id: u64, alone: bool) -> Vec<str> {
     let always = w.forbids(n, id, .Always)
     let lines = if alone { w.lists[always].clone() } else { w.broken(n, p, id) }
     lines.sort()
     let names = once([n.plan.promises[l].promise.clone() for l in lines])
     if alone { return names }
-    let places = [w.after(n, p, id, act) for act in acts]
-    if places.contains(.Hole) { names.push("?") }
-    if places.contains(.Clash) { names.push("≠") }
+    let moves: Vec<u64> = []
+    w.moves_of(n, p, id, mut moves)
+    if moves.any({ m => target(m) == HOLE }) { names.push("?") }
+    if moves.any({ m => target(m) == CLASH }) { names.push("≠") }
     names
 }
 
 /// The storm of this walk, which went on behind broken promises, and the dots of each way. `ways`: those of the findings, from the start on.
 /// A situation of a way that the walk didn't reach, because it came to its limit or because a single case leads there, becomes a dot of its own.
 pub fn World.storm(mut w: World, n: Numbers, p: Product, walk: Walk, ways: Vec<Vec<Hop>>) -> (Storm, Vec<Vec<u64>>) {
-    let c = Cloud { walk: walk.clone(), place: Vec.filled(w.facts_of.len(), 0), alone: [] }
+    let c = Cloud { walk: walk.clone(), place: Vec.filled(w.whole.len(), 0), alone: [] }
     for i in 0..walk.list.len() { c.place[walk.list[i]] = (i + 1).to_u32() }
     let paths = c.paths(n, ways)
-    let acts = p.acts(n)
+    let here: Vec<u64> = []
     let bad: Vec<bool> = []
     let cost: Vec<u64> = []
     let layers: Vec<Layer> = []
@@ -79,17 +80,19 @@ pub fn World.storm(mut w: World, n: Numbers, p: Product, walk: Walk, ways: Vec<V
     for i in 0..c.walk.list.len() {
         let id = c.walk.list[i]
         let alone = c.alone.contains(i)
-        let here = !w.lists[w.forbids(n, id, .Always)].is_empty() || !alone && !w.broken(n, p, id).is_empty()
+        let is_bad = w.forbids(n, id, .Always) != 0 || !alone && w.breaks(n, p, id)
         if alone { moves += 1 } else {
-            for act in acts { match w.after(n, p, id, act) { .To(next) => { if next != id { moves += 1 } }, .Hole | .Clash => { here = true }, .Cut | .NoMove => {} } }
+            w.moves_of(n, p, id, mut here)
+            for move_ in here { match target(move_) { HOLE | CLASH => { is_bad = true }, CUT => {}, _ => { moves += 1 } } }
         }
-        bad.push(here)
+        bad.push(is_bad)
         let far = c.walk.far[i]
-        let said = match c.walk.by[i] { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies => DIES.len() + 2 }
-        cost.push(BARE_DOT + said + digits(i) + digits(c.walk.from[i]) + digits(far) + if here { all_names } else { 0 })
+        // No move leads to the start.
+        let said = if i == 0 { DIES.len() + 2 } else { match act_of(c.walk.by[i]) { .Does(s) => step_bytes[s], .Answers(s) | .Writes(s) => step_bytes[s] + 9, .Dies(k) => n.deaths[k].len() + 2 } }
+        cost.push(BARE_DOT + said + digits(i) + digits(c.walk.from[i]) + digits(far) + if is_bad { all_names } else { 0 })
         while layers.len() <= far { layers.push(Layer { depth: layers.len(), states: 0, bad: 0 }) }
         layers[far].states += 1
-        if here { layers[far].bad += 1 }
+        if is_bad { layers[far].bad += 1 }
     }
     let must: Vec<u64> = []
     for path in paths { must.append_copy(path) }
@@ -98,8 +101,8 @@ pub fn World.storm(mut w: World, n: Numbers, p: Product, walk: Walk, ways: Vec<V
     let sample: Vec<Dot> = []
     for i in 0..keep.len() {
         if !keep[i] { continue }
-        let names = if bad[i] { w.bad_names(n, p, acts, c.walk.list[i], c.alone.contains(i)) } else { [] }
-        sample.push(Dot { id: i, depth: c.walk.far[i], parent: if i == 0 { .None } else { .Some(c.walk.from[i]) }, move_: if i == 0 { .None } else { .Some(move_of(n, c.walk.by[i])) }, bad: names })
+        let names = if bad[i] { w.bad_names(n, p, c.walk.list[i], c.alone.contains(i)) } else { [] }
+        sample.push(Dot { id: i, depth: c.walk.far[i], parent: if i == 0 { .None } else { .Some(c.walk.from[i]) }, move_: if i == 0 { .None } else { .Some(move_of(n, act_of(c.walk.by[i]))) }, bad: names })
     }
     (Storm { states: c.walk.list.len(), moves, ms: walk.ms, cut: walk.stopped, layers, sample }, paths)
 }
@@ -115,5 +118,5 @@ pub fn Storm.as_before(s: Storm, name: str) -> Before {
     let cost = [std.json.encode(d).len() + 1 for d in s.sample]
     let picking = Picking.of(from, far, cost)
     let keep = picking.picked([], bad, ROOM_BEFORE)
-    Before { result: name.clone(), states: s.states, moves: s.moves, layers: s.layers.clone(), sample: [s.sample[i].clone() for i in 0..keep.len() if keep[i]] }
+    Before { result: name.clone(), states: s.states, moves: s.moves, ms: s.ms, layers: s.layers.clone(), sample: [s.sample[i].clone() for i in 0..keep.len() if keep[i]] }
 }

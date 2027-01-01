@@ -1,0 +1,138 @@
+/// One product: the plan, the plan without a criterion, or the plan with a wrong answer. And its moves in every situation.
+namespace pathstorm.plan
+
+/// `tables`: the one of each step. `walked`: the steps that have no single case. `own`: the steps of the product among them. `laid`: the steps whose table is laid over the one of the plan.
+pub struct Product { priv tables: Vec<u64>, priv cases: Vec<CaseRule>, priv walked: Vec<u64>, priv own: Vec<u64>, priv laid: Vec<u64> }
+pub fn Product.of(n: Numbers, tables: Vec<u64>, cases: Vec<CaseRule>) -> Product {
+    let walked = [s for s in 0..n.product.len() if !cases.any({ c => c.step == s })]
+    Product { tables: tables.clone(), cases: cases.clone(), own: [s for s in walked if n.product[s]], laid: [s for s in walked if tables[s] != s], walked }
+}
+/// The plan itself.
+pub fn Product.right(n: Numbers) -> Product { Product.of(n, [s for s in 0..n.product.len()], n.cases) }
+/// A table of its own for this step, with these rules alone.
+pub fn World.table(mut w: World, step: u64, rules: Vec<Rule>) -> u64 { w.tables.push(Table { step, rules: rules.clone(), odd: [[]] }); w.tables.len() - 1 }
+/// The plan without the entries and the cases of this criterion. If a step has no other case, it comes back into the walk, and nobody says what it does.
+pub fn World.without(mut w: World, n: Numbers, p: Product, criterion: u64) -> Product {
+    let cases = [c.clone() for c in p.cases if c.criterion != criterion]
+    let tables = p.tables.clone()
+    for step in 0..tables.len() {
+        let rules = [r.clone() for r in w.tables[step].rules if r.criterion != .Some(criterion)]
+        let odd = [r.status.clone() for r in w.tables[step].rules if r.criterion == .Some(criterion)]
+        if p.cases.any({ c => c.step == step }) && !cases.any({ c => c.step == step }) { tables[step] = w.table(step, rules); continue }
+        if odd.is_empty() { continue }
+        w.tables.push(Table { step, rules, odd })
+        tables[step] = w.tables.len() - 1
+    }
+    Product.of(n, tables, cases)
+}
+/// The same, and `wrong` stands in the place of the rule with its number.
+pub fn World.with_rule(mut w: World, n: Numbers, p: Product, wrong: Rule) -> Product {
+    let rules = [if r.id == wrong.id { wrong.clone() } else { r.clone() } for r in w.tables[wrong.step].rules]
+    w.tables.push(Table { step: wrong.step, rules, odd: [wrong.status.clone()] })
+    let tables = p.tables.clone()
+    tables[wrong.step] = w.tables.len() - 1
+    Product.of(n, tables, p.cases)
+}
+
+/// Every move that this product knows. Whether one can happen depends on the situation.
+pub fn Product.acts(p: Product, n: Numbers) -> Vec<Act> {
+    let all: Vec<Act> = []
+    for s in p.walked { all.push(.Does(s)); if n.doer[s].is_some() { all.push(.Answers(s)); all.push(.Writes(s)) } }
+    for k in 0..n.processes.len() { all.push(.Dies(k)) }
+    all
+}
+pub fn World.after(mut w: World, n: Numbers, p: Product, id: u64, act: Act) -> Place {
+    match act { .Does(s) => w.to(n, p.tables[s], id, 0), .Answers(s) => w.to(n, p.tables[s], id, 1), .Writes(s) => w.to(n, p.tables[s], id, 2), .Dies(k) => .To(w.dies(n, id, k)) }
+}
+/// This process dies between two steps.
+pub fn World.dies(mut w: World, n: Numbers, id: u64, process: u64) -> u64 {
+    let facts = w.facts_dead(n, w.facts_at(id), process)
+    w.meeting(facts, w.whole.second(id))
+}
+
+// ---------- All moves of a situation at once
+
+/// A move in one number: above, four times its step and 0, 1 or 2 for the whole step and the two deaths inside it, and behind all steps the deaths between two steps. Below, the situation that it leads to, or one of these.
+priv const HOLE: u64 = 0xffffffff
+priv const CUT: u64 = 0xfffffffe
+priv const CLASH: u64 = 0xfffffffd
+priv const DEATH: u64 = 0x40000000
+priv fn packed(what: u64, to: u64) -> u64 { what << 32 | to }
+priv fn target(move_: u64) -> u64 { move_ & 0xffffffff }
+/// The upper part alone.
+priv fn what_of(act: Act) -> u64 { match act { .Does(s) => s * 4, .Answers(s) => s * 4 + 1, .Writes(s) => s * 4 + 2, .Dies(k) => DEATH + k } }
+priv fn act_of(what: u64) -> Act {
+    if what >= DEATH { return .Dies(what - DEATH) }
+    match what % 4 { 0 => .Does(what / 4), 1 => .Answers(what / 4), _ => .Writes(what / 4) }
+}
+/// The moves of this step that lead to another situation or show a mistake of the plan.
+pub fn World.add_moves(mut w: World, n: Numbers, id: u64, step: u64, what: Outcome, mut into: Vec<u64>) {
+    let .Goes(d) = what else { into.push(packed(step * 4, match what { .Hole => HOLE, .Cut => CUT, _ => CLASH })); return }
+    w.add_move(n, id, step, 0, d.reply, d.after, mut into)
+    if d.dies_answered { w.add_move(n, id, step, 1, d.reply, d.answered, mut into) }
+    if d.dies_wrote { w.add_move(n, id, step, 2, SILENT, d.wrote, mut into) }
+}
+priv fn World.add_move(mut w: World, n: Numbers, id: u64, step: u64, kind: u64, reply: u64, facts: u64, mut into: Vec<u64>) {
+    let to = match w.noted(n, id, step, reply, facts) { .To(next) => next, _ => CLASH }
+    if to != id { into.push(packed(step * 4 + kind, to)) }
+}
+/// Where the moves of the plan itself stand in `moves`, and how many there are.
+priv fn World.plan_moves(mut w: World, n: Numbers, id: u64) -> (u64, u64) {
+    if w.moves_at[id].0 == 0 {
+        let facts = w.facts_at(id)
+        let new: Vec<u64> = []
+        let (next, count) = w.row_of(n, facts)
+        let end = next + count
+        for step in n.walked {
+            while next < end && w.active[next].step.to_u64() < step { next += 1 }
+            if next < end && w.active[next].step.to_u64() == step { w.add_moves(n, id, step, w.active[next].what, mut new) }
+            else if !w.watching[step].is_empty() { w.add_move(n, id, step, 0, SILENT, facts, mut new) }
+        }
+        for k in 0..n.processes.len() { let to = w.dies(n, id, k); if to != id { new.push(packed(DEATH + k, to)) } }
+        w.moves_at[id] = ((w.moves.len() + 1).to_u32(), new.len().to_u32())
+        w.moves.append_copy(new)
+    }
+    (w.moves_at[id].0.to_u64() - 1, w.moves_at[id].1.to_u64())
+}
+/// Every move of this product here, in the order of `acts`. Left out are deaths that can't happen, and moves that change nothing.
+pub fn World.moves_of(mut w: World, n: Numbers, p: Product, id: u64, mut into: Vec<u64>) {
+    into.clear()
+    let (next, count) = w.plan_moves(n, id)
+    let end = next + count
+    for step in p.laid {
+        let facts = w.facts_at(id)
+        let .Some(what) = w.odd_deed(n, p.tables[step], facts) else { continue }
+        while next < end && w.moves[next] >> 32 < step * 4 { into.push(w.moves[next]); next += 1 }
+        while next < end && w.moves[next] >> 32 < step * 4 + 4 { next += 1 }
+        w.add_moves(n, id, step, what, mut into)
+    }
+    while next < end { into.push(w.moves[next]); next += 1 }
+}
+
+/// The end: each step of the product can happen here, and none of them changes a fact. Dying is no step of the product, so an end doesn't wait for it.
+pub fn World.is_end(mut w: World, n: Numbers, p: Product, id: u64) -> bool {
+    let facts = w.facts_at(id)
+    let (from, count) = w.row_of(n, facts)
+    let busy = w.row[facts].busy.to_u64()
+    for s in p.laid {
+        if !n.product[s] { continue }
+        let .Some(what) = w.odd_deed(n, p.tables[s], facts) else { continue }
+        if what.is_work(facts) { return false }
+        for i in from..from + count { if w.active[i].step.to_u64() == s && n.is_own[s] && w.active[i].what.is_work(facts) { busy -= 1 } }
+    }
+    if busy > 0 { return false }
+    // A step can't happen where two lines of the notes disagree about it.
+    for s in p.own { if w.watching[s].len() > 1 && w.deed(n, p.tables[s], facts) is .Goes(d) && w.noted(n, id, s, d.reply, facts) == .Clash { return false } }
+    true
+}
+/// Does a promise break here?
+pub fn World.breaks(mut w: World, n: Numbers, p: Product, id: u64) -> bool { w.forbids(n, id, .Always) != 0 || w.forbids(n, id, .InTheEnd) != 0 && w.is_end(n, p, id) }
+/// The lines of the promises that break here.
+pub fn World.broken(mut w: World, n: Numbers, p: Product, id: u64) -> Vec<u64> {
+    let always = w.forbids(n, id, .Always)
+    let about_the_end = w.forbids(n, id, .InTheEnd)
+    if about_the_end == 0 || !w.is_end(n, p, id) { return w.lists[always].clone() }
+    let lines = w.lists[always].clone()
+    lines.append_cloned(w.lists[about_the_end])
+    lines
+}

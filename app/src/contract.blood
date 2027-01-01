@@ -93,6 +93,14 @@ pub enum Mortal { Forgets(Vec<str>), Cannot(str) }
 @derive(Eq, std.Json)
 pub struct Called { pub name: str, pub words: str }
 
+/// One of several processes that die alone, such as that of one request. `forgets`: the facts that live only in its memory. `steps`: those that it does.
+/// Its death between two steps is the move `name` with `.Dies` behind it. Every other step belongs to the process that `dies` speaks of.
+@derive(Eq, std.Json)
+pub struct Process { pub name: str, pub forgets: Vec<str>, pub steps: Vec<str> }
+/// The part of this plan at `at`, such as `flows[0].entries[5]`, was written at `place`, once for several parties. `who`: the one that it is about here.
+@derive(Eq, std.Json)
+pub struct Written { pub at: str, pub place: str, pub who: str }
+
 @derive(Eq, std.Json)
 pub struct PlanFile {
     pub name: str
@@ -113,12 +121,19 @@ pub struct PlanFile {
     /// For the texts only: they change nothing that is tried, so they are no part of the stamp. Read them with `called` and `called_value`.
     @std.Json(omit_empty)
     pub words: Vec<Called> = []
+    @std.Json(omit_empty)
+    pub processes: Vec<Process> = []
+    /// Only if the file has parties, and then every part is here.
+    @std.Json(omit_empty)
+    pub written: Vec<Written> = []
 }
 
 // ---------- What happens
 
 /// The name of the step that is no step of the plan: the process dies between two steps.
 pub const DIES: str = "Dies"
+/// Is this the death of a process between two steps? `first.Dies`: one of several.
+pub fn is_death(step: str) -> bool { step == DIES || step.ends_with(".$DIES") }
 /// The process dies inside the step. `AfterAnswer`: the answer is out, no fact is written. `AfterWrite`: the facts are written, no answer went out.
 @derive(Copy, Eq, Hash, std.Json)
 pub enum Stop { AfterAnswer, AfterWrite }
@@ -207,7 +222,7 @@ pub struct Storm {
 }
 /// `result`: the name it is kept under.
 @derive(Eq, std.Json)
-pub struct Before { pub result: str, pub states: u64, pub moves: u64, pub layers: Vec<Layer>, pub sample: Vec<Dot> }
+pub struct Before { pub result: str, pub states: u64, pub moves: u64, pub ms: u64 = 0, pub layers: Vec<Layer>, pub sample: Vec<Dot> }
 
 /// A way from the start through the plan. The same moves always have the same `id`.
 @derive(Eq, std.Json)

@@ -1,0 +1,69 @@
+/// The fast way to try a wrong answer looks only at what it changes. Here it has to agree with a walk over all of it.
+namespace pathstorm.plan
+
+/// What came out of every wrong answer and every missing criterion, as one text. `whole`: walk over all of it each time.
+priv fn outcomes(p: PlanFile, limit: u64, whole: bool) -> str {
+    let n = Numbers.of(p)
+    let w = World.of(n)
+    let right = Product.right(n)
+    let walk = w.walk(n, right, limit, false)
+    let settled = w.whole.len()
+    if walk.found() || w.circle(n, right, walk).is_some() { return "" }
+    let all_lines = Crew { limit, right: walk.clone(), settled: 0, idle: [l for l in 0..n.notes.len()] }
+    let wrote = w.wrote(n, right, walk, all_lines)
+    // With a walk that says that it stopped, nobody takes the short way.
+    if whole { walk.stopped = true }
+    let crew = Crew { limit, right: walk, settled, idle: [l for l in 0..n.notes.len() if !wrote.contains(l)] }
+    let jobs: Vec<Job> = [.Without(c) for c in 0..n.criteria.len()]
+    for wrong in n.wrong_answers() { if !(wrong.given is .Case { .. }) { jobs.push(.Wrong(wrong)) } }
+    let all: Vec<str> = []
+    for job in jobs {
+        let fresh = w.clone()
+        let done = fresh.job_done(n, right, crew, job)
+        done.breaks.sort()
+        done.wrote.sort()
+        all.push("${std.json.encode(done.breaks)} ${std.json.encode(done.wrote)} ${match done.end { .Stopped => "stopped", .Full(_) => "full", .Breaks => "breaks", .Found => "found", .Heard(way) => "heard after ${way.len()}", .HearingStopped => "hearing stopped", .Nobody => "nobody" }}")
+    }
+    std.text.join(all, "\n")
+}
+test "the short way to try a wrong answer and the walk over everything say the same, also near the limit" (seed: u64) {
+    let tried: u64 = 0
+    for k in 0..60 {
+        let p = random_plan(300000 + seed * 1000 + k, k % 2 == 0)
+        // Nothing is open and nothing disagrees more often without the promises that break at once.
+        for x in mut p.promises { x.when = if k % 3 == 0 { .InTheEnd } else { x.when } }
+        for limit in [2000u64, 12] {
+            let long = outcomes(p, limit, true)
+            assert outcomes(p, limit, false) == long
+            if long != "" { tried += 1 }
+        }
+    }
+    assert tried > 0
+}
+test "no way goes on behind the place where a wrong answer breaks a promise about the end" {
+    // Only an order that was asked for can be marked. Without the payment the work rests there at once, so nobody comes to the marked one.
+    let p = plan_from("""
+{
+ 'name': 'mark', 'doc': 'mark.md',
+ 'types': {'facts': {'order': {'values': ['Open', 'Asked', 'Paid'], 'start': 'Open'}, 'marked': {'values': [false, true], 'start': false}}, 'notes': {}, 'answers': {'Nothing': {}}},
+ 'dies': {'cannot': 'a test'},
+ 'steps': [{'name': 'Ask', 'by': 'Others', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'Mark', 'by': 'Others', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'Pay', 'by': 'Product', 'source': {'number': 'AC2', 'line': 2}}],
+ 'others': [{'step': 'Ask', 'status': {'order': 'Open'}, 'next': {'order': 'Asked'}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'Ask', 'status': {'order': {'not': 'Open'}}, 'source': {'number': 'AC1', 'line': 1}},
+  {'step': 'Mark', 'status': {'order': 'Asked'}, 'next': {'marked': true}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'Mark', 'status': {'order': {'not': 'Asked'}}, 'source': {'number': 'AC1', 'line': 1}}],
+ 'flows': [{'criterion': 'AC2', 'entries': [{'step': 'Pay', 'status': {'order': 'Asked'}, 'next': {'order': 'Paid'}, 'source': {'number': 'AC2', 'line': 2}}, {'step': 'Pay', 'status': {'order': {'not': 'Asked'}}, 'source': {'number': 'AC2', 'line': 2}}]}],
+ 'promises': [{'promise': 'P1', 'when': 'InTheEnd', 'never': {'order': 'Asked', 'marked': false}, 'source': {'number': 'P1', 'line': 3}}, {'promise': 'P2', 'when': 'InTheEnd', 'never': {'order': 'Asked', 'marked': true}, 'source': {'number': 'P2', 'line': 4}}]
+}
+""".replace("'", "\""))?
+    assert outcomes(p, 1000, false) == outcomes(p, 1000, true)
+    let doubts = [d.en.clone() for d in judged_at(p, 1000).doubts]
+    assert doubts.any({ d => d.starts_with("P2 (line 4) breaks for no wrong answer") }) && !doubts.any({ d => d.starts_with("P1 (line 3) breaks for no") })
+}
+test "a search that needs more memory than it may take stops and says so" {
+    let n = Numbers.of(many_jobs(9))
+    let w = World.of(n)
+    w.room = 300000
+    let walk = w.walk(n, Product.right(n), 200000, false)
+    assert walk.stopped && walk.full && walk.list.len() < 19683
+    assert n.doubt(.Stopped { limit: walk.list.len(), full: true }).en.contains("more than 1 GB of memory")
+    assert !n.doubt(.Stopped { limit: 7 }).en.contains("memory")
+}

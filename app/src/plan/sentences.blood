@@ -27,7 +27,7 @@ pub fn Numbers.doubt(n: Numbers, d: Doubt) -> Sentence {
     match d {
         .NoPromise => both("the plan has no promise, so nobody says what must never happen", "planda hiç söz yok, yani neyin asla olmaması gerektiği yazmıyor"),
         .NoProductStep => both("the product does nothing in this plan and answers nothing, so there is nothing of it to try", "bu planda ürün hiçbir şey yapmıyor ve hiçbir şeye cevap vermiyor, yani denenecek bir işi yok"),
-        .Stopped { limit } => both("the search stopped at its limit of $limit situations, so nobody knows about the rest", "arama $limit an sınırında durdu, gerisini kimse bilmiyor"),
+        .Stopped { limit, full } => if full { both("the search stopped after $limit situations, because it needs more than 1 GB of memory, so nobody knows about the rest", "arama $limit andan sonra durdu, çünkü 1 GB'tan çok bellek gerekiyor; gerisini kimse bilmiyor") } else { both("the search stopped at its limit of $limit situations, so nobody knows about the rest", "arama $limit an sınırında durdu, gerisini kimse bilmiyor") },
         .NotTried { case } => {
             let c = n.plan.cases[case]
             let name = called(n.plan.words, c.step)
@@ -79,11 +79,11 @@ priv fn differs(what: str) -> Sentence { both("$what gave another result when it
 
 /// What the two give differently, and where both stand in the plan file: two entries for one sentence are often only written twice.
 pub fn Numbers.told(n: Numbers, c: Clash) -> Sentence {
-    let (one, other) = match c.about { .Note(_) => ("notes[${c.one}]", "notes[${c.other}]"), .Response => ("cases[${c.one}]", "cases[${c.other}]"), _ => (n.place_of_rule(c.one), n.place_of_rule(c.other)) }
+    let (one, other) = match c.about { .Note(_) => (n.plan.place_for("notes[${c.one}]"), n.plan.place_for("notes[${c.other}]")), .Response => (n.plan.place_for("cases[${c.one}]"), n.plan.place_for("cases[${c.other}]")), _ => (n.place_of_rule(c.one), n.place_of_rule(c.other)) }
     let what = n.about(c.about)
     both("${what.en} ($one and $other)", "${what.tr} ($one ve $other)")
 }
-priv fn Numbers.place_of_rule(n: Numbers, rule: u64) -> str { let r = n.rules[rule]; if r.criterion.is_none() { "others[${r.entry}]" } else { "flows[${r.flow}].entries[${r.entry}]" } }
+priv fn Numbers.place_of_rule(n: Numbers, rule: u64) -> str { let r = n.rules[rule]; n.plan.place_for(if r.criterion.is_none() { "others[${r.entry}]" } else { "flows[${r.flow}].entries[${r.entry}]" }) }
 priv fn Numbers.about(n: Numbers, about: About) -> Sentence {
     match about {
         .Happens => both("one says that nothing happens, the other one says that something does", "biri hiçbir şey olmaz diyor, öteki bir şey olur diyor"),
@@ -130,6 +130,11 @@ pub fn Numbers.assumed(n: Numbers, look: Look) -> Vec<Sentence> {
             if lost != "" && kept != "" { all.push(both("a death loses only this: $lost; this outlives it: $kept", "ölünce yalnız şunlar kaybolur: $lost; şunlar kalır: $kept")) }
             else if kept != "" { all.push(both("a death loses nothing, all of this outlives it: $kept", "ölünce hiçbir şey kaybolmaz, hepsi kalır: $kept")) }
         },
+    }
+    for x in p.processes {
+        let lost = std.text.join([called(p.words, f) for f in x.forgets], ", ")
+        let name = called(p.words, "${x.name}.$DIES")
+        all.push(both("a process of its own, and it dies alone: \"$name\"; it loses ${if lost == "" { "nothing" } else { "only this: $lost" }}", "kendi süreci var ve tek başına ölür: \"$name\"; ${if lost == "" { "hiçbir şey kaybolmaz" } else { "yalnız şunlar kaybolur: $lost" }}"))
     }
     let theirs = std.text.join(["\"${called(p.words, s.name)}\"" for s in p.steps if s.by == .Others], ", ")
     let moved: Vec<str> = []

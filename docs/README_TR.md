@@ -7,11 +7,11 @@
 
 **Kod yokken planı sınar. Kod yazılınca gerçek kodun planın dediğini yapıp yapmadığına bakar.**
 
-*Deneme sürümü 0.6, [Blood](https://github.com/anomalyco/blood) ile yazıldı. [English](../README.md)*
+*Deneme sürümü 0.7, [Blood](https://github.com/anomalyco/blood) ile yazıldı. [English](../README.md)*
 
 Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code gibi bir kodlama ajanıyla geliştirenler için. Konusu sıranın önemli olduğu işler: ödeme, kredi, kuyruk, yeniden deneme, iptal, eşitleme. Bu işlerde bir şey iki kez gelebilir, yarıda kalabilir, üst üste binebilir ya da geç gelebilir.
 
-![Bir anı unutmuş plan: size sorulan soru, oraya götüren adımlar, bütün durumların fırtınasında o yol ve planın her cümlesi için bir kapı](assets/plan-tr.jpg)
+![Aynı tasarım onarımdan önce ve sonra, iki fırtına: önce 3.481 durumun 2.752'sinde söz bozuluyor, sonra hiçbirinde](assets/storm-plan-tr.jpg)
 
 ## Ne yapar?
 
@@ -24,7 +24,9 @@ Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code
 
 Bunları siz yazmazsınız. Ajanınızdan eskisi gibi istersiniz, iş gerektirince aracı o açar. `pathstorm open` sonucu tek sayfada gösterir. Bilgisayarınızdan dışarı bir şey çıkmaz.
 
-O sayfadaki **fırtına** sizin planınızdır: her nokta planın düşebileceği gerçek bir durumdur. Dışarı doğru daha çok adım atılmıştır, yüksek ve parlak yerlerde daha çok durum vardır. Bir sözü bozan yollar yanar, onları adım adım oynatabilirsiniz.
+O sayfadaki **fırtına** sizin planınızdır: her nokta planın düşebileceği gerçek bir durumdur. Dışarı doğru daha çok adım atılmıştır, yüksek ve parlak yerlerde daha çok durum vardır. Bir sözü bozan yollar yanar, onları adım adım oynatabilirsiniz. Planın önceki hâli bozuksa ikisini yan yana görürsünüz.
+
+![Bir anı unutmuş plan: size sorulan soru, oraya götüren adımlar, bütün durumların fırtınasında o yol ve planın her cümlesi için bir kapı](assets/plan-tr.jpg)
 
 ![Kod planın dediğinden başka bir şey yaptı: iki değer yan yana ve ayrıldıkları adım](assets/follow-tr.jpg)
 
@@ -50,6 +52,14 @@ pathstorm follow --init node && pathstorm follow follow.json
 ```
 
 Sonra `pay.mjs` içinde bir satırı ters çevirip `follow`u yeniden çalıştırın.
+
+Yukarıdaki fırtına için:
+
+```sh
+pathstorm example file-upload --lang tr
+pathstorm plan file-upload/before.json; pathstorm plan file-upload/plan.json
+pathstorm open
+```
 
 ## Söz vermediği şeyler
 

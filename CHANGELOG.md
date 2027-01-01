@@ -4,6 +4,15 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+## 0.7.0
+
+Fast, and big enough for the designs that used to need a map.
+
+- `plan` is about ten times faster: 20,000 situations in 0.3 seconds instead of 3.4, 177,000 in about 5. It stops at 1 GB of memory and then says UNSURE.
+- New: `parties`. Work that several do at once (three requests, two workers) is written once. One can look at the others, and each can die alone. `follow` cannot play the death of one party alone yet and says so.
+- New: `pathstorm example file-upload` lays out a design with two real kinds of bugs, before and after the repair. Its storm has 3,481 situations.
+- A test that depended on the speed of the computer no longer does; it had kept the Linux packages of 0.6.0 back.
+
 ## 0.6.0
 
 The pages of 0.4 are back, in the new program.

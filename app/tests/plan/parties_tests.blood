@@ -1,0 +1,166 @@
+/// Several that do the same are written once. What the tool tries is the plain plan, and what it says names what somebody wrote.
+namespace pathstorm.plan
+
+/// Requests that take one thing, with a lock or without.
+priv fn takers(members: str, status: str, more: str) -> Result<PlanFile, Vec<Sentence>> {
+    let second = if members.contains("second") { "'second': 'the second request', " } else { "" }
+    parsed("""
+{
+ 'name': 'taking', 'doc': 'taking.md',
+ 'parties': {'request': [$members]},
+ 'types': {'facts': {'request.work': {'values': ['None', 'Looked', 'Done'], 'start': 'None'}, 'left': {'values': [true, false], 'start': true}},
+  'notes': {'given': {'values': ['Never', 'Once', 'Twice'], 'start': 'Never'}}, 'answers': {'Nothing': {}, 'Given': {}}},
+ 'dies': {'cannot': 'a test'},
+ 'steps': [{'name': 'request.Looks', 'by': 'Others', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'request.Takes', 'by': 'Product', 'answers': ['Given'], 'source': {'number': 'AC2', 'line': 2}}],
+ 'flows': [{'criterion': 'AC1', 'entries': [
+   {'step': 'request.Looks', 'status': {'left': true, 'request.work': 'None'$status}, 'next': {'request.work': 'Looked'}, 'source': {'number': 'AC1', 'line': 1}}$more]},
+  {'criterion': 'AC2', 'promises': ['P1'], 'entries': [
+   {'step': 'request.Takes', 'status': {'request.work': 'Looked'}, 'response': 'Given', 'next': {'request.work': 'Done', 'left': false}, 'source': {'number': 'AC2', 'line': 2}},
+   {'step': 'request.Takes', 'status': {'request.work': {'not': 'Looked'}}, 'source': {'number': 'AC2', 'line': 2}}]}],
+ 'notes': [{'steps': ['request.Takes'], 'response': 'Given', 'next': {'given': {'after': 'given'}}, 'source': {'number': 'P1', 'line': 3}}],
+ 'promises': [{'promise': 'P1', 'when': 'Always', 'never': {'given': 'Twice'}, 'source': {'number': 'P1', 'line': 3}}],
+ 'words': {'first': 'the first request', $second'request.Takes': '{request} takes it'}
+}
+""".replace("'", "\""))
+}
+/// What stands for "another one is at it": one entry for each of them, and no two fit at the same time.
+priv const BUSY: str = ", {'step': 'request.Looks', 'status': {'left': true, 'request.work': 'None', 'some other request.work': 'Looked'}, 'source': {'number': 'AC1', 'line': 1}}"
+priv const REST: str = ", {'step': 'request.Looks', 'status': {'left': false}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'request.Looks', 'status': {'left': true, 'request.work': {'not': 'None'}}, 'source': {'number': 'AC1', 'line': 1}}"
+priv fn plain_or_fail(r: Result<PlanFile, Vec<Sentence>>) -> PlanFile fails { BadPlan } { match r { .Ok(p) => p.clone(), .Err(wrong) => fail BadPlan.of(wrong) } }
+priv fn refusal(r: Result<PlanFile, Vec<Sentence>>) -> Vec<str> { match r { .Ok(_) => [], .Err(wrong) => [w.en.clone() for w in wrong] } }
+
+test "two that look before they take both get it, and a third one changes nothing about that" {
+    for (members, steps) in [("'first', 'second'", 4u64), ("'first', 'second', 'third'", 6)] {
+        let p = plain_or_fail(takers(members, "", REST))?
+        assert p.steps.len() == steps && p.facts.len() == steps / 2 + 1
+        let r = judged_at(p, 200000)
+        assert r.word == .Breaks
+        assert way_to_break(r, "P1") == ["first.Looks", "second.Looks", "first.Takes", "second.Takes"]
+    }
+}
+test "one can see what the others do: \"every other\" and \"some other\" leave no moment open and none twice" {
+    for members in ["'first', 'second'", "'first', 'second', 'third'"] {
+        let p = plain_or_fail(takers(members, ", 'every other request.work': {'not': 'Looked'}", "$BUSY$REST"))?
+        let r = judged_at(p, 200000)
+        assert !r.findings.any({ f => f is .Hole { .. } | .Disagree { .. } })
+        assert r.findings.is_empty()
+        // A wrong answer in the look still shows that the lock is what holds it.
+        assert r.situations > 3
+    }
+}
+test "a name can also mean one of them" {
+    let only_first = ", {'step': 'first.Looks', 'status': {'left': true, 'first.work': 'Done'}, 'source': {'number': 'AC1', 'line': 1}}"
+    let p = plain_or_fail(takers("'first', 'second'", "", "$only_first$REST"))?
+    assert p.flows[0].entries.filter({ e => e.step == "first.Looks" }).len() == 4
+    assert p.flows[0].entries.filter({ e => e.step == "second.Looks" }).len() == 3
+}
+test "with one member there is no other one" {
+    let p = plain_or_fail(takers("'first'", ", 'every other request.work': {'not': 'Looked'}", "$BUSY$REST"))?
+    assert p.steps.len() == 2 && p.flows[0].entries.len() == 3
+}
+test "\"some\" finds the first one, and \"that\" is the one it has found" {
+    let text = """
+{
+ 'name': 'queue', 'doc': 'queue.md', 'parties': {'job': ['a', 'b', 'c']},
+ 'types': {'facts': {'job.state': {'values': ['Waits', 'Done'], 'start': 'Waits'}, 'last': {'values': ['none', {'every': 'job'}], 'start': 'none'}}, 'notes': {}, 'answers': {'Nothing': {}}},
+ 'dies': {'cannot': 'a test'},
+ 'steps': [{'name': 'WorkerRuns', 'by': 'Product', 'source': {'number': 'AC1', 'line': 1}}],
+ 'flows': [{'criterion': 'AC1', 'entries': [
+   {'step': 'WorkerRuns', 'status': {'some job.state': 'Waits'}, 'next': {'that job.state': 'Done', 'last': {'who': 'that job'}}, 'source': {'number': 'AC1', 'line': 1}},
+   {'step': 'WorkerRuns', 'status': {'every job.state': 'Done'}, 'source': {'number': 'AC1', 'line': 1}}]}],
+ 'promises': []
+}
+""".replace("'", "\"")
+    let p = plan_from(text)?
+    let now = p.start()
+    let seen: Vec<str> = []
+    for _ in 0..4 {
+        let .Goes(t) = p.play(now, Move { step: "WorkerRuns", stop: .None }, false) else { assert false; return }
+        now = t.to.clone()
+        seen.push(is(now.facts, "last"))
+    }
+    assert seen == ["\"a\"", "\"b\"", "\"c\"", "\"c\""]
+    assert refusal(parsed(text.replace("some job.state", "last").replace("\"last\": \"Waits\"", "\"last\": \"none\""))).any({ m => m == "flows[0].entries[0].next.that job.state: \"that job.state\" needs \"some job. ...\" in the status of the same entry" })
+}
+test "a mistake is told once, at the place and with the name that somebody wrote" {
+    let wrong = takers("'first', 'second'", ", 'request.wrk': 'None'", REST)
+    assert refusal(wrong) == ["flows[0].entries[0].status.request.wrk: there is no fact and no note \"request.wrk\"".replace("fact and no note", "fact")]
+    assert refusal(takers("'first', 'second'", ", 'request.work': 'None'", REST)).len() == 1
+    assert refusal(takers("'first', 'first'", "", REST)).any({ m => m == "parties.request[1]: \"first\" stands there twice" })
+    assert refusal(takers("'first'", ", 'worker.work': 'None'", REST)).any({ m => m.contains("there is no party \"worker\" in \"worker.work\"") })
+    assert refusal(takers("'first', 'second'", ", 'request.work': 'Lookd'", "").clone()).len() > 0
+}
+test "what disagrees is named at its place in the file, with the one that it is about" {
+    let r = judged_at(plain_or_fail(takers("'first', 'second'", "", ", {'step': 'request.Looks', 'status': {'left': true}, 'source': {'number': 'AC1', 'line': 1}}$REST"))?, 1000)
+    let .Disagree { about, .. } = r.findings[0] else { assert false; return }
+    assert about.en.ends_with("(flows[0].entries[0] (first) and flows[0].entries[1] (first))")
+}
+test "people read whom a step is about" {
+    let p = plain_or_fail(takers("'first', 'second'", "", REST))?
+    assert called(p.words, "first.Takes") == "the first request takes it"
+    assert called(p.words, "second.work") == "the second request: work"
+    assert called([], "first.Takes") == "first takes"
+}
+test "a plan without parties is read as before, and a dot is no part of a name there" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("${example()?}/plan.json")?
+        assert pay()?.written.is_empty()
+        assert refusal(parsed(text.replace("\"saved\"", "\"the.saved\""))).any({ m => m.contains("a name begins with a letter") })
+    }
+}
+
+test "what breaks for each of them is told once, for the one with the shortest way" {
+    // Each request by itself must never have looked. That breaks for both at once.
+    let p = plain_or_fail(takers("'first', 'second'", "", REST))?
+    p.promises = [PromiseLine { promise: "P1", when: .Always, never: [Condition { name: "$m.work", negate: false, any: [.Is(.Text("Looked"))] }], source: p.promises[0].source.clone() } for m in ["first", "second"]]
+    p.written.retain { w => !w.at.starts_with("promises") }
+    for i in 0..2u64 { p.written.push(Written { at: "promises[$i]", place: "promises[0]", who: if i == 0 { "first" } else { "second" } }) }
+    let r = judged_at(p, 1000)
+    assert r.findings.len() == 1
+    p.written[p.written.len() - 1].place = "promises[1]"
+    assert judged_at(p, 1000).findings.len() == 2
+}
+
+// ---------- One of several processes dies
+
+/// A worker takes a job, does it and writes that it is done. What it holds lives in its memory.
+priv fn workers(dies: str) -> PlanFile fails { BadPlan } {
+    plan_from("""
+{
+ 'name': 'work', 'doc': 'work.md', 'parties': {'worker': ['w1', 'w2']},
+ 'types': {'facts': {'worker.holds': {'values': [false, true], 'start': false}, 'taken': {'values': [false, true], 'start': false}, 'done': {'values': [false, true], 'start': false}}, 'notes': {}, 'answers': {'Nothing': {}}},
+ 'dies': DIES,
+ 'steps': [{'name': 'worker.Takes', 'by': 'Product', 'source': {'number': 'AC1', 'line': 1}}, {'name': 'worker.Ends', 'by': 'Product', 'source': {'number': 'AC2', 'line': 2}}],
+ 'flows': [{'criterion': 'AC1', 'entries': [
+   {'step': 'worker.Takes', 'status': {'taken': false}, 'next': {'taken': true, 'worker.holds': true}, 'source': {'number': 'AC1', 'line': 1}}, {'step': 'worker.Takes', 'status': {'taken': true}, 'source': {'number': 'AC1', 'line': 1}}]},
+  {'criterion': 'AC2', 'promises': ['P1'], 'entries': [
+   {'step': 'worker.Ends', 'status': {'worker.holds': true}, 'next': {'worker.holds': false, 'done': true}, 'source': {'number': 'AC2', 'line': 2}}, {'step': 'worker.Ends', 'status': {'worker.holds': false}, 'source': {'number': 'AC2', 'line': 2}}]}],
+ 'promises': [{'promise': 'P1', 'when': 'InTheEnd', 'never': {'taken': true, 'done': false}, 'source': {'number': 'P1', 'line': 3}}]
+}
+""".replace("DIES", dies).replace("'", "\""))?
+}
+priv fn refused_by_routes(p: PlanFile) -> str { try { let _ = routes_of(p, Limits {})?; "" } catch { BadPlan { mistakes } => mistakes[0].clone() } }
+test "one of several processes dies alone: it forgets what it holds, and the others don't" {
+    let p = workers("{'each': {'worker': ['worker.holds']}}")?
+    assert [x.name.clone() for x in p.processes] == ["w1", "w2"]
+    let r = judged_at(p, 1000)
+    assert way_to_break(r, "P1") == ["w1.Takes", "w1.Dies"]
+    let .Goes(t) = p.play(p.start(), Move { step: "w1.Takes", stop: .None }, false) else { assert false; return }
+    let .Goes(other) = p.play(t.to, Move { step: "w2.Dies", stop: .None }, false) else { assert false; return }
+    assert is(other.to.facts, "w1.holds") == "true"
+    assert says(r, "a process of its own, and it dies alone: \"w1 dies\"; it loses only this: w1 holds")
+    // follow runs one program and can't do that.
+    assert refused_by_routes(p).starts_with("dies.each: ")
+    assert judged_at(workers("{'cannot': 'a test'}")?, 1000).word != .Breaks
+}
+test "both players and the slow storm agree also where each process dies alone" (seed: u64) {
+    for k in 0..40 {
+        let p = random_plan(800000 + seed * 1000 + k, true)
+        // Every second step gets a process of its own.
+        for i in 0..p.steps.len() { if i % 2 == 0 { p.processes.push(Process { name: "p$i", forgets: [f.name.clone() for f in p.facts if (seed + i + f.name.len() + k) % 3 != 0], steps: [p.steps[i].name.clone()] }) } }
+        if k % 4 == 0 { p.dies = .Cannot("only the others die") }
+        assert disagreement(p) == ""
+        let r = judged_at(p, 2000)
+        assert !r.doubts.any({ d => d.en.contains("a second time") })
+    }
+}

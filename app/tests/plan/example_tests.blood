@@ -1,0 +1,39 @@
+/// The examples that the program carries are those of the repository, and each one shows what it is for.
+namespace pathstorm.cli
+
+fn repository() -> str needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists("examples/file-upload")? { "examples" } else { "../examples" } }
+
+test "the files of the example are those in the repository, in both languages" {
+    provide { std.sys.SystemFs } {
+        for (lang, folder) in [(pathstorm.plan.Lang.En, "plan"), (.Tr, "plan-tr")] {
+            for (name, text) in example_files(lang) { assert std.sys.Fs.read_text("${repository()?}/file-upload/$folder/$name")? == "$text\n" }
+        }
+    }
+}
+test "the example loses a finished upload and gives a place back twice, and repaired it holds, in both languages" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-example") { dir =>
+        for lang in [pathstorm.plan.Lang.En, .Tr] {
+            for (name, text) in example_files(lang) { std.sys.write_text("$dir/$name", text)? }
+            let p = Project { root: dir.clone() }
+            let before = plan_in(p, "$dir/before.json", false, lang)
+            assert before.code == FOUND
+            let shown = std.json.decode<pathstorm.page.PlanShown>(before.json)?
+            let ways: Vec<(str, u64)> = []
+            for f in shown.result.findings { if f is .Breaks { promise, way, .. } { ways.push((promise.promise.clone(), way.len())) } }
+            // The map of the same bug found both, with ways of 5 and 6 steps.
+            assert ways == [("P2", 5), ("P1", 6)]
+            assert keep_result(p, "plan", "$dir/before.json", before).is_ok()
+            let after = plan_in(p, "$dir/plan.json", false, lang)
+            assert after.code == OK
+            let repaired = std.json.decode<pathstorm.page.PlanShown>(after.json)?
+            assert repaired.result.storm is .Some(storm) && storm.before.is_some()
+            std.sys.Fs.remove_tree("$dir/.pathstorm")?
+        }
+    }? }
+}
+test "an example is written into a folder of its own, and never over something" {
+    provide { std.sys.Host } {
+        assert plan_example(.Some("nothing"), .En).code == USAGE
+        assert plan_example(.Some("nothing"), .Tr).text.contains("file-upload")
+    }
+}

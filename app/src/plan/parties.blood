@@ -1,0 +1,178 @@
+/// Several that do the same: two requests, three workers. They are written once, and here they become the plain plan that the search knows.
+/// Where `request.` stands in a part of the plan, that part is there once for each request.
+namespace pathstorm.plan
+
+pub struct Party { priv name: str, priv members: Vec<str> }
+/// `Every`, `Others`, `One` and `That`: "every request.work", "every other request.work", "some request.work" and "that request.work". `OneOther`: "some other request.work".
+@derive(Copy, Eq)
+priv enum Whom { Own, Every, Others, One, OneOther, That }
+/// Who stands for each party in one copy of a part. `found`: the one that "some" has found, and `missed`: those in front of it, for whom it isn't so.
+priv struct Copy { priv own: Vec<(u64, u64)> = [], priv found: Option<(u64, u64)> = .None }
+
+/// `steps`: each plain step with its party and its member. `made`: each plain name with the member and the rest of it. `valued`: the parties whose members are values of a fact.
+pub struct Spelling { priv parties: Vec<Party>, priv written: Vec<Written> = [], priv wrong: Vec<Sentence> = [], priv steps: Vec<(str, u64, u64)> = [], priv made: Vec<(str, str, str)> = [], priv valued: Vec<str> = [] }
+
+/// Behind these keys stands the name of one step, fact or note.
+priv const NAMING: Vec<str> = ["step", "name", "as", "after"]
+priv fn in_quotes(text: str) -> str { std.json.encode(text) }
+priv fn object_of(all: Vec<(str, str)>) -> str { "{${std.text.join(["${in_quotes(x.0)}:${x.1}" for x in all], ",")}}" }
+
+/// The word in front of a name, and the name.
+priv fn whom(text: str) -> (Whom, str) {
+    for (begins, who) in [("every other ", Whom.Others), ("some other ", .OneOther), ("every ", .Every), ("some ", .One), ("that ", .That)] {
+        if text.starts_with(begins) { return (who, text[begins.len()..text.len()].clone()) }
+    }
+    (.Own, text.clone())
+}
+pub fn Spelling.party(s: Spelling, name: str) -> Option<u64> { s.parties.find_index({ p => p.name == name }) }
+/// Which party does this name speak of, and how? `.None`: of none.
+pub fn Spelling.spoken_of(s: Spelling, text: str) -> Option<(Whom, u64, str)> {
+    let (who, name) = whom(text)
+    let parts = name.split(".")
+    if parts.len() < 2 { return .None }
+    let .Some(party) = s.party(parts[0]) else { return .None }
+    .Some((who, party, name[parts[0].len() + 1..name.len()].clone()))
+}
+/// The members of a party that this word means in this copy.
+priv fn Spelling.meant(s: Spelling, c: Copy, who: Whom, party: u64) -> Vec<u64> {
+    let own = c.own.find({ x => x.0 == party })
+    let all = [m for m in 0..s.parties[party].members.len()]
+    match who {
+        .Own => if own is .Some(x) { [x.1] } else { [] },
+        .Every | .One => all,
+        .Others | .OneOther => [m for m in all if own != .Some((party, m))],
+        .That => if c.found is .Some(x) && x.0 == party { [x.1] } else { [] },
+    }
+}
+/// The plain names that this name stands for in this copy.
+pub fn Spelling.names(mut s: Spelling, c: Copy, text: str, at: str) -> Vec<str> {
+    let .Some((who, party, rest)) = s.spoken_of(text) else {
+        // `first.work` is the work of this one.
+        if text.contains(".") && !s.parties.any({ p => p.members.contains(text.split(".")[0]) }) { let first = text.split(".")[0].clone(); s.wrong.push(placed(at, "there is no party \"$first\" in \"$text\"", "\"$text\" içindeki \"$first\" diye bir taraf yok")) }
+        return [text.clone()]
+    }
+    let all = s.meant(c, who, party)
+    if who == .That && all.is_empty() { s.wrong.push(placed(at, "\"$text\" needs \"some ${s.parties[party].name}. ...\" in the status of the same entry", "\"$text\" için aynı kaydın durumunda \"some ${s.parties[party].name}. ...\" gerekiyor")) }
+    ["${s.parties[party].members[m]}.$rest" for m in all]
+}
+/// The one name behind "step", "as" or "after".
+priv fn Spelling.one_name(mut s: Spelling, c: Copy, text: str, at: str) -> str {
+    let all = s.names(c, text, at)
+    if all.len() == 1 { return all[0].clone() }
+    if all.len() > 1 { s.wrong.push(placed(at, "\"$text\" means more than one, and one is needed here", "\"$text\" birden çok kişi demek, burada tek biri gerekiyor")) }
+    text.clone()
+}
+priv fn denied(v: std.json.Value) -> str { if only(v, "not") is .Some(x) { x.encode() } else { "{\"not\":${v.encode()}}" } }
+/// This part of the file in this copy, as JSON. `at`: its place in the file.
+pub fn Spelling.spelled(mut s: Spelling, c: Copy, v: std.json.Value, at: str) -> str {
+    if only(v, "who") is .Some(name) && name.as_str() is .Some(text) {
+        let (who, party) = whom(text)
+        let .Some(p) = s.party(party) else { s.wrong.push(placed(at, "there is no party \"$party\"", "\"$party\" diye bir taraf yok")); return "null" }
+        let all = s.meant(c, who, p)
+        if all.len() != 1 { s.wrong.push(placed(at, "{\"who\": \"$text\"} has to mean one of them", "{\"who\": \"$text\"} içlerinden tek birini göstermeli")); return "null" }
+        return in_quotes(s.parties[p].members[all[0]])
+    }
+    if v.is_array() {
+        let all: Vec<str> = []
+        for x in items_of(v) {
+            if only(x, "every") is .Some(name) && name.as_str() is .Some(text) && s.party(text) is .Some(p) { for m in s.parties[p].members { all.push(in_quotes(m)) }; s.valued.push(text.clone()) } else { all.push(s.spelled(c, x, at)) }
+        }
+        return "[${std.text.join(all, ",")}]"
+    }
+    if !v.is_object() { return v.encode() }
+    let all: Vec<(str, str)> = []
+    for (key, x) in pairs(v) {
+        let here = below(at, key)
+        if NAMING.contains(key) && x.as_str() is .Some(text) { all.push((key.clone(), in_quotes(s.one_name(c, text, here)))); continue }
+        if (key == "steps" || key == "forgets") && x.is_array() {
+            let names: Vec<str> = []
+            for one in items_of(x) { if one.as_str() is .Some(text) { for name in s.names(c, text, here) { names.push(in_quotes(name)) } } else { names.push(one.encode()) } }
+            all.push((key.clone(), "[${std.text.join(names, ",")}]"))
+            continue
+        }
+        if key == "source" || key == "together" { all.push((key.clone(), x.encode())); continue }
+        if s.spoken_of(key) is .Some((who, party, rest)) && who is .One | .OneOther {
+            // The first one for whom it is so. For those in front of it, it isn't.
+            for m in s.meant(c, who, party) {
+                let name = "${s.parties[party].members[m]}.$rest"
+                if c.found == .Some((party, m)) { all.push((name, s.spelled(c, x, here))); break }
+                let value = std.json.Value.parse(s.spelled(c, x, here)) ?? .Null
+                all.push((name, denied(value)))
+            }
+            continue
+        }
+        let value = s.spelled(c, x, here)
+        for name in s.names(c, key, here) { all.push((name.clone(), value.clone())) }
+    }
+    object_of(all)
+}
+/// The parties that this part speaks of by itself, and the one that it says "some" of.
+priv fn Spelling.mentioned(s: Spelling, v: std.json.Value, mut own: Vec<u64>, mut some: Vec<(Whom, u64)>) {
+    let seen: Vec<(Whom, u64)> = []
+    for (key, x) in pairs(v) {
+        if s.spoken_of(key) is .Some((who, party, _)) { seen.push((who, party)) }
+        if NAMING.contains(key) && x.as_str() is .Some(text) && s.spoken_of(text) is .Some((who, party, _)) { seen.push((who, party)) }
+        if key == "steps" { for one in items_of(x) { if one.as_str() is .Some(text) && s.spoken_of(text) is .Some((who, party, _)) { seen.push((who, party)) } } }
+        if key == "who" && x.as_str() is .Some(text) { let (who, name) = whom(text); if s.party(name) is .Some(party) { seen.push((who, party)) } }
+        s.mentioned(x, mut own, mut some)
+    }
+    for x in items_of(v) { s.mentioned(x, mut own, mut some) }
+    for (who, party) in seen {
+        if who is .Own | .Others | .OneOther && !own.contains(party) { own.push(party) }
+        if who is .One | .OneOther { some.push((who, party)) }
+    }
+}
+/// Every copy of this part, in the order of the members.
+pub fn Spelling.copies(mut s: Spelling, v: std.json.Value, at: str) -> Vec<Copy> {
+    let own: Vec<u64> = []
+    let some: Vec<(Whom, u64)> = []
+    s.mentioned(v, mut own, mut some)
+    own.sort()
+    let all: Vec<Copy> = [Copy {}]
+    for party in own {
+        let more: Vec<Copy> = []
+        for c in all { for m in 0..s.parties[party].members.len() { let one = c.clone(); one.own.push((party, m)); more.push(one) } }
+        all = more
+    }
+    if some.len() > 1 { s.wrong.push(placed(at, "\"some\" can stand here only once; say \"that\" for the one it has found", "burada yalnız bir \"some\" olabilir; onun bulduğu için \"that\" yaz")) }
+    if some.is_empty() { return all }
+    let (who, party) = some[0]
+    let more: Vec<Copy> = []
+    for c in all { for m in s.meant(c, who, party) { let one = c.clone(); one.found = .Some((party, m)); more.push(one) } }
+    more
+}
+/// Notes the plain name of a step, a fact or a note of a party: the name, the party and the member.
+priv fn Spelling.make(mut s: Spelling, c: Copy, name: str) -> Option<(str, u64, u64)> {
+    let .Some((_, party, rest)) = s.spoken_of(name) else { return .None }
+    let .Some(own) = c.own.find({ x => x.0 == party }) else { return .None }
+    let member = s.parties[party].members[own.1].clone()
+    s.made.push(("$member.$rest", member.clone(), rest.clone()))
+    .Some(("$member.$rest", party, own.1))
+}
+/// The copies of each part of a list. `place`: of the list in the file.
+pub fn Spelling.list(mut s: Spelling, v: std.json.Value, place: str) -> str {
+    if !v.is_array() { return v.encode() }
+    let all: Vec<str> = []
+    let items = items_of(v)
+    for i in 0..items.len() {
+        for c in s.copies(items[i], "$place[$i]") {
+            let text = s.spelled(c, items[i], "$place[$i]")
+            if place == "steps" && items[i].get_view("name") is .Some(name) { if s.make(c, name.as_str() ?? "") is .Some(x) { s.steps.push((x.0.clone(), x.1, x.2)) } }
+            let who = [s.parties[x.0].members[x.1].clone() for x in c.own]
+            if c.found is .Some(x) { who.push(s.parties[x.0].members[x.1].clone()) }
+            s.written.push(Written { at: "$place[${all.len()}]", place: "$place[$i]", who: std.text.join(who, ", ") })
+            all.push(text)
+        }
+    }
+    "[${std.text.join(all, ",")}]"
+}
+/// The copies of each member of an object, such as a fact.
+pub fn Spelling.members(mut s: Spelling, v: std.json.Value, place: str) -> str {
+    if !v.is_object() { return v.encode() }
+    let all: Vec<(str, str)> = []
+    for (key, x) in pairs(v) {
+        let one = std.json.Value.parse(object_of([(key.clone(), x.encode())])) ?? .Null
+        for c in s.copies(one, below(place, key)) { let value = s.spelled(c, x, below(place, key)); let _ = s.make(c, key); all.push((s.one_name(c, key, below(place, key)), value)) }
+    }
+    object_of(all)
+}

@@ -55,9 +55,9 @@ fn take_back(mut t: Talk, dir: str) -> str needs { std.sys.Fs, std.sys.Process, 
     t.send("{\"id\":70,\"method\":\"tools/call\",\"params\":{\"name\":\"follow\",\"arguments\":{\"follow\":\"follow.json\",\"project\":\"$dir/shop\"}}}")?
     if !shows_up("silent $dir") { return "the driver never ran: ${running(dir)}" }
     t.send("{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":70}}")?
-    // The server goes on talking at once.
+    // The server goes on talking, and does not wait for the end of the call, which may take 15 seconds.
     let now = std.sys.Clock.now()
-    if pathstorm.cli.text_in(t.ask("{\"id\":\"here\",\"method\":\"ping\"}")?, "id") != "here" || std.sys.Clock.now() - now > 1_000_000_000 { return "the server fell silent" }
+    if pathstorm.cli.text_in(t.ask("{\"id\":\"here\",\"method\":\"ping\"}")?, "id") != "here" || std.sys.Clock.now() - now > 6_000_000_000 { return "the server fell silent" }
     let end = std.sys.Clock.now() + 10_000_000_000
     let left = ""
     while std.sys.Clock.now() < end {

@@ -27,7 +27,12 @@ pub fn plan_text(result: PlanResult, plan: PlanFile, doc: PlanDoc, lang: Lang, l
         out.push(s.pick("Kept, in the words of ${plan.doc}, and below each one what was looked for:", "Tutulan sözler, ${plan.doc} içindeki cümlesiyle; altında aranan şey:"))
         // Only a person can tell if the two mean the same.
         let reader = Reader { plan: plan.clone(), lang }
+        let told: Vec<str> = []
         for x in plan.promises {
+            // What was written once for several is told once.
+            let place = plan.written_of(.Breaks { promise: x.clone(), way: [] })
+            if place != "" && told.contains(place) { continue }
+            told.push(place)
             out.push("- ${s.quote(x.source, x.promise)}")
             out.push("    ${reader.promise(x)}")
             let names = names_in(x.never)
@@ -132,7 +137,7 @@ priv fn Say.asked(s: Say, step: str) -> Vec<str> {
 /// Died this step right after its answer, although it would have changed a fact that outlives the process, and nobody says that others do that?
 priv fn Say.keeps_something(s: Say, t: Turn) -> bool {
     if t.move_.stop != .Some(.AfterAnswer) || s.plan.others.any({ e => e.step == t.move_.step }) { return false }
-    let forgets: Vec<str> = match s.plan.dies { .Forgets(names) => names.clone(), .Cannot(_) => [] }
+    let forgets = s.plan.forgotten_by(t.move_.step) ?? []
     s.plan.flows.any({ f => f.entries.any({ e => e.step == t.move_.step && e.next.any({ c => !forgets.contains(c.name) }) }) })
 }
 

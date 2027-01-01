@@ -5,7 +5,7 @@ namespace pathstorm.plan
 pub fn storm_with(plan: PlanFile, limit: u64, ways: Vec<Vec<Move>>) -> (Storm, Vec<Vec<u64>>) {
     let n = Numbers.of(plan)
     let w = World.of(n)
-    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let p = Product.right(n)
     let walk = w.walk(n, p, limit, true)
     let known = [(act, move_of(n, act)) for act in p.acts(n)]
     let hops: Vec<Vec<Hop>> = []

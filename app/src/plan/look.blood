@@ -1,0 +1,140 @@
+/// What the walk of the plan itself shows, beside its findings: which entries were used, where a list is too short, what is written in one moment.
+namespace pathstorm.plan
+
+/// Entries that change facts in the same moment, and these facts.
+@derive(Eq)
+pub struct Joined { priv rules: Vec<u64>, priv facts: Vec<u64> }
+pub struct Look {
+    /// By the number of a rule: did its step happen where it fits?
+    priv used: Vec<bool>
+    /// A step of the product happened, or the product answered a step of others.
+    priv acts: bool = false
+    /// The steps and the lines of the notes that ask for the value after the last one, so nobody knows what is there.
+    priv stuck_steps: Vec<u64> = []
+    priv stuck_lines: Vec<u64> = []
+    priv joined: Vec<Joined> = []
+    /// The silent steps that change facts in a process that can die, and where a line of the notes writes. Did something go out there?
+    priv silent: Vec<u64> = []
+    /// Such a step of others, and a line of a promise that breaks if the process dies there before the write.
+    priv lost: Vec<(u64, u64)> = []
+    /// A step that writes several facts in one moment, and the lines of the promises that break if a death can come between them.
+    priv torn: Vec<(u64, Vec<u64>)> = []
+    /// A step of others, the entry that makes it stop, and the fact that has come to the end of its list.
+    priv ends: Vec<(u64, u64, u64)> = []
+}
+pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
+    let l = Look { used: [false for _ in n.rules] }
+    // No entry reads a note. So its step is looked at once for the same facts, and after that only the lines of the notes can bring something new.
+    let known: Vec<bool> = []
+    for id in r.list {
+        if w.breaks(n, p, id) { continue }
+        let facts = w.facts_at(id)
+        fill_to(mut known, facts + 1, false)
+        let all = !known[facts]
+        let now = if all { w.at(id).to_vec() } else { [] }
+        let happens = true
+        for step in p.walked {
+            if !all && w.watching[step].is_empty() { continue }
+            let table = p.tables[step]
+            if all && w.tables[table].is_quiet(now) && w.watching[step].is_empty() { w.tables[table].use_quiet(now, n.product[step], mut l); continue }
+            let what = w.deed(n, table, facts)
+            if what == .Cut && all {
+                // A step of others may stop by itself, and that is a choice of the plan. The product never just does nothing.
+                let others_stop = !n.product[step] && w.tables[table].stops_others(n, now)
+                if others_stop { w.tables[table].stops_at(n, now, step, mut l.ends) } else if !l.stuck_steps.contains(step) { l.stuck_steps.push(step) }
+            }
+            let .Goes(d) = what else { continue }
+            if w.noted(n, id, step, d.reply, d.after) is .To(_) {
+                if all { w.look_at_step(n, step, table, now, mut l) }
+                w.stuck_at(n, id, step, d.reply, mut l)
+                if n.doer[step].is_some() && w.replies.at(d.reply)[0].to_u64() == SILENT && d.after != facts {
+                    if !l.silent.contains(step) && !w.writers(n, id, step, d.reply).is_empty() { l.silent.push(step) }
+                }
+            } else { happens = false }
+            if d.dies_wrote && w.noted(n, id, step, SILENT, d.wrote) is .To(_) { w.stuck_at(n, id, step, SILENT, mut l) }
+        }
+        // Where the notes disagree, the step may still happen with the same facts and other notes.
+        if happens { known[facts] = true }
+    }
+    for i in 0..p.cases.len() {
+        if w.tried(n, p, i) is .To(_) && w.reply_of(n, p, i) is .Some(reply) { l.acts = true; w.stuck_at(n, w.start, p.cases[i].step, reply, mut l) }
+    }
+    l
+}
+/// The same as `look_at_step` for an entry that says "nothing happens".
+priv fn Table.use_quiet(t: Table, now: [u16], product: bool, mut l: Look) {
+    if product { l.acts = true }
+    for r in t.rules { if fits(now, r.status) { l.used[r.id] = true } }
+}
+/// Does an entry of `others` ask for the value after the last one here? Then others stop by themselves, and that is a choice of the plan.
+priv fn asks_too_much(n: Numbers, r: Rule, now: [u16]) -> bool { r.next.any({ g => value_of(now, g.give, n.slots[g.slot]).is_none() }) }
+pub fn Table.stops_others(t: Table, n: Numbers, now: [u16]) -> bool { t.rules.any({ r => r.criterion.is_none() && fits(now, r.status) && asks_too_much(n, r, now) }) }
+pub fn Table.stops_at(t: Table, n: Numbers, now: [u16], step: u64, mut ends: Vec<(u64, u64, u64)>) {
+    for r in t.rules {
+        if r.criterion.is_some() || !fits(now, r.status) { continue }
+        for g in r.next { if g.give is .After(slot) && value_of(now, g.give, n.slots[g.slot]).is_none() && !ends.contains((step, r.id, slot)) { ends.push((step, r.id, slot)) } }
+    }
+}
+/// Looks at the entries of a step that happens here.
+priv fn World.look_at_step(w: World, n: Numbers, step: u64, table: u64, now: Vec<u16>, mut l: Look) {
+    let rules: Vec<u64> = []
+    let facts: Vec<u64> = []
+    if n.product[step] { l.acts = true }
+    for r in w.tables[table].here(now) {
+        l.used[r.id] = true
+        if r.criterion.is_none() { continue }
+        // An entry that says "nothing happens", or that gives a fact the value that it has already, is no answer.
+        if (r.form ?? SILENT) != SILENT || r.next.any({ g => value_of(now, g.give, n.slots[g.slot]) != .Some(now[g.slot].to_u64()) }) { l.acts = true }
+        if !r.next.is_empty() { rules.push(r.id) }
+        for g in r.next { if !facts.contains(g.slot) { facts.push(g.slot) } }
+    }
+    let joined = Joined { rules, facts }
+    if joined.rules.len() > 1 && joined.facts.len() > 1 && !l.joined.contains(joined) { l.joined.push(joined) }
+}
+/// Looks for lines of the notes that ask for the value after the last one here. Their note stays, and nobody knows the real value.
+priv fn World.stuck_at(w: World, n: Numbers, id: u64, step: u64, reply: u64, mut l: Look) {
+    let now = w.at(id)
+    for line in w.writers(n, id, step, reply) {
+        let stuck = n.notes[line].next.any({ x => x.1 is .New(give) && value_of(now, give, n.slots[x.0]).is_none() })
+        if stuck && !l.stuck_lines.contains(line) { l.stuck_lines.push(line) }
+    }
+}
+
+/// Which of these lines of the notes changed a note in this walk. A line that writes only what is there already does nothing.
+pub fn World.wrote(mut w: World, n: Numbers, p: Product, r: Walk, crew: Crew) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if crew.idle.is_empty() { return found }
+    let steps = w.steps_for(p, crew.idle)
+    for id in r.list {
+        if found.len() == crew.idle.len() { return found }
+        if steps.is_empty() { break }
+        if !w.breaks(n, p, id) { w.wrote_at(n, p, id, steps, crew, mut found) }
+    }
+    for i in 0..p.cases.len() { if w.tried(n, p, i) is .To(_) && w.reply_of(n, p, i) is .Some(reply) { w.changed_at(n, w.start, p.cases[i].step, reply, crew.idle, mut found) } }
+    found
+}
+/// The steps that one of these lines watches.
+pub fn World.steps_for(w: World, p: Product, lines: Vec<u64>) -> Vec<u64> { [s for s in p.walked if w.watching[s].any({ l => lines.contains(l) })] }
+/// Adds the idle lines that change a note at one of these steps here. In a situation that the plan itself comes to, only a step that does something else there can bring a new one.
+pub fn World.wrote_at(mut w: World, n: Numbers, p: Product, id: u64, steps: Vec<u64>, crew: Crew, mut found: Vec<u64>) {
+    if steps.is_empty() || found.len() == crew.idle.len() { return }
+    let facts = w.facts_at(id)
+    for step in steps {
+        let table = p.tables[step]
+        if id < crew.settled && (table == step || w.odd_deed(n, table, facts).is_none()) { continue }
+        let .Goes(d) = w.deed(n, table, facts) else { continue }
+        // Most often there is nothing to add, and then nobody has to know if the notes agree here.
+        let new: Vec<u64> = []
+        w.changed_at(n, id, step, d.reply, crew.idle, mut new)
+        if new.any({ l => !found.contains(l) }) && w.noted(n, id, step, d.reply, d.after) is .To(_) { for l in new { if !found.contains(l) { found.push(l) } } }
+        if !d.dies_wrote { continue }
+        new.clear()
+        w.changed_at(n, id, step, SILENT, crew.idle, mut new)
+        if new.any({ l => !found.contains(l) }) && w.noted(n, id, step, SILENT, d.wrote) is .To(_) { for l in new { if !found.contains(l) { found.push(l) } } }
+    }
+}
+pub fn World.changed_at(w: World, n: Numbers, id: u64, step: u64, reply: u64, idle: Vec<u64>, mut found: Vec<u64>) {
+    for l in w.watching[step] {
+        if idle.contains(l) && !found.contains(l) && w.writes(n, id, l, reply) && n.notes[l].next.any({ x => w.written(n, id, reply, x.0, x.1) != w.at(id)[x.0].to_u64() }) { found.push(l) }
+    }
+}
