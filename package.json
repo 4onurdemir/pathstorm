@@ -22,6 +22,7 @@
     "examples/*/code/**",
     "examples/*/code-fixed/**",
     "examples/file-upload/story/**",
+    "!examples/pay-once/**",
     "LICENSE"
   ],
   "scripts": {

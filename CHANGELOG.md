@@ -4,6 +4,19 @@ Notable changes for users. Versions follow [semantic versioning](https://semver.
 
 ## Unreleased
 
+## 0.5.0
+
+A trial version, and a new program: written again in Blood, one file without installation, in `app/`. The tool of 0.4 stays beside it for maps ([docs/older-tool.md](docs/older-tool.md)).
+
+- New: `pathstorm plan` tests a plan before there is code. It tries every order of the steps and says where a promise breaks, where the plan is silent (as a question for the user), where two sentences disagree and where work never ends. The process dies by itself at every moment, also between "it did it" and "it wrote it down". Built on darq-twin (MIT); on 18,000 random plans both give the same result.
+- New: `pathstorm follow` plays every move of such a plan on the real code, kills the process for real, and shows "the plan says / the code did". It takes the code away for a moment to see that the exam notices; an exam that does not look at the code is never SAME.
+- `pathstorm holds` makes the table of encounters itself: everybody who writes the same data, and every death, right after every write. As long as one of them was neither tried nor given a reason, the answer is not HELD. The test also says whether the work of the other one was still there; if it got lost, that stands first, as a question for the user.
+- New: `pathstorm pick`: six questions, fixed rules, and "none, because ..." is an answer.
+- Results know the files they belong to. If the plan or the code changes, the old result counts no more.
+- `pathstorm open` shows all three on one page with the doors, in English and Turkish, light and dark.
+- A server for coding agents (`pathstorm mcp`), and an installer that can be taken back.
+- macOS (Apple silicon) and Linux (x64, arm64). Windows has not been tried.
+
 ## 0.4.0
 
 A trial version with a new main job: checking whether a fix held.

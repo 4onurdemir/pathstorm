@@ -1,0 +1,103 @@
+# The program in app/, written in Blood: checks it on every system we give it to, and builds the packages. A tag v0.5.0 and so on makes a release.
+name: Program
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  program:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macos-arm64, os: macos-15 }
+          - { system: linux-x64, os: ubuntu-24.04 }
+          - { system: linux-arm64, os: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    env:
+      BLOOD_TOOLCHAIN: local
+      # A package has to run on older computers than this one.
+      BLOOD_CPU: generic
+      PATHSTORM_NO_WINDOW: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Get Blood, pinned and compared with its checksum
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run engine -- setup
+          echo "$HOME/.cache/pathstorm/engine/$(node -p "JSON.parse(require('fs').readFileSync('engine/engine.json', 'utf8')).current")" >> "$GITHUB_PATH"
+      # The drivers and tests for PHP skip themselves where PHP is missing.
+      - name: PHP (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq php-cli php-sqlite3
+      - run: blood check
+        working-directory: app
+      - run: blood lint
+        working-directory: app
+      - run: blood test
+        working-directory: app
+      - name: Build and pack
+        working-directory: app
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          blood build --release -o "$RUNNER_TEMP/pathstorm"
+          tools/pack.sh "$RUNNER_TEMP/pathstorm" "${{ matrix.system }}" "$RUNNER_TEMP/out"
+      - name: Install the package as a user would, use it, take it back
+        run: |
+          cd "$RUNNER_TEMP" && mkdir -p home try && tar -xzf "out/pathstorm-${{ matrix.system }}.tar.gz"
+          export HOME="$RUNNER_TEMP/home"
+          "pathstorm-${{ matrix.system }}/tools/install.sh" "pathstorm-${{ matrix.system }}/pathstorm" --yes
+          cd try
+          "$HOME/.local/bin/pathstorm" plan --init && "$HOME/.local/bin/pathstorm" plan plan.json
+          "$HOME/.local/bin/pathstorm" follow --init node && "$HOME/.local/bin/pathstorm" follow follow.json
+          "$HOME/.local/bin/pathstorm" open
+          "$RUNNER_TEMP/pathstorm-${{ matrix.system }}/tools/install.sh" --undo
+          test ! -e "$HOME/.local/bin/pathstorm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pathstorm-${{ matrix.system }}
+          path: ${{ runner.temp }}/out/*.tar.gz
+          if-no-files-found: error
+
+  # The only job that can write, and it runs no code from the repository.
+  release:
+    if: github.ref_type == 'tag'
+    needs: program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd out && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Pathstorm ${TAG#v} (trial)" \
+            --notes "What is new: [CHANGELOG](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md). Installing: [for agents and by hand](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/for-agents.md)." ./*.tar.gz SHA256SUMS.txt

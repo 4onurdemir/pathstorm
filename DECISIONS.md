@@ -43,3 +43,15 @@ Put into one word, a clean map that nobody compared with the code looks the same
 A tick says "the code is correct", which the tool can never know. The most it can say is: in this map, with these sizes and assumptions, no path breaks these rules. Runs that were cut short, crashed or left a rule untested have their own names, so none of them reads as clean.
 
 **Cost:** there is no badge to show off, and a script has to read the separate fields of the result.
+
+## 6. Written again in Blood, one file
+
+Version 0.4 is a package for npm that also downloads a compiler of 140 MB for maps. The new program is one file without any of that. It is written in Blood because the plan check of darq-twin, on which ours is built, is written in it, and because nobody who uses the tool has to care about its language: the only part inside a user's project is a small driver in the language of that project.
+
+**Cost:** Blood is young. Building needs the pinned compiler, every system needs a build of its own, and Windows is open.
+
+## 7. The tool picks the moments, not the agent
+
+In our own trial the agent chose which moments to try, and four times out of four the bug sat in one it had not chosen. The tool knew it ("not tried") and still said HELD. Now the tool makes the whole table, and a hole in it keeps the answer at UNKNOWN. What an agent calls right about somebody else's loss is put to the user as a question.
+
+**Cost:** more runs, and minutes instead of seconds for slow tests.
