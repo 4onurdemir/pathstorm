@@ -38,6 +38,12 @@ fn screen_data(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
     out.raw("data", s.result.encode())
     out.done()
 }
+/// What the tab of the browser says: a record of `holds` is known by what must not happen.
+fn about(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
+    let settings = pathstorm.cli.field_in(s.result, "settings")
+    let rule = pathstorm.cli.text_in(if settings.is_object() { settings } else { s.result.clone() }, "mustNotHappen")
+    if s.kind == "holds" && !rule.is_empty() { rule } else { sheet.name.clone() }
+}
 /// Why it is not known, or what is open beside the verdict.
 fn reasons_in(s: pathstorm.cli.Stored, lang: pathstorm.plan.Lang) -> Vec<str> {
     if s.kind != "holds" { return sentences_in(s.result, "doubts", lang) }
@@ -50,7 +56,7 @@ pub fn screen(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
     let plain = "pathstorm open --plain ${s.id}"
     let out = "<!DOCTYPE html>\n<html lang=\"${lang.say("en", "tr")}\" class=\"held-page\" translate=\"no\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n"
     out.push("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'sha256-$SCREEN_SCRIPT_SHA'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'\">\n")
-    out.push("<title>${escaped(sheet.word)}: ${escaped(sheet.name)}</title>\n")
+    out.push("<title>${escaped(sheet.word)}: ${escaped(about(s, sheet))}</title>\n")
     out.push("<link rel=\"icon\" type=\"image/png\" sizes=\"128x128\" href=\"$SCREEN_ICON_PNG\">\n<link rel=\"icon\" type=\"image/svg+xml\" sizes=\"any\" href=\"$SCREEN_ICON_SVG\">\n")
     out.push("<!-- Holds preact (MIT, (c) 2015-present Jason Miller) and the fonts Sofia Sans and Spline Sans Mono (SIL Open Font License 1.1). -->\n")
     out.push("<style>")
