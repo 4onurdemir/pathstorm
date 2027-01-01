@@ -21,9 +21,9 @@ export function FollowPage({ page }: { page: Page }) {
   const name = (g: Group) => (g.sentence ? <><b class="no">{g.sentence.number}</b> {g.sentence.text}</> : x.deaths), says = (g: Group) => (g.look === 'not-tried' && g.played > 0 ? x.partly : x.state[g.look] ?? '')
   const count = (g: Group) => (f.grouped ? x.some(g.moves, g.parted, g.moves - g.played) : undefined)
   const list = (title: string, look: Look) => { const all = f.groups.filter((g) => g.look === look); return all.length > 0 && <><h3>{title} <b>{all.length}</b></h3><ul class="doors">{all.map((g) => <DoorLink key={g.id} id={g.places[0]?.id ?? g.id} look={g.look} says={says(g)} what={name(g)} small={count(g)} on={g === group} />)}</ul></> }
-  const title = shown ? x.title(shown.moves.length, shown.offs.map((o) => (o.isAnswer ? x.answer : o.what)).join(', ')) : group?.sentence?.number ?? x.deaths
+  const title = shown ? x.title(shown.moves.length, shown.moves.length ? labelOf(w.steps)(shown.moves.at(-1)!) : '') : group?.sentence?.number ?? x.deaths
   // The storm of the plan, if the result brings it: the way that was played on the real code goes through it, up to where they part.
-  const storm = useMemo(() => stormOf(page.data, { names: f.names, sentences: f.sentences, turns: [] }, w.steps), [f]), [opening, setOpening] = useOpening(storm, page.id)
+  const storm = useMemo(() => stormOf(page.data, { names: f.names, sentences: f.sentences, turns: [], parted: f.places.flatMap((p) => p.onStorm.slice(-1)) }, w.steps), [f]), [opening, setOpening] = useOpening(storm, page.id)
   const on = route.id === shown?.id ? route.at : undefined
   const aim = useMemo((): Aim => {
     if (!storm || !shown || route.id !== shown.id) return { kind: 'all' }
@@ -64,6 +64,7 @@ function Parting({ p, f, w, title, at, onStep }: { p: Place; f: Follow; w: Words
   const rows = p.moves.map((m, i): TwinRow => i + 1 < n ? { left: <span><StepCell step={m} t={t} />{m.answer && <span class="delta">{t.answer(m.answer)}</span>}<Deltas all={m.changes} /></span>, right: <span class="still">{x.agrees}</span> }
     : { left: <span><StepCell step={m} t={t} /><span class="from-plan">{p.offs.map((o) => value(o, o.plan))}</span></span>, right: <span class="fate broken"><b>{x.here}</b>{p.offs.map((o) => value(o, o.code))}</span>, mark: 'end' })
   return <><header><p class="says">{x.state.broken}</p><h2>{title}</h2></header>
+    <div class="versus sides"><div><h3>{x.heads[0]}</h3><p>{p.offs.map((o) => value(o, o.plan))}</p></div><div class="off"><h3>{x.heads[1]}</h3><p>{p.offs.map((o) => value(o, o.code))}</p></div></div>
     {said.map((s) => <p key={s.id}><b class="no">{s.number}</b> {s.text}</p>)}
     <Twin rows={rows} at={at} onStep={onStep} t={w.play} heads={<>{x.heads.map((h) => <div class="col-head" key={h}><b>{h}</b></div>)}</>} />
     <p class="quiet">{f.word === 'differs' ? x.decide : x.weak}</p></>

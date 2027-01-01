@@ -46,6 +46,7 @@
 .exam { margin-top: 2.1rem; } .exam dl { margin-top: .5rem; } .exam .door-sign { stroke: var(--slate); } .exam .door-sign .leaf { fill: var(--ink); } .exam .door-sign .knob { fill: var(--cloud); } .exam .door-sign text { fill: var(--wait); } .exam dd > ul { flex: 1; } .exam .three li { padding-left: 1.1rem; position: relative; } .exam .three li + li { margin-top: .3rem; } .exam .three li::before { content: ''; position: absolute; left: 0; top: .68em; width: .55rem; height: 1.5px; background: var(--slate); }
 .kinds { margin-top: .3rem; } .kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding: .3rem 0; border-top: 1px solid var(--line); line-height: 1.35; } .kinds li > :last-child { text-align: right; font-variant-numeric: tabular-nums; } .kinds small { display: block; color: var(--slate); } .kinds .who { display: inline-block; padding: 0 .3rem; border: 1px solid currentColor; border-radius: 3px; font-size: .8rem; line-height: 1.35; color: var(--wait); } .kinds .raw-name { display: none; }
 .twin .from-plan { font-weight: 650; }
+.sides .delta { display: block; } .sides .off b { color: var(--bad); }
 
 /* who comes right after which write: the doors as a table */
 .meet { container-type: inline-size; --w: 2.5rem; } .meet.has-words { --w: 5.4rem; } .meet > p { color: #b4c4da; }

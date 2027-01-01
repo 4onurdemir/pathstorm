@@ -22,7 +22,7 @@ const en = {
   steps: {
     dies: 'The process dies and starts again', dead: 'death',
     stop: { 'after-answer': 'the process dies in the middle of it: what it does outside is done, nothing is written yet', 'after-write': 'the process dies in the middle of it: everything is written, nothing has gone out yet' },
-    nothing: 'Nothing changes', answer: (a: string) => `answer: ${a}`, sentences: 'The sentences of the plan', whole: 'Show the whole storm', silent: 'The plan is silent here', clash: 'Two sentences of the plan contradict each other here', broken: (s: string) => `Broken promise: ${s}`, names: 'What the names of the plan file are called here',
+    nothing: 'Nothing changes', answer: (a: string) => `answer: ${a}`, sentences: 'The sentences of the plan', whole: 'Show the whole storm', silent: 'The plan is silent here', clash: 'Two sentences of the plan contradict each other here', parted: 'The real code left the plan here', broken: (s: string) => `Broken promise: ${s}`, names: 'What the names of the plan file are called here',
   },
   plan: {
     question: 'Does the plan hold?', word: { holds: 'Holds', breaks: 'Breaks', hole: 'Has a hole', disagree: 'Contradicts itself', 'never-ends': 'Never ends', unsure: 'Unknown' }, among: 'in every order that was tried',
@@ -45,7 +45,7 @@ const en = {
     unproved: 'But nobody has seen yet that this exam finds a real mistake. Give it a wrong version of the code, and it shows.',
     state: { broken: 'They part', held: 'The same', 'not-tried': 'Not reached', 'not-counted': 'Parted once only' } as Partial<Record<Look, string>>,
     heads: ['What the plan says', 'What the code did'], agrees: 'the same', here: 'Here it does something else', answer: 'answer',
-    title: (n: number, what: string) => (n === 1 ? `They part at the first step: ${what}` : `They part at step ${n}: ${what}`), place: (i: number, n: number) => `Place ${i} of ${n}`,
+    title: (n: number, step: string) => (n === 1 ? `They part at the first step: ${step}` : `They part at step ${n}: ${step}`), place: (i: number, n: number) => `Way ${i} of ${n} on which they part`,
     decide: 'Which of the two is right is for you to say: repair the code, or change the plan first. If both are right, the driver looks at the wrong thing.',
     weak: 'Seen, but it does not count, because the driver gave the same value every time.', once: 'The code did something else here once, and not when it was played again. So it counts neither way.',
     moves: 'The moves that were played', lead: 'Each door is one sentence of the plan, with the moves that come from it.', deaths: 'The process dies between two steps', kinds: 'The moves of this sentence',
@@ -75,7 +75,7 @@ const tr: Words = {
   steps: {
     dies: 'Süreç ölür ve yeniden başlar', dead: 'ölüm',
     stop: { 'after-answer': 'süreç bunun ortasında ölür: dışarıdaki işi oldu, daha hiçbir şey yazılmadı', 'after-write': 'süreç bunun ortasında ölür: her şey yazıldı, dışarıya daha hiçbir şey gitmedi' },
-    nothing: 'Hiçbir şey değişmez', answer: (a) => `cevap: ${a}`, sentences: 'Planın cümleleri', whole: 'Bütün fırtınayı göster', silent: 'Plan burada susuyor', clash: 'Planın iki cümlesi burada çelişiyor', broken: (s) => `Bozulan söz: ${s}`, names: 'Plan dosyasındaki adların buradaki karşılığı',
+    nothing: 'Hiçbir şey değişmez', answer: (a) => `cevap: ${a}`, sentences: 'Planın cümleleri', whole: 'Bütün fırtınayı göster', silent: 'Plan burada susuyor', clash: 'Planın iki cümlesi burada çelişiyor', parted: 'Gerçek kod burada plandan ayrılıyor', broken: (s) => `Bozulan söz: ${s}`, names: 'Plan dosyasındaki adların buradaki karşılığı',
   },
   plan: {
     question: 'Plan tutuyor mu?', word: { holds: 'Tutuyor', breaks: 'Bozuluyor', hole: 'Eksik', disagree: 'Çelişiyor', 'never-ends': 'Hiç bitmiyor', unsure: 'Bilmiyorum' }, among: 'denenen bütün sıralarda',
@@ -98,7 +98,7 @@ const tr: Words = {
     unproved: 'Ama bu sınavın gerçek bir hatayı bulduğunu daha kimse görmedi. Kodun hatalı bir sürümünü de verirsen görülür.',
     state: { broken: 'Ayrıldı', held: 'Aynı', 'not-tried': 'Sıra gelmedi', 'not-counted': 'Yalnız bir kez ayrıldı' },
     heads: ['Planın dediği', 'Kodun yaptığı'], agrees: 'aynısı', here: 'Burada başka bir şey yapıyor', answer: 'cevap',
-    title: (n, what) => `${n}. adımda ayrılıyor: ${what}`, place: (i, n) => `Ayrıldığı yer ${i} / ${n}`,
+    title: (n, step) => `${n}. adımda ayrılıyor: ${step}`, place: (i, n) => `Ayrıldığı yol ${i} / ${n}`,
     decide: 'Hangisi doğru, sen karar verirsin: ya kodu düzelt ya da önce planı değiştir. İkisi de doğruysa sürücü yanlış yere bakıyordur.',
     weak: 'Görüldü ama sayılmadı, çünkü sürücü her seferinde aynı değeri verdi.', once: 'Kod burada bir kez başka bir şey yaptı, yeniden oynatılınca yapmadı. Bu yüzden iki yana da sayılmadı.',
     moves: 'Oynatılan hareketler', lead: 'Her kapı planın bir cümlesi; içinde o cümleden gelen hareketler var.', deaths: 'Süreç iki adım arasında ölür', kinds: 'Bu cümlenin hareketleri',
