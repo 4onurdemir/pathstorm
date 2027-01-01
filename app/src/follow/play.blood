@@ -28,10 +28,11 @@ pub fn is_left_out(m: pathstorm.plan.Move, not_played: Vec<Reason>) -> bool { is
 /// Does the tool kill the process in this move?
 priv fn is_death(m: pathstorm.plan.Move) -> bool { m.stop.is_some() || m.step == pathstorm.plan.DIES }
 /// A move and the situation it starts from.
-pub fn key_of(t: pathstorm.plan.Turn) -> str {
-    let has = [std.json.encode("${h.name}=${show(h.value)}") for h in t.from.facts]
-    for h in t.from.notes { has.push(std.json.encode("${h.name}=${show(h.value)}")) }
-    "${std.text.join(has, " ")} ${move_name(t.move_)}"
+pub fn key_of(t: pathstorm.plan.Turn) -> str { key_at(t.from, t.move_) }
+priv fn key_at(from: pathstorm.plan.Situation, m: pathstorm.plan.Move) -> str {
+    let has = [std.json.encode("${h.name}=${show(h.value)}") for h in from.facts]
+    for h in from.notes { has.push(std.json.encode("${h.name}=${show(h.value)}")) }
+    "${std.text.join(has, " ")} ${move_name(m)}"
 }
 
 /// Asks the driver, which is started if there is none.

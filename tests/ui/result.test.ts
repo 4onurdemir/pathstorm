@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pageOf } from '../../ui/src/result/data.ts'
+import { followOf } from '../../ui/src/result/follow.ts'
 import { groups, holdsOf } from '../../ui/src/result/holds.ts'
 import { namesOf, plain } from '../../ui/src/result/names.ts'
 import { planOf } from '../../ui/src/result/plan.ts'
@@ -135,4 +136,43 @@ test('plan: the result that the program keeps for its own tests', () => {
 })
 test('plan: strange results give less, never an error', () => {
   for (const x of [null, 4, [], {}, { word: 'Later', findings: [null, {}, { New: 1 }, { Breaks: 3 }, { Hole: {} }, { Disagree: { first: 1 } }, { NeverEnds: { way: [1], circle: 2 } }], sentences: [1, {}, { number: 'AC1' }], tried: [{}], doubts: [5, null], words: [0], unforbidden: [1, { answer: {} }] }]) assert.ok(planOf(x, 'tr').word === 'unsure')
+})
+
+// ---------- follow
+
+const followed = (more = {}) => ({
+  word: 'DIFFERS', played: 7, moves: 10, kills: 2, canTurnRed: true, redBy: { what: 'answer', expected: 'A', got: 'B' }, withoutCode: [{ file: 'a.mjs', shown: 'not tried' }], doubts: [], words: [{ name: 'Pays', words: 'müşteri öder' }],
+  sentences: [{ number: 'AC1', line: 3, text: 'one' }, { number: 'AC2', line: 4, text: 'two' }, { number: 'P1', line: 9, text: 'never' }],
+  differences: [
+    { route: 'r1', moves: [{ step: 'Pays' }, { step: 'Pays', stop: 'AfterWrite' }], what: 'paid', expected: true, got: false, sources: [{ number: 'AC2', line: 4 }], way: [{ next: [{ name: 'paid', from: false, to: true }], sources: [{ number: 'AC1', line: 3 }] }, { answer: { name: 'Ok', parts: [] }, next: [], sources: [{ number: 'AC2', line: 4 }] }] },
+    { route: 'r1', moves: [{ step: 'Pays' }, { step: 'Pays', stop: 'AfterWrite' }], what: 'count', expected: 1, got: '1', sources: [{ number: 'AC2', line: 4 }] },
+    { route: 'r2', moves: [{ step: 'Dies' }], what: 'paid', expected: true, got: false, sources: [] },
+  ],
+  tally: [{ number: 'AC1', line: 3, move_: { step: 'Pays', stop: null }, moves: 4, played: 4, parted: 0 }, { number: 'AC2', line: 4, move_: { step: 'Pays', stop: 'AfterWrite' }, moves: 3, played: 2, parted: 1 }, { number: '', line: 0, move_: { step: 'Dies', stop: null }, moves: 3, played: 1, parted: 1 }], ...more,
+})
+test('follow: what differs at the end of the same moves is one place, and each group has the moves of its sentence', () => {
+  const f = followOf(followed(), 'tr')
+  assert.deepEqual([f.word, f.places.map((p) => p.offs.length), f.groups.map((g) => `${g.id} ${g.look} ${g.moves}/${g.played}/${g.parted}`)], ['differs', [2, 1], ['AC1 held 4/4/0', 'AC2 broken 3/2/1', 'dies broken 3/1/1']])
+  const [p] = f.places
+  assert.deepEqual(p!.moves.map((m) => [m.text, m.stop, m.changes, m.answer]), [['müşteri öder', undefined, [{ name: 'paid', from: 'hayır', to: 'evet' }], ''], ['müşteri öder', 'after-write', [], 'Ok']])
+  // 1 and "1" are not the same, and must not look the same.
+  assert.deepEqual(p!.offs.map((o) => [o.plan, o.code]), [['evet', 'hayır'], ['1', '"1"']])
+  assert.deepEqual([f.exam.finds, f.exam.needsCode, f.exam.found?.isAnswer, f.unproved], ['yes', 'not-tried', true, false])
+})
+test('follow: a move that went another way only once is no difference and no agreement', () => {
+  const f = followOf(followed({ word: 'UNKNOWN', differences: [] }), 'en')
+  assert.deepEqual(f.groups.map((g) => g.look), ['held', 'not-counted', 'not-counted'])
+  const some = followOf(followed({ word: 'UNKNOWN', differences: [], tally: [{ number: 'AC1', line: 3, move_: { step: 'Pays' }, moves: 4, played: 3, parted: 0 }] }), 'en')
+  assert.equal(some.groups[0]!.look, 'not-tried')
+})
+test('follow: older results have no groups, and only the sentences where they part', () => {
+  const f = followOf(inner('follow-differs'), 'en')
+  assert.deepEqual([f.word, f.grouped, f.played, f.moves], ['differs', false, 9, 11])
+  assert.ok(f.places.length > 0 && f.groups.every((g) => g.look === 'broken') && f.places[0]!.moves.every((m) => !m.changes.length))
+  // Its files have changed: nothing is said about the exam.
+  assert.equal(followOf({ word: 'UNKNOWN', played: 3, moves: 3, differences: [], withoutCode: [] }, 'en').exam.known, false)
+  assert.equal(followOf({ word: 'SAME', withoutCode: [{ file: 'a', shown: 'noticed' }], lineOut: { shown: 'noticed', file: 'a', line: 3 } }, 'en').unproved, true)
+})
+test('follow: strange results give less, never an error', () => {
+  for (const x of [null, [], 3, {}, { differences: [null, 4, { moves: 7 }, {}], tally: [null, {}], withoutCode: [1], lineOut: 3, redBy: 'x', sentences: {}, words: 7, word: 5 }]) assert.equal(followOf(x, 'tr').word, 'unknown')
 })

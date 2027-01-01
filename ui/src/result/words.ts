@@ -38,6 +38,23 @@ const en = {
     lead: 'Each door is one sentence of the plan. The plan itself was tried; nobody has looked at the code.', found: 'Found', kept: 'Held', open: 'Unclear', untried: 'Not tried', behind: 'What lies behind the things that were found was not fully tried.',
     finding: (i: number, n: number) => `Found ${i} of ${n}`, prev: 'The one before', next: 'The next one', loose: 'Wrong answers that people would notice and no promise forbids',
   },
+  follow: {
+    question: 'Does the code do what the plan says?', word: { same: 'The same', differs: 'They part', unknown: 'Unknown' }, among: 'in the moves that were played',
+    played: (p: number, m: number) => (p === m ? `All ${m} moves of the plan were played on the real code.` : `${p} of ${m} moves of the plan were played on the real code.`),
+    kills: (n: number) => (n === 0 ? 'No process was killed, so this says nothing about dying halfway.' : n === 1 ? 'The process was really killed once.' : `The process was really killed ${n} times.`),
+    unproved: 'But nobody has seen yet that this exam finds a real mistake. Give it a wrong version of the code, and it shows.',
+    state: { broken: 'They part', held: 'The same', 'not-tried': 'Not reached', 'not-counted': 'Parted once only' } as Partial<Record<Look, string>>,
+    heads: ['What the plan says', 'What the code did'], agrees: 'the same', here: 'Here it does something else', answer: 'answer',
+    title: (n: number, what: string) => (n === 1 ? `They part at the first step: ${what}` : `They part at step ${n}: ${what}`), place: (i: number, n: number) => `Place ${i} of ${n}`,
+    decide: 'Which of the two is right is for you to say: repair the code, or change the plan first. If both are right, the driver looks at the wrong thing.',
+    weak: 'Seen, but it does not count, because the driver gave the same value every time.', once: 'The code did something else here once, and not when it was played again. So it counts neither way.',
+    moves: 'The moves that were played', lead: 'Each door is one sentence of the plan, with the moves that come from it.', deaths: 'The process dies between two steps', kinds: 'The moves of this sentence',
+    count: (n: number) => (n === 1 ? '1 move' : `${n} moves`), some: (m: number, parted: number, left: number) => [m === 1 ? '1 move' : `${m} moves`, parted && `${parted} part`, left && `${left} not reached`].filter(Boolean).join(', '), allSame: 'all the same',
+    old: 'This result does not say how many moves each sentence has.', partly: 'Partly reached', same: 'The same', left: 'Not reached', parted: 'They part', odd: 'Parted once only',
+    exam: 'What this exam is worth', needs: 'Does it need the code?', finds: 'Can it find a mistake?', rest: 'Not tried',
+    needsCode: { yes: (f: string) => `Yes. In a copy of the project it noticed when the content of ${f} was deleted.`, no: (f: string) => `No. With the content of ${f} deleted it said the same.`, unclear: () => 'It was tried, and nothing can be said.', 'not-tried': () => 'Nobody looked this time. That is done only for a result that would be SAME.' },
+    findsOne: { yes: (w: string, p: string, c: string) => `Yes. In the code that is known to be wrong it found one: ${w}, the plan says ${p}, the code did ${c}.`, no: 'Not shown. In the code that is known to be wrong it found nothing.', line: (f: string, l: number) => `A small one. With line ${l} of ${f} taken out it noticed. No code that is known to be wrong was given.`, none: 'Not shown. No code that is known to be wrong was given.', lines: (n: number) => `Not shown. ${n} lines of the code were taken out one at a time, and it noticed none of them.` },
+  },
 }
 export type Words = typeof en
 const tr: Words = {
@@ -73,6 +90,23 @@ const tr: Words = {
     tried: 'Bu cümle için denenen', triedLead: 'Verinin sözle geri okunuşu. Cümleyle aynı şeyi söyleyip söylemediğini yalnız sen bilebilirsin.', notTried: 'Veride bu cümleden gelen hiçbir şey yok, yani kimse denemedi.', unclear: 'Hakkında bilinmeyen', fine: 'Denenen sıralarda bu cümleye aykırı bir şey bulunmadı.', halfway: 'Arama sınırında durdu, gerisine kimse bakmadı.',
     lead: 'Her kapı planın bir cümlesi. Denenen, planın kendisi; koda daha bakılmadı.', found: 'Bulunanlar', kept: 'Tuttu', open: 'Belirsiz', untried: 'Denenmedi', behind: 'Bulunanların ardında kalan anlar tam denenmedi.',
     finding: (i, n) => `Bulunan ${i} / ${n}`, prev: 'Önceki', next: 'Sonraki', loose: 'İnsanların fark edeceği, hiçbir sözün yasaklamadığı yanlış cevaplar',
+  },
+  follow: {
+    question: 'Kod planın dediğini yapıyor mu?', word: { same: 'Aynı', differs: 'Ayrılıyor', unknown: 'Bilmiyorum' }, among: 'oynatılan hareketlerde',
+    played: (p, m) => (p === m ? `Planın ${m} hareketinin hepsi gerçek kodda oynatıldı.` : `Planın ${m} hareketinden ${p} tanesi gerçek kodda oynatıldı.`),
+    kills: (n) => (n === 0 ? 'Hiçbir süreç öldürülmedi; bu sonuç yarıda ölme hakkında bir şey söylemez.' : `Süreç ${n} kez gerçekten öldürüldü.`),
+    unproved: 'Ama bu sınavın gerçek bir hatayı bulduğunu daha kimse görmedi. Kodun hatalı bir sürümünü de verirsen görülür.',
+    state: { broken: 'Ayrıldı', held: 'Aynı', 'not-tried': 'Sıra gelmedi', 'not-counted': 'Yalnız bir kez ayrıldı' },
+    heads: ['Planın dediği', 'Kodun yaptığı'], agrees: 'aynısı', here: 'Burada başka bir şey yapıyor', answer: 'cevap',
+    title: (n, what) => `${n}. adımda ayrılıyor: ${what}`, place: (i, n) => `Ayrıldığı yer ${i} / ${n}`,
+    decide: 'Hangisi doğru, sen karar verirsin: ya kodu düzelt ya da önce planı değiştir. İkisi de doğruysa sürücü yanlış yere bakıyordur.',
+    weak: 'Görüldü ama sayılmadı, çünkü sürücü her seferinde aynı değeri verdi.', once: 'Kod burada bir kez başka bir şey yaptı, yeniden oynatılınca yapmadı. Bu yüzden iki yana da sayılmadı.',
+    moves: 'Oynatılan hareketler', lead: 'Her kapı planın bir cümlesi; içinde o cümleden gelen hareketler var.', deaths: 'Süreç iki adım arasında ölür', kinds: 'Bu cümlenin hareketleri',
+    count: (n) => `${n} hareket`, some: (m, parted, left) => [`${m} hareket`, parted && `${parted} tanesi ayrıldı`, left && `${left} tanesine sıra gelmedi`].filter(Boolean).join(', '), allSame: 'hepsi aynı',
+    old: 'Hangi cümlenin kaç hareketi olduğu bu kayıtta yazmıyor.', partly: 'Bir kısmına sıra gelmedi', same: 'Aynı', left: 'Sıra gelmedi', parted: 'Ayrıldı', odd: 'Yalnız bir kez ayrıldı',
+    exam: 'Bu sınav neye değer', needs: 'Koda bakıyor mu?', finds: 'Hata bulabiliyor mu?', rest: 'Denenmeyenler',
+    needsCode: { yes: (f) => `Evet. Projenin kopyasında ${f} dosyasının içi silinince fark etti.`, no: (f) => `Hayır. ${f} dosyasının içi silinince de aynı şeyi söyledi.`, unclear: () => 'Denendi, bir şey söylenemiyor.', 'not-tried': () => 'Bu kez bakılmadı. Yalnız sonuç AYNI çıkacakken bakılır.' },
+    findsOne: { yes: (w, p, c) => `Evet. Hatalı olduğu bilinen kodda buldu: ${w}; planın dediği ${p}, kodun yaptığı ${c}.`, no: 'Gösterilemedi. Hatalı olduğu bilinen kodda hiçbir şey bulmadı.', line: (f, l) => `Küçük bir hatayı buldu. ${f} dosyasının ${l}. satırı çıkarılınca fark etti. Hatalı olduğu bilinen bir kod verilmedi.`, none: 'Gösterilmedi. Hatalı olduğu bilinen bir kod verilmedi.', lines: (n) => `Gösterilemedi. Kodun ${n} satırı tek tek çıkarıldı, hiçbirini fark etmedi.` },
   },
 }
 export const WORDS: Record<LangCode, Words> = { en, tr }

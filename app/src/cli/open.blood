@@ -33,7 +33,7 @@ pub fn open_result(name: Option<str>, plain: bool, project: Project, lang: paths
 /// `.None`: another version made this result.
 fn page_of(stored: Stored, plain: bool, lang: pathstorm.plan.Lang) -> Option<str> {
     let sheet = pathstorm.page.sheet_of(stored, lang)?
-    .Some(if plain || stored.kind == "follow" { pathstorm.page.page(sheet) } else { pathstorm.page.screen(stored, sheet) })
+    .Some(if plain { pathstorm.page.page(sheet) } else { pathstorm.page.screen(stored, sheet) })
 }
 
 /// Asks the system to show the file with whatever it uses for pages.

@@ -1,6 +1,7 @@
 /** The page of `pathstorm open`: one file that holds the program, its fonts and one result. It asks for nothing and sends nothing. */
 import { Component, render, type ComponentChildren } from 'preact'
 import { pageOf, type Page } from './data.ts'
+import { FollowPage } from './Follow.tsx'
 import { HoldsPage } from './Holds.tsx'
 import { PlanPage } from './Plan.tsx'
 import { WORDS } from './words.ts'
@@ -15,4 +16,4 @@ const Sorry = ({ page }: { page: Page | null }) => <main class="sheet alone"><di
 
 const page = pageOf(document.getElementById('result')?.textContent), root = document.getElementById('app')!
 root.textContent = ''
-render(page ? <Safe page={page}>{page.kind === 'holds' ? <HoldsPage page={page} /> : page.kind === 'plan' ? <PlanPage page={page} /> : <Sorry page={page} />}</Safe> : <Sorry page={null} />, root)
+render(page ? <Safe page={page}>{page.kind === 'holds' ? <HoldsPage page={page} /> : page.kind === 'plan' ? <PlanPage page={page} /> : <FollowPage page={page} />}</Safe> : <Sorry page={null} />, root)

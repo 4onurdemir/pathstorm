@@ -1,0 +1,62 @@
+/// What a page shows of a whole exam: how many moves each sentence of the plan has and how they went, and what the plan says on the way to a difference.
+namespace pathstorm.follow
+
+/// Every move of these routes once, under each sentence that says what happens then. `done`, `parted`: keys of moves.
+pub fn tally_of(routes: Vec<pathstorm.plan.Route>, done: Set<str>, parted: Set<str>) -> Vec<Tally> {
+    let all: Vec<Tally> = []
+    let place: Map<str, u64> = Map.new()
+    let seen: Set<str> = []
+    for r in routes { for t in r.turns {
+        let key = key_of(t)
+        if !seen.insert(key.clone()) { continue }
+        let sources: Vec<pathstorm.plan.Source> = []
+        for s in t.sources { if !sources.contains(s) { sources.push(s.clone()) } }
+        if sources.is_empty() { sources.push(pathstorm.plan.Source { number: "", line: 0 }) }
+        for s in sources {
+            let name = "${s.number} ${s.line} ${move_name(t.move_)}"
+            let i = place.lookup(name) ?? all.len()
+            if i == all.len() {
+                place.insert(name, i)
+                all.push(Tally { number: s.number.clone(), line: s.line, move_: t.move_.clone(), moves: 0, played: 0, parted: 0 })
+            }
+            all[i].moves += 1
+            if done.contains(key) { all[i].played += 1 }
+            if parted.contains(key) { all[i].parted += 1 }
+        }
+    } }
+    all
+}
+
+/// The same moves from the start of the plan, each with what the plan says of it. Empty if the routes do not hold them. `silent`: the answer that means
+/// "nothing".
+priv fn planned(routes: Vec<pathstorm.plan.Route>, places: Map<str, (u64, u64)>, moves: Vec<pathstorm.plan.Move>, silent: str) -> Vec<Planned> {
+    let out: Vec<Planned> = []
+    if routes.is_empty() || routes[0].turns.is_empty() { return out }
+    let now = routes[0].turns[0].from.clone()
+    for m in moves {
+        let .Some((r, i)) = places.lookup(key_at(now, m)) else { return [] }
+        let t = routes[r].turns[i]
+        let next: Vec<Becomes> = []
+        for (before, after) in [(t.from.facts.clone(), t.to.facts.clone()), (t.from.notes.clone(), t.to.notes.clone())] {
+            for h in after { if pathstorm.plan.value_in(before, h.name) is .Some(old) && old != h.value { next.push(Becomes { name: h.name.clone(), from: old, to: h.value.clone() }) } }
+        }
+        out.push(Planned { answer: if t.answer.name == silent { .None } else { .Some(t.answer.clone()) }, next, sources: t.sources.clone() })
+        now = t.to.clone()
+    }
+    out
+}
+/// So many places are told in full. The others are mostly the same mistake on another way.
+const TOLD: u64 = 12
+/// Gives the first differences what the plan says on the way to them.
+priv fn tell_ways(routes: Vec<pathstorm.plan.Route>, silent: str, mut all: Vec<Difference>) {
+    if all.is_empty() { return }
+    let places: Map<str, (u64, u64)> = Map.new()
+    for r in 0..routes.len() { for i in 0..routes[r].turns.len() { let key = key_of(routes[r].turns[i]); if !places.contains(key) { places.insert(key, (r, i)) } } }
+    let told: Vec<Vec<pathstorm.plan.Move>> = []
+    for d in mut all {
+        // Differences at the end of the same moves are one place, and one of them tells the way.
+        if told.contains(d.moves) || told.len() == TOLD { continue }
+        d.way = planned(routes, places, d.moves, silent)
+        told.push(d.moves.clone())
+    }
+}
