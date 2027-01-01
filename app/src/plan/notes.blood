@@ -1,0 +1,38 @@
+/// What the notes remember after a step: everything that a promise has to know and the product doesn't.
+namespace pathstorm.plan
+
+/// Does this line of the notes write when its step gives this answer here?
+pub fn World.writes(w: World, n: Numbers, id: u64, line: u64, reply: u64) -> bool {
+    let now = w.at(id)
+    let said = w.replies.at(reply)
+    let l = n.notes[line]
+    (l.form ?? said[0].to_u64()) == said[0].to_u64() && fits(now, l.status) && l.parts.all({ c => c.is_met(now, said[c.slot + 1].to_u64()) })
+}
+/// The lines of the notes that write when this step gives this answer here.
+pub fn World.writers(w: World, n: Numbers, id: u64, step: u64, reply: u64) -> Vec<u64> { [l for l in w.watching[step] if w.writes(n, id, l, reply)] }
+/// The value that a line of the notes writes into this note. After the last value of its list a note stays as it is, and the step still happens.
+pub fn World.written(w: World, n: Numbers, id: u64, reply: u64, note: u64, write: Write) -> u64 {
+    let now = w.at(id)
+    match write { .Said(part) => w.replies.at(reply)[part + 1].to_u64(), .New(give) => value_of(now, give, n.slots[note]) ?? now[note].to_u64() }
+}
+/// The situation with these facts, and with what the lines of the notes write. All of them write at the same time: each one reads the situation before the step. `.Clash`: two of them write different values.
+pub fn World.noted(mut w: World, n: Numbers, id: u64, step: u64, reply: u64, facts: u64) -> Place {
+    let notes = w.whole.second(id)
+    if !w.watching[step].is_empty() {
+        let next: Vec<u16> = []
+        let done: Vec<u64> = []
+        for k in 0..w.watching[step].len() {
+            let l = w.watching[step][k]
+            if !w.writes(n, id, l, reply) { continue }
+            if next.is_empty() { next = w.notes.at(notes).to_vec() }
+            for (note, write) in n.notes[l].next {
+                let v = w.written(n, id, reply, note, write).to_u16()
+                if done.contains(note) && next[note - n.facts] != v { return .Clash }
+                done.push(note)
+                next[note - n.facts] = v
+            }
+        }
+        if !done.is_empty() { notes = w.notes.id(next) }
+    }
+    .To(w.meeting(facts, notes))
+}

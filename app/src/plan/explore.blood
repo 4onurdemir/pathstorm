@@ -22,7 +22,7 @@ pub fn Tried.of(plan: PlanFile, limit: u64) -> Tried {
     let n = Numbers.of(plan)
     let w = World.of(n)
     let exam = w.examine(n, limit)
-    let p = Product.of(n, [s for s in 0..n.product.len()], n.cases)
+    let p = Product.right(n)
     // Where nothing breaks there is nothing to go on behind.
     let all = if exam.walk.breaks.is_empty() { exam.walk.clone() } else { w.walk(n, p, limit, true) }
     let found = w.findings(n, p, exam, all)
@@ -78,7 +78,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
         let promise = n.plan.promises[b.line].clone()
         if b.case is .Some(case) {
             let way: Vec<Turn> = if w.case_turn(n, p, case) is .Some(turn) { [turn.clone()] } else { [] }
-            let hops: Vec<Hop> = if w.tried(n, p, case) is .To(next) { [Hop { act: .Does(p.cases[case].step), to: next }] } else { [] }
+            let hops: Vec<Hop> = if w.tried(n, p, case) is .To(next) { [Hop { what: what_of(.Does(p.cases[case].step)), to: next }] } else { [] }
             all.push(Found { what: .Breaks { promise, way }, way: hops })
         } else { let acts = e.walk.way(b.at); all.push(Found { what: .Breaks { promise, way: w.turns(n, p, start, acts).0 }, way: w.hops(n, p, start, acts) }) }
     }
@@ -97,7 +97,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, behind: Wa
     // Each two are shown once for a step and for each thing that they give differently.
     let known: Vec<(u64, Clash)> = []
     for c in e.walk.clashes {
-        let step = match c.act { .Does(s) | .Answers(s) | .Writes(s) => s, .Dies => 0 }
+        let step = match c.act { .Does(s) | .Answers(s) | .Writes(s) => s, .Dies(_) => 0 }
         for clash in w.clashes_at(n, p, e.walk.list[c.at], c) {
             if known.contains((step, clash)) { continue }
             known.push((step, clash))
@@ -123,8 +123,8 @@ pub fn World.clashes_at(mut w: World, n: Numbers, p: Product, id: u64, c: ClashA
         for k in case + 1..p.cases.len() { if w.cases_differ(n, p, case, k) { all.push(Clash { one: case, other: k, about: .Response }) } }
         return all
     }
-    let (step, silent) = match c.act { .Writes(s) => (s, true), .Does(s) | .Answers(s) => (s, false), .Dies => return [] }
-    let facts = w.facts_of[id]
+    let (step, silent) = match c.act { .Writes(s) => (s, true), .Does(s) | .Answers(s) => (s, false), .Dies(_) => return [] }
+    let facts = w.facts_at(id)
     match w.deed(n, p.tables[step], facts) {
         .Goes(d) => w.note_clashes(n, id, step, if silent { SILENT } else { d.reply }),
         _ => { let now = w.facts.at(facts); n.clashes(now, w.tables[p.tables[step]].here(now)) },

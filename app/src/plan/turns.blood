@@ -3,30 +3,30 @@ namespace pathstorm.plan
 
 priv fn has_all(slots: Vec<Slot>, values: [u64]) -> Vec<Has> { [Has { name: slots[i].name.clone(), value: slots[i].values[values[i]].clone() } for i in 0..slots.len()] }
 pub fn World.situation_at(w: World, n: Numbers, id: u64) -> Situation {
-    let now = w.whole.at(id)
+    let now: Vec<u64> = [v.to_u64() for v in w.at(id)]
     Situation { facts: has_all(n.plan.facts, now[0..n.facts]), notes: has_all(n.plan.notes, now[n.facts..now.len()]) }
 }
 pub fn World.answer_at(w: World, n: Numbers, reply: u64) -> Answer {
     let said = w.replies.at(reply)
-    let form = n.plan.answers[said[0]]
-    Answer { name: form.name.clone(), parts: has_all(form.parts, said[1..said.len()]) }
+    let form = n.plan.answers[said[0].to_u64()]
+    Answer { name: form.name.clone(), parts: [Has { name: form.parts[i].name.clone(), value: form.parts[i].values[said[i + 1].to_u64()].clone() } for i in 0..form.parts.len()] }
 }
 priv fn move_of(n: Numbers, act: Act) -> Move {
     match act {
         .Does(s) => Move { step: n.plan.steps[s].name.clone(), stop: .None },
         .Answers(s) => Move { step: n.plan.steps[s].name.clone(), stop: .Some(.AfterAnswer) },
         .Writes(s) => Move { step: n.plan.steps[s].name.clone(), stop: .Some(.AfterWrite) },
-        .Dies => Move { step: DIES.clone(), stop: .None },
+        .Dies(_) => Move { step: DIES.clone(), stop: .None },
     }
 }
 /// One move from this situation, and where it leads. `.None`: it leads nowhere.
 pub fn World.turn(mut w: World, n: Numbers, p: Product, id: u64, act: Act) -> Option<(Turn, u64)> {
     let .To(next) = w.after(n, p, id, act) else { return .None }
-    let step: Option<u64> = match act { .Does(s) | .Answers(s) | .Writes(s) => .Some(s), .Dies => .None }
+    let step: Option<u64> = match act { .Does(s) | .Answers(s) | .Writes(s) => .Some(s), .Dies(_) => .None }
     let reply = SILENT
     let sources: Vec<Source> = []
     if step is .Some(s) {
-        let facts = w.facts_of[id]
+        let facts = w.facts_at(id)
         if act is .Does(_) | .Answers(_) && w.deed(n, p.tables[s], facts) is .Goes(d) { reply = d.reply }
         for r in w.tables[p.tables[s]].here(w.facts.at(facts)) { if !sources.contains(r.source) { sources.push(r.source.clone()) } }
     }

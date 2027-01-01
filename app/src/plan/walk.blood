@@ -18,7 +18,8 @@ pub struct Walk {
     /// The situations, and how each one was reached first: from which place of this list, by which move, and after how many moves.
     priv list: Vec<u64>
     priv from: Vec<u64>
-    priv by: Vec<Act>
+    /// The upper part of a move as `packed` writes it.
+    priv by: Vec<u64>
     priv far: Vec<u64>
     priv breaks: Vec<BreakAt> = []
     priv holes: Vec<HoleAt> = []
@@ -29,6 +30,8 @@ pub struct Walk {
     priv ended: bool = false
     /// It came to its limit, so nobody knows about the rest.
     priv stopped: bool = false
+    /// It stopped because there was no room for more.
+    priv full: bool = false
     /// In so many situations an entry asks for the value after the last one of its list.
     priv cut: u64 = 0
     priv ms: u64 = 0
@@ -38,7 +41,7 @@ pub fn Walk.found(w: Walk) -> bool { !w.breaks.is_empty() || !w.holes.is_empty()
 pub fn Walk.way(w: Walk, at: u64) -> Vec<Act> {
     let way: Vec<Act> = []
     let i = at
-    while i != 0 { way.push(w.by[i]); i = w.from[i] }
+    while i != 0 { way.push(act_of(w.by[i])); i = w.from[i] }
     way.reverse()
     way
 }
@@ -47,32 +50,33 @@ pub fn Walk.way(w: Walk, at: u64) -> Vec<Act> {
 /// `behind`: go on also behind a broken promise.
 pub fn World.walk(mut w: World, n: Numbers, p: Product, limit: u64, behind: bool) -> Walk {
     let began = std.perf.now_ns()
-    let r = Walk { list: [w.start], from: [0], by: [.Dies], far: [0] }
-    let acts = p.acts(n)
+    let some = w.whole.len() + 16
+    let r = Walk { list: Vec.with_capacity(some), from: Vec.with_capacity(some), by: Vec.with_capacity(some), far: Vec.with_capacity(some) }
+    r.list.push(w.start); r.from.push(0); r.by.push(0); r.far.push(0)
     w.walks += 1
     w.walked[w.start] = w.walks
+    let moves: Vec<u64> = []
     let i: u64 = 0
     while i < r.list.len() {
         let id = r.list[i]
+        if i % 4096 == 4095 && w.bytes() + r.list.len() * 32 > w.room { r.stopped = true; r.full = true; break }
         if !r.ended { r.ended = w.is_end(n, p, id) }
-        let broken = w.broken(n, p, id)
-        for line in broken { if !r.breaks.any({ b => b.line == line }) { r.breaks.push(BreakAt { line, at: i, case: .None }) } }
-        // No step is tried where a promise breaks.
-        if !broken.is_empty() && !behind { i += 1; continue }
+        if w.breaks(n, p, id) {
+            for line in w.broken(n, p, id) { if !r.breaks.any({ b => b.line == line }) { r.breaks.push(BreakAt { line, at: i, case: .None }) } }
+            // No step is tried where a promise breaks.
+            if !behind { i += 1; continue }
+        }
         let is_cut = false
-        for act in acts {
-            match w.after(n, p, id, act) {
-                .To(next) => {
-                    if w.walked[next] == w.walks { continue }
-                    if r.list.len() >= limit { r.stopped = true; continue }
-                    w.walked[next] = w.walks
-                    r.list.push(next); r.from.push(i); r.by.push(act); r.far.push(r.far[i] + 1)
-                },
-                .Hole => r.hole(act, i),
-                .Clash => r.clashes.push(ClashAt { at: i, act, case: .None }),
-                .Cut => { is_cut = true },
-                .NoMove => {},
-            }
+        w.moves_of(n, p, id, mut moves)
+        for move_ in moves {
+            let next = target(move_)
+            if next == HOLE { r.hole(move_ >> 32, i); continue }
+            if next == CLASH { r.clashes.push(ClashAt { at: i, act: act_of(move_ >> 32), case: .None }); continue }
+            if next == CUT { is_cut = true; continue }
+            if w.walked[next] == w.walks { continue }
+            if r.list.len() >= limit { r.stopped = true; continue }
+            w.walked[next] = w.walks
+            r.list.push(next); r.from.push(i); r.by.push(move_ >> 32); r.far.push(r.far[i] + 1)
         }
         if is_cut { r.cut += 1 }
         i += 1
@@ -81,8 +85,8 @@ pub fn World.walk(mut w: World, n: Numbers, p: Product, limit: u64, behind: bool
     r.ms = (std.perf.now_ns() - began) / 1000000
     r
 }
-priv fn Walk.hole(mut r: Walk, act: Act, at: u64) {
-    let .Does(step) = act else { return }
+priv fn Walk.hole(mut r: Walk, what: u64, at: u64) {
+    let step = what / 4
     if r.holes.find_index({ h => h.step == step }) is .Some(known) { r.holes[known].places += 1 } else { r.holes.push(HoleAt { step, at, places: 1 }) }
 }
 /// Tries each case alone at the start.
@@ -109,14 +113,14 @@ pub fn World.reply_of(mut w: World, n: Numbers, p: Product, case: u64) -> Option
     let slots = n.plan.answers[c.form].parts
     let reply: Vec<u64> = Vec.filled(slots.len() + 1, 0)
     reply[0] = c.form
-    for g in c.parts { let .Some(v) = value_of(n.start, g.give, slots[g.slot]) else { return .None }; reply[g.slot + 1] = v }
-    .Some(w.replies.id(move reply))
+    for g in c.parts { let .Some(v) = value_of(w.at(w.start), g.give, slots[g.slot]) else { return .None }; reply[g.slot + 1] = v }
+    .Some(w.reply_id(reply))
 }
 /// What a case does, alone and at the start. It changes no fact, and the lines of the notes see its answer.
 pub fn World.tried(mut w: World, n: Numbers, p: Product, case: u64) -> Place {
     let .Some(reply) = w.reply_of(n, p, case) else { return .Cut }
     let start = w.start
-    let facts = w.facts_of[start]
+    let facts = w.facts_at(start)
     w.noted(n, start, p.cases[case].step, reply, facts)
 }
 /// Two cases of one step give different answers.
@@ -129,158 +133,96 @@ pub fn World.cases_differ(mut w: World, n: Numbers, p: Product, one: u64, other:
 
 // ---------- Work that never ends
 
-/// What the search for a circle knows about a place. `at`: where the place stands on the way of the search.
-@derive(Copy, Eq)
-priv enum Mark { New, OnTheWay { at: u64 }, Done }
-/// A place on the way of the search, and how many steps of the product it has tried there.
+/// A place on the way of the search, and which of its steps in the list of the work it tries next. Its work ends where that of the next place begins.
 @derive(Copy)
-priv struct Visit { priv facts: u64, priv tried: u64 }
+priv struct Visit { priv facts: u64, priv begin: u64, priv next: u64 }
+/// What the search knows about some facts. 0: the walk never came to them without breaking a promise. Above that they are new, or done, or they stand on the way of the search.
+priv const NEW: u32 = 1
+priv const DONE: u32 = 2
+priv const ON_THE_WAY: u32 = 3
 
+/// Adds the steps of the product that change these facts, and the facts that each one leads to.
+priv fn World.add_work(mut w: World, n: Numbers, p: Product, id: u64, mut into: Vec<(u64, u64)>) {
+    let facts = w.facts_at(id)
+    let (next, count) = w.row_of(n, facts)
+    let end = next + count
+    let laid: u64 = 0
+    while true {
+        while laid < p.laid.len() && (!n.product[p.laid[laid]] || w.odd_deed(n, p.tables[p.laid[laid]], facts).is_none()) { laid += 1 }
+        let step = n.product.len()
+        if next < end { step = w.active[next].step.to_u64() }
+        let is_laid = laid < p.laid.len() && p.laid[laid] <= step
+        if is_laid { step = p.laid[laid]; laid += 1 }
+        if step == n.product.len() { return }
+        let what: Outcome = if is_laid { w.deed(n, p.tables[step], facts) } else { w.active[next].what }
+        if next < end && w.active[next].step.to_u64() == step { next += 1 }
+        let .Goes(d) = what else { continue }
+        // A step that changes no fact is no work, and where the notes disagree it can't happen.
+        if !n.product[step] || d.after == facts || w.watching[step].len() > 1 && w.noted(n, id, step, d.reply, d.after) == .Clash { continue }
+        into.push((step, d.after))
+    }
+}
+/// Does every step of the product still go down to a smaller `level` with this wrong answer or without this criterion? Then its work comes to rest. False: nobody knows yet.
+pub fn World.goes_down(mut w: World, n: Numbers, p: Product, r: Walk) -> bool {
+    let steps = [s for s in p.laid if n.product[s]]
+    for id in r.list {
+        let facts = w.facts_at(id)
+        // The plan itself never came to these facts, so they have no level.
+        if facts >= w.level.len() || w.level[facts] == 0 { return false }
+        for s in steps {
+            let .Some(what) = w.odd_deed(n, p.tables[s], facts) else { continue }
+            let .Goes(d) = what else { continue }
+            if d.after != facts && (d.after >= w.level.len() || w.level[d.after] == 0 || w.level[d.after] >= w.level[facts]) { return false }
+        }
+    }
+    true
+}
 /// Follows the work of the product from each place that the walk reached. If it leads back to a place on its own way, the steps from there on are a circle.
 pub fn World.circle(mut w: World, n: Numbers, p: Product, r: Walk) -> Option<CircleAt> {
     if p.own.is_empty() { return .None }
     // Only the facts decide where the work goes on. So all situations with the same facts are one place, and the nearest one stands for it.
-    let places: Map<u64, (u64, Mark)> = Map.new()
+    let place: Vec<u32> = Vec.filled(w.facts.len(), 0)
+    let mark: Vec<u32> = Vec.filled(w.facts.len(), 0)
     for i in 0..r.list.len() {
-        let facts = w.facts_of[r.list[i]]
+        let facts = w.facts_at(r.list[i])
         // Where a promise breaks, the walk didn't go on either.
-        if !places.contains(facts) && w.broken(n, p, r.list[i]).is_empty() { places.insert(facts, (i, .New)) }
+        if mark[facts] == 0 && !w.breaks(n, p, r.list[i]) { place[facts] = i.to_u32(); mark[facts] = NEW }
     }
-    for first in places.keys() {
-        let .Some((at_first, mark)) = places.lookup(first) else { continue }
-        if mark != .New { continue }
-        places.insert(first, (at_first, .OnTheWay { at: 0 }))
-        let way: Vec<Visit> = [Visit { facts: first, tried: 0 }]
+    for i in 0..r.list.len() {
+        let first = w.facts_at(r.list[i])
+        if mark[first] != NEW || place[first].to_u64() != i { continue }
+        mark[first] = ON_THE_WAY
+        let way: Vec<Visit> = [Visit { facts: first, begin: 0, next: 0 }]
+        let work: Vec<(u64, u64)> = []
+        w.add_work(n, p, r.list[i], mut work)
         while !way.is_empty() {
             let last = way.len() - 1
-            let Visit { facts, tried } = way[last]
-            let .Some((at, _)) = places.lookup(facts) else { break }
+            let Visit { facts, begin, next } = way[last]
             // No circle leads through a place where every step was tried.
-            if tried == p.own.len() { places.insert(facts, (at, .Done)); way.truncate(last); continue }
-            way[last].tried += 1
-            // A step that changes no fact is no work, and one that leads behind the limit of the walk goes nowhere.
-            let .To(next) = w.to(n, p.tables[p.own[tried]], r.list[at], 0) else { continue }
-            let after = w.facts_of[next]
-            if after == facts { continue }
-            let .Some((there, seen)) = places.lookup(after) else { continue }
-            match seen {
-                .New => { places.insert(after, (there, .OnTheWay { at: way.len() })); way.push(Visit { facts: after, tried: 0 }) },
-                // The last step that each place tried leads to the one after it, and the last place leads back to `there`.
-                .OnTheWay { at: begins } => return .Some(CircleAt { at: there, steps: [p.own[way[i].tried - 1] for i in begins..way.len()] }),
-                .Done => {},
+            if next == work.len() {
+                mark[facts] = DONE
+                // One more than the largest of those that it leads to. Each step of this work goes down.
+                let level: u32 = 1
+                for k in begin..work.len() { if work[k].1 < w.level.len() { level = std.num.max(level, w.level[work[k].1] + 1) } }
+                if p.laid.is_empty() { fill_to(mut w.level, facts + 1, 0); w.level[facts] = level }
+                way.truncate(last)
+                work.truncate(begin)
+                continue
+            }
+            way[last].next += 1
+            let after = work[next].1
+            // One that leads behind the limit of the walk goes nowhere.
+            let seen = if after < mark.len() { mark[after] } else { 0 }
+            if seen == NEW {
+                mark[after] = ON_THE_WAY + way.len().to_u32()
+                way.push(Visit { facts: after, begin: work.len(), next: work.len() })
+                w.add_work(n, p, r.list[place[after].to_u64()], mut work)
+            } else if seen >= ON_THE_WAY {
+                // The last step that each place tried leads to the one after it, and the last place leads back to this one.
+                let begins = (seen - ON_THE_WAY).to_u64()
+                return .Some(CircleAt { at: place[after].to_u64(), steps: [work[way[i].next - 1].0 for i in begins..way.len()] })
             }
         }
     }
     .None
-}
-
-// ---------- What the walk of the plan itself shows, beside its findings
-
-/// Entries that change facts in the same moment, and these facts.
-@derive(Eq)
-pub struct Joined { priv rules: Vec<u64>, priv facts: Vec<u64> }
-pub struct Look {
-    /// By the number of a rule: did its step happen where it fits?
-    priv used: Vec<bool>
-    /// A step of the product happened, or the product answered a step of others.
-    priv acts: bool = false
-    /// The steps and the lines of the notes that ask for the value after the last one, so nobody knows what is there.
-    priv stuck_steps: Vec<u64> = []
-    priv stuck_lines: Vec<u64> = []
-    priv joined: Vec<Joined> = []
-    /// The silent steps that change facts in a process that can die, and where a line of the notes writes. Did something go out there?
-    priv silent: Vec<u64> = []
-    /// Such a step of others, and a line of a promise that breaks if the process dies there before the write.
-    priv lost: Vec<(u64, u64)> = []
-    /// A step that writes several facts in one moment, and the lines of the promises that break if a death can come between them.
-    priv torn: Vec<(u64, Vec<u64>)> = []
-    /// A step of others, the entry that makes it stop, and the fact that has come to the end of its list.
-    priv ends: Vec<(u64, u64, u64)> = []
-}
-pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
-    let l = Look { used: [false for _ in n.rules] }
-    for id in r.list {
-        if !w.broken(n, p, id).is_empty() { continue }
-        for step in p.walked {
-            let table = p.tables[step]
-            let place = w.to(n, table, id, 0)
-            let now = w.whole.at(id).to_vec()
-            if place == .Cut {
-                // A step of others may stop by itself, and that is a choice of the plan. The product never just does nothing.
-                let others_stop = !n.product[step] && w.tables[table].stops_others(n, now)
-                if others_stop { w.tables[table].stops_at(n, now, step, mut l.ends) } else if !l.stuck_steps.contains(step) { l.stuck_steps.push(step) }
-            }
-            if place is .To(_) { w.look_at_step(n, id, step, table, now, mut l) }
-            let .Goes(d) = w.deed(n, table, w.facts_of[id]) else { continue }
-            if place is .To(_) {
-                w.stuck_at(n, id, step, d.reply, mut l)
-                if n.forgets.is_some() && w.replies.at(d.reply)[0] == SILENT && d.after != w.facts_of[id] {
-                    if !l.silent.contains(step) && !w.writers(n, id, step, d.reply).is_empty() { l.silent.push(step) }
-                }
-            }
-            if w.to(n, table, id, 2) is .To(_) { w.stuck_at(n, id, step, SILENT, mut l) }
-        }
-    }
-    for i in 0..p.cases.len() {
-        if w.tried(n, p, i) is .To(_) && w.reply_of(n, p, i) is .Some(reply) { l.acts = true; w.stuck_at(n, w.start, p.cases[i].step, reply, mut l) }
-    }
-    l
-}
-/// Does an entry of `others` ask for the value after the last one here? Then others stop by themselves, and that is a choice of the plan.
-priv fn asks_too_much(n: Numbers, r: Rule, now: [u64]) -> bool { r.next.any({ g => value_of(now, g.give, n.slots[g.slot]).is_none() }) }
-pub fn Table.stops_others(t: Table, n: Numbers, now: [u64]) -> bool { t.rules.any({ r => r.criterion.is_none() && fits(now, r.status) && asks_too_much(n, r, now) }) }
-pub fn Table.stops_at(t: Table, n: Numbers, now: [u64], step: u64, mut ends: Vec<(u64, u64, u64)>) {
-    for r in t.rules {
-        if r.criterion.is_some() || !fits(now, r.status) { continue }
-        for g in r.next { if g.give is .After(slot) && value_of(now, g.give, n.slots[g.slot]).is_none() && !ends.contains((step, r.id, slot)) { ends.push((step, r.id, slot)) } }
-    }
-}
-/// Looks at the entries of a step that happens here.
-priv fn World.look_at_step(w: World, n: Numbers, id: u64, step: u64, table: u64, now: Vec<u64>, mut l: Look) {
-    let rules: Vec<u64> = []
-    let facts: Vec<u64> = []
-    if n.product[step] { l.acts = true }
-    for r in w.tables[table].here(now) {
-        l.used[r.id] = true
-        if r.criterion.is_none() { continue }
-        // An entry that says "nothing happens", or that gives a fact the value that it has already, is no answer.
-        if (r.form ?? SILENT) != SILENT || r.next.any({ g => value_of(now, g.give, n.slots[g.slot]) != .Some(now[g.slot]) }) { l.acts = true }
-        if !r.next.is_empty() { rules.push(r.id) }
-        for g in r.next { if !facts.contains(g.slot) { facts.push(g.slot) } }
-    }
-    let joined = Joined { rules, facts }
-    if joined.rules.len() > 1 && joined.facts.len() > 1 && !l.joined.contains(joined) { l.joined.push(joined) }
-}
-/// Looks for lines of the notes that ask for the value after the last one here. Their note stays, and nobody knows the real value.
-priv fn World.stuck_at(w: World, n: Numbers, id: u64, step: u64, reply: u64, mut l: Look) {
-    let now = w.whole.at(id)
-    for line in w.writers(n, id, step, reply) {
-        let stuck = n.notes[line].next.any({ x => x.1 is .New(give) && value_of(now, give, n.slots[x.0]).is_none() })
-        if stuck && !l.stuck_lines.contains(line) { l.stuck_lines.push(line) }
-    }
-}
-
-/// Which of these lines of the notes changed a note in this walk. A line that writes only what is there already does nothing.
-pub fn World.wrote(mut w: World, n: Numbers, p: Product, r: Walk, idle: Vec<u64>) -> Vec<u64> {
-    let found: Vec<u64> = []
-    for id in r.list {
-        if found.len() == idle.len() { return found }
-        if !w.broken(n, p, id).is_empty() { continue }
-        for step in p.walked {
-            let table = p.tables[step]
-            let whole = w.to(n, table, id, 0) is .To(_)
-            let wrote = w.to(n, table, id, 2) is .To(_)
-            if !whole && !wrote { continue }
-            let .Goes(d) = w.deed(n, table, w.facts_of[id]) else { continue }
-            if whole { w.changed_at(n, id, step, d.reply, idle, mut found) }
-            if wrote { w.changed_at(n, id, step, SILENT, idle, mut found) }
-        }
-    }
-    for i in 0..p.cases.len() { if w.tried(n, p, i) is .To(_) && w.reply_of(n, p, i) is .Some(reply) { w.changed_at(n, w.start, p.cases[i].step, reply, idle, mut found) } }
-    found
-}
-pub fn World.changed_at(w: World, n: Numbers, id: u64, step: u64, reply: u64, idle: Vec<u64>, mut found: Vec<u64>) {
-    for l in w.writers(n, id, step, reply) {
-        if idle.contains(l) && !found.contains(l) && n.notes[l].next.any({ x => w.written(n, id, reply, x.0, x.1) != w.whole.at(id)[x.0] }) { found.push(l) }
-    }
 }

@@ -1,0 +1,87 @@
+/// What a wrong answer changes. Nearly all of its walk is the walk of the plan itself. So only the places are looked at where the wrong step does something else,
+/// and the situations that the plan never comes to. Where that isn't enough to be sure, nothing is said, and somebody has to walk all of it.
+namespace pathstorm.plan
+
+/// `breaks`: the lines of the promises that break. `found`: something else is wrong. `wrote`: the lines of the notes among the idle ones that changed a note.
+pub struct Seen { priv breaks: Vec<u64> = [], priv found: bool = false, priv wrote: Vec<u64> = [] }
+priv fn Seen.add(mut s: Seen, lines: Vec<u64>) { for l in lines { if !s.breaks.contains(l) { s.breaks.push(l) } } }
+
+/// What is known about a situation that the plan comes to. `Open`: the way that the plan took goes through a move that is no longer there, and there can still be another one.
+@derive(Copy, Eq)
+priv enum Reach { Open, Reached, Ends }
+
+/// `.None`: nobody knows. `goes_round`: can the work of the product go round with this change?
+pub fn World.changed_by(mut w: World, n: Numbers, p: Product, crew: Crew, goes_round: bool) -> Option<Seen> {
+    let right = crew.right
+    let settled = crew.settled
+    if right.stopped || settled != right.list.len() || settled > crew.limit { return .None }
+    let reach: Vec<Reach> = Vec.filled(settled, .Open)
+    let watched = w.steps_for(p, crew.idle)
+    let seen = Seen {}
+    let new: Vec<u64> = []
+    let open: Vec<u64> = []
+    let moves: Vec<u64> = []
+    let down = true
+    w.walks += 1
+    for i in 0..right.list.len() {
+        let id = right.list[i]
+        let facts = w.facts_at(id)
+        let before = right.list[right.from[i]]
+        let step = right.by[i] / 4
+        let reached = i == 0 || reach[before] == .Reached && (right.by[i] >= DEATH || !p.laid.contains(step) || w.odd_deed(n, p.tables[step], w.facts_at(before)).is_none())
+        if reached { reach[id] = .Reached }
+        if !w.odd_moves(n, p, id, mut moves) { continue }
+        if !reached { open.push(id); continue }
+        for step in p.laid { if n.product[step] && w.odd_deed(n, p.tables[step], facts) is .Some(.Goes(d)) && d.after != facts && !w.is_lower(d.after, facts) { down = false } }
+        // No way goes on where a promise breaks.
+        if w.ends_badly(n, p, id) { seen.add(w.lists[w.forbids(n, id, .InTheEnd)]); reach[id] = .Ends; continue }
+        w.follow(mut seen, moves, settled, mut new)
+        w.wrote_at(n, p, id, watched, crew, mut seen.wrote)
+    }
+    // Every situation that the plan never comes to.
+    let i: u64 = 0
+    while i < new.len() {
+        let id = new[i]
+        i += 1
+        if settled + new.len() > crew.limit || w.bytes() > w.room { return .None }
+        if w.facts_at(id) >= w.level.len() || w.level[w.facts_at(id)] == 0 { down = false }
+        if w.breaks(n, p, id) { seen.add(w.broken(n, p, id)); continue }
+        w.moves_of(n, p, id, mut moves)
+        w.follow(mut seen, moves, settled, mut new)
+        w.wrote_at(n, p, id, watched, crew, mut seen.wrote)
+    }
+    // Would the open ones show anything more? Then somebody has to find out if they are reached.
+    let (lines, notes, count, found) = (seen.breaks.len(), seen.wrote.len(), new.len(), seen.found || !seen.breaks.is_empty())
+    for id in open {
+        if w.ends_badly(n, p, id) { seen.add(w.lists[w.forbids(n, id, .InTheEnd)]) } else {
+            let _ = w.odd_moves(n, p, id, mut moves)
+            w.follow(mut seen, moves, settled, mut new)
+            w.wrote_at(n, p, id, watched, crew, mut seen.wrote)
+        }
+        for step in p.laid { if n.product[step] && w.odd_deed(n, p.tables[step], w.facts_at(id)) is .Some(.Goes(d)) && d.after != w.facts_at(id) && !w.is_lower(d.after, w.facts_at(id)) { down = false } }
+        if seen.breaks.len() > lines || seen.wrote.len() > notes || new.len() > count || seen.found && !found { return .None }
+    }
+    if seen.breaks.is_empty() && !seen.found && goes_round && !down { return .None }
+    .Some(seen)
+}
+/// The moves of the steps that do something else here than in the plan. False: there is no such step.
+priv fn World.odd_moves(mut w: World, n: Numbers, p: Product, id: u64, mut moves: Vec<u64>) -> bool {
+    let odd = false
+    moves.clear()
+    for step in p.laid { if w.odd_deed(n, p.tables[step], w.facts_at(id)) is .Some(what) { odd = true; w.add_moves(n, id, step, what, mut moves) } }
+    odd
+}
+/// The work of the product comes to rest here with this change, and a promise about the end is broken then.
+priv fn World.ends_badly(mut w: World, n: Numbers, p: Product, id: u64) -> bool { w.forbids(n, id, .InTheEnd) != 0 && w.is_end(n, p, id) }
+/// Notes the mistakes among these moves, and the situations that are new.
+priv fn World.follow(mut w: World, mut seen: Seen, moves: Vec<u64>, settled: u64, mut new: Vec<u64>) {
+    for move_ in moves {
+        let to = target(move_)
+        if to == HOLE || to == CLASH { seen.found = true; continue }
+        if to == CUT || to < settled || w.walked[to] == w.walks { continue }
+        w.walked[to] = w.walks
+        new.push(to)
+    }
+}
+/// Has the work of the product less in front of it with these facts than with those?
+priv fn World.is_lower(w: World, facts: u64, than: u64) -> bool { facts < w.level.len() && than < w.level.len() && w.level[facts] != 0 && w.level[facts] < w.level[than] }

@@ -44,8 +44,14 @@ pub struct Numbers {
     priv criteria: Vec<str>
     /// Each criterion with each promise that it names, once.
     priv named: Vec<(u64, str)>
-    /// The facts that a death sets back. `.None`: the process can't die.
-    priv forgets: Option<Vec<u64>>
+    /// The facts that the death of each process sets back. Empty: nothing can die.
+    priv processes: Vec<Vec<u64>>
+    /// The process that does each step. `.None`: that one can't die.
+    priv doer: Vec<Option<u64>>
+    /// The steps that have an order, and with it a place in the walk: all but those of the single cases.
+    priv walked: Vec<u64>
+    /// Is this a step of the product with a place in the walk?
+    priv is_own: Vec<bool>
     /// For one walk more: what if something goes out at each silent step of the product?
     priv unspoken: bool = false
 }
@@ -74,7 +80,10 @@ pub fn Numbers.of(p: PlanFile) -> Numbers {
         product: [s.by == .Product for s in p.steps]
         notes: [note_rule_of(p, slots, n) for n in p.lines]
         promises: [PromiseRule { when: x.when, never: conds_of(slots, slots, x.never) } for x in p.promises]
-        forgets: match p.dies { .Forgets(names) => .Some([slot_of(slots, name) for name in names]), .Cannot(_) => .None }
+        processes: match p.dies { .Forgets(names) => [[slot_of(slots, name) for name in names]], .Cannot(_) => [] }
+        doer: [if p.dies is .Forgets(_) { .Some(0) } else { .None } for _ in p.steps]
+        walked: [s for s in 0..p.steps.len() if !cases.any({ c => c.step == s })]
+        is_own: [p.steps[s].by == .Product && !cases.any({ c => c.step == s }) for s in 0..p.steps.len()]
         facts: p.facts.len()
         slots, rules, cases, criteria, named
     }
@@ -131,21 +140,21 @@ priv fn note_rule_of(p: PlanFile, slots: Vec<Slot>, n: NoteLine) -> NoteRule {
 // ---------- What one part of the plan says in one situation
 
 /// Does this value of a fact, a note or a part of the answer meet the condition? `now`: the value of each fact, and then of each note.
-pub fn Cond.is_met(c: Cond, now: [u64], value: u64) -> bool {
+pub fn Cond.is_met(c: Cond, now: [u16], value: u64) -> bool {
     for v in c.values { if v == value { return !c.negate } }
-    for s in c.same { if now[s] == value { return !c.negate } }
+    for s in c.same { if now[s].to_u64() == value { return !c.negate } }
     c.negate
 }
-priv fn fits(now: [u64], status: Vec<Cond>) -> bool {
-    for c in status { if !c.is_met(now, now[c.slot]) { return false } }
+priv fn fits(now: [u16], status: Vec<Cond>) -> bool {
+    for c in status { if !c.is_met(now, now[c.slot].to_u64()) { return false } }
     true
 }
 /// The new value, read before the step. `.None`: it is the one after the last value of its list.
-priv fn value_of(now: [u64], give: Give, target: Slot) -> Option<u64> {
+priv fn value_of(now: [u16], give: Give, target: Slot) -> Option<u64> {
     match give {
         .Value(v) => .Some(v),
-        .Same(slot) => .Some(now[slot]),
-        .After(slot) => if now[slot] + 1 < target.values.len() { .Some(now[slot] + 1) } else { .None },
+        .Same(slot) => .Some(now[slot].to_u64()),
+        .After(slot) => if now[slot].to_u64() + 1 < target.values.len() { .Some(now[slot].to_u64() + 1) } else { .None },
     }
 }
 
@@ -159,7 +168,7 @@ pub struct Clash { priv one: u64, priv other: u64, priv about: About }
 
 /// Everything that these entries, which all fit here, give differently, two by two. What stands after the last value of a list differs from every value of it.
 /// "Nothing happens" is no value: it disagrees with every answer and every change, also with one that would change nothing here.
-pub fn Numbers.clashes(n: Numbers, now: [u64], here: Vec<view Rule>) -> Vec<Clash> {
+pub fn Numbers.clashes(n: Numbers, now: [u16], here: Vec<view Rule>) -> Vec<Clash> {
     let found: Vec<Clash> = []
     for i in 0..here.len() { for k in i + 1..here.len() {
         let a = here[i]
@@ -173,7 +182,7 @@ pub fn Numbers.clashes(n: Numbers, now: [u64], here: Vec<view Rule>) -> Vec<Clas
     } }
     found
 }
-priv fn differing(now: [u64], a: Vec<Gift>, b: Vec<Gift>, slots: Vec<Slot>) -> Vec<u64> {
+priv fn differing(now: [u16], a: Vec<Gift>, b: Vec<Gift>, slots: Vec<Slot>) -> Vec<u64> {
     let found: Vec<u64> = []
     for x in a { for y in b { if x.slot == y.slot && value_of(now, x.give, slots[x.slot]) != value_of(now, y.give, slots[y.slot]) { found.push(x.slot) } } }
     found

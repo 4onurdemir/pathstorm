@@ -1,0 +1,69 @@
+/// What people hear: a wrong answer counts as one only if somebody gets another answer because of it, then or later.
+namespace pathstorm.plan
+
+/// The shortest way on which the right and the wrong product give different answers, if there is one.
+pub enum Hearing { Way(Vec<Act>), Nobody, Stopped }
+/// What a step does that is not written down for these facts: nothing. It still tells where a death would lead.
+pub fn World.quiet(mut w: World, n: Numbers, step: u64, facts: u64) -> Deed {
+    let dead = if n.doer[step] is .Some(process) { w.facts_dead(n, facts, process) } else { facts }
+    Deed { reply: SILENT, after: facts, answered: dead, wrote: dead, dies_answered: false, dies_wrote: false }
+}
+/// A move of both products at once, as `packed` writes it above, and the facts that the two have after it.
+@derive(Copy)
+priv struct Both { priv right: u64, priv wrong: u64, priv what: u64 }
+/// Both products make the same moves, side by side, and only their facts count. If a step can't happen in the wrong one, that one is silent, and its facts stay.
+pub fn World.way_to_hear(mut w: World, n: Numbers, wrong: Product, limit: u64) -> Hearing {
+    let first = w.facts_at(w.start)
+    let seen = Pairs.new()
+    let _ = seen.id(first, first)
+    // For each pair the one before it, and the move between them.
+    let from: Vec<u32> = [0]
+    let by: Vec<u32> = [0]
+    let next: Vec<Both> = []
+    let i: u64 = 0
+    while i < seen.len() {
+        let a = seen.first(i)
+        let b = seen.second(i)
+        next.clear()
+        let (ia, in_a) = w.row_of(n, a)
+        let (ib, in_b) = w.row_of(n, b)
+        let end_a = ia + in_a
+        let end_b = ib + in_b
+        let laid: u64 = 0
+        while true {
+            // The next step that does something in one of the two. All others are silent in both and change nothing.
+            while laid < wrong.laid.len() && w.odd_deed(n, wrong.tables[wrong.laid[laid]], b).is_none() { laid += 1 }
+            let step = n.product.len()
+            if ia < end_a { step = std.num.min(step, w.active[ia].step.to_u64()) }
+            if ib < end_b { step = std.num.min(step, w.active[ib].step.to_u64()) }
+            if laid < wrong.laid.len() { step = std.num.min(step, wrong.laid[laid]) }
+            if step == n.product.len() { break }
+            let here: Outcome = if ia < end_a && w.active[ia].step.to_u64() == step { w.active[ia].what } else { .Goes(w.quiet(n, step, a)) }
+            let other: Outcome = if laid < wrong.laid.len() && wrong.laid[laid] == step { w.deed(n, wrong.tables[step], b) } else if ib < end_b && w.active[ib].step.to_u64() == step { w.active[ib].what } else { .Goes(w.quiet(n, step, b)) }
+            if ia < end_a && w.active[ia].step.to_u64() == step { ia += 1 }
+            if ib < end_b && w.active[ib].step.to_u64() == step { ib += 1 }
+            if laid < wrong.laid.len() && wrong.laid[laid] == step { laid += 1 }
+            let .Goes(x) = here else { continue }
+            let reply = if other is .Goes(y) { y.reply } else { SILENT }
+            if x.reply != reply { return .Way(way_back(from, by, i, step * 4)) }
+            let y: Deed = if other is .Goes(y) { y } else { let q = w.quiet(n, step, b); q }
+            next.push(Both { right: x.after, wrong: y.after, what: step * 4 })
+            if x.dies_answered { next.push(Both { right: x.answered, wrong: y.answered, what: step * 4 + 1 }) }
+            if x.dies_wrote { next.push(Both { right: x.wrote, wrong: y.wrote, what: step * 4 + 2 }) }
+        }
+        for k in 0..n.processes.len() { next.push(Both { right: w.facts_dead(n, a, k), wrong: w.facts_dead(n, b, k), what: DEATH + k }) }
+        for both in next {
+            if seen.len() >= limit { if seen.has(both.right, both.wrong) { continue }; return .Stopped }
+            if seen.id(both.right, both.wrong) == from.len() { from.push(i.to_u32()); by.push(both.what.to_u32()) }
+        }
+        i += 1
+    }
+    .Nobody
+}
+priv fn way_back(from: Vec<u32>, by: Vec<u32>, at: u64, last: u64) -> Vec<Act> {
+    let way: Vec<Act> = [act_of(last)]
+    let i = at
+    while i != 0 { way.push(act_of(by[i].to_u64())); i = from[i].to_u64() }
+    way.reverse()
+    way
+}

@@ -249,10 +249,9 @@ priv fn seam_heard(types: Types, right: Draft, wrong: Draft) -> Option<Vec<str>>
     let n = pathstorm.plan.Numbers.of(a)
     let m = pathstorm.plan.Numbers.of(b)
     let w = pathstorm.plan.World.of(n)
-    let p = pathstorm.plan.Product.of(n, [s for s in 0..a.steps.len()], n.cases)
     let tables: Vec<u64> = []
     for s in 0..b.steps.len() { tables.push(w.table(s, [r.clone() for r in m.rules if r.step == s])) }
-    match w.way_to_hear(n, p, pathstorm.plan.Product.of(n, tables, n.cases), 1_000) { .Way(way) => .Some([if x is .Does(s) { a.steps[s].name.clone() } else { "a death" } for x in way]), .Nobody => .None, .Stopped => .Some(["stopped"]) }
+    match w.way_to_hear(n, pathstorm.plan.Product.of(n, tables, n.cases), 1_000) { .Way(way) => .Some([if x is .Does(s) { a.steps[s].name.clone() } else { "a death" } for x in way]), .Nobody => .None, .Stopped => .Some(["stopped"]) }
 }
 /// Why these steps are no work that never ends. Empty: the way leads to the first one, the product does each of them, each one changes a fact, and after the last one the facts are as before.
 priv fn not_round(types: Types, d: Draft, t: Told) -> str {
