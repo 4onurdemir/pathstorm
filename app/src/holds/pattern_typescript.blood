@@ -1,4 +1,4 @@
-/// What `--init typescript` writes: a copy of templates/holds/typescript, so that the program needs no files beside it. A test compares the two.
+/// What `--init typescript` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const TYPESCRIPT_PLAY: str = r#"/**
@@ -54,6 +54,9 @@ function result(): boolean {
   const taken = bank.charges().length, paid = (connect().prepare('SELECT paid FROM orders').get() as { paid: number }).paid, broken = taken > 1
   say(`rule ${broken ? 'broken' : 'holds'} charges=${taken}`)
   say(paid ? 'work finished the order is marked as paid' : 'work stuck the order is not paid')
+  // Somebody came in between: is what it wrote still there? Ask for its own work (the text it saved, the address it changed), not for yours.
+  // If it was turned away: 'theirs refused <what it was told>'. Here the second one pays the same order, so its work is the mark "paid".
+  if (between) say(paid ? 'theirs kept the order is still marked as paid' : 'theirs lost the order is no longer marked as paid')
   return broken
 }
 
@@ -71,7 +74,9 @@ function start(name: string, who: string, stop = '-'): Started {
   return { child, ended: new Promise((done) => child.on('exit', (_c, signal) => done(signal))) }
 }
 async function until(line: string, a: Started) { while (!said(line) && a.child.exitCode === null) await sleep(10) }
+let between = false
 async function overlap(stop: string, second: string) {
+  between = true
   const a = start('a', 'checkout', stop); await until(`at a ${stop}`, a)
   const b = start('b', second)
   // Otherwise it is done in a fraction of that time.

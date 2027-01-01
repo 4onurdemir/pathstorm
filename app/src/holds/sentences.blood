@@ -55,12 +55,13 @@ pub fn Side.text(s: Side, l: Lang) -> str {
     if s.why is .Some(w) { parts.push(w.text(l)) }
     if s.seen is .Some(seen) { parts.push(seen.clone()) }
     if s.work is .Some(work) { parts.push("work $work") }
+    if s.theirs is .Some(theirs) { parts.push("theirs $theirs") }
     parts.push(s.repeats_text(l))
     if s.calm is .Some(c) {
         let seen = if c.seen is .Some(x) { " ($x)" } else { "" }
         parts.push("${calm_too(l)}: ${c.state.text(l)}$seen")
     }
-    if s.broken_seen && !(s.state is .Broken | .AlwaysBroken | .NoControl) { parts.push(say(l, "the rule was seen broken in a run that does not count", "sayılmayan bir koşuda kuralın bozulduğu görüldü")) }
+    if s.broken_seen && !(s.state is .Broken | .Lost | .AlwaysBroken | .NoControl) { parts.push(say(l, "the rule was seen broken in a run that does not count", "sayılmayan bir koşuda kuralın bozulduğu görüldü")) }
     std.text.join(parts, "; ")
 }
 fn Side.repeats_text(s: Side, l: Lang) -> str {

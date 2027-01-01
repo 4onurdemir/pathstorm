@@ -23,14 +23,16 @@ pub struct Report {
     pub shortest: Option<Tried>
 }
 
-priv fn counted(s: State) -> bool { s is .Holds | .Broken | .Stuck | .StuckBefore }
-priv fn is_bad(s: State) -> bool { s is .Broken | .Stuck }
+priv fn counted(s: State) -> bool { s is .Holds | .Broken | .Lost | .Stuck | .StuckBefore }
+priv fn is_bad(s: State) -> bool { s is .Broken | .Lost | .Stuck }
 /// Must be tried or ruled out; of the other kinds half is enough.
 priv fn is_important(what: str) -> bool { what.starts_with("dies:") || what.starts_with("second-writer:") || what == "twice" }
-/// A broken rule comes before stuck work, then the order with fewer steps, then the one with fewer events.
+/// A broken rule comes before lost work, and that before stuck work.
+priv fn rank(s: State) -> u64 { match s { .Broken => 0, .Lost => 1, _ => 2 } }
+/// Then the order with fewer steps, then the one with fewer events.
 priv fn shorter(a: Tried, b: Tried) -> Ordering {
-    let later = a.new.state == .Stuck
-    if later != (b.new.state == .Stuck) { return if later { .Greater } else { .Less } }
+    let by = rank(a.new.state).cmp(rank(b.new.state))
+    if by != .Equal { return by }
     let by = a.order.steps.len().cmp(b.order.steps.len())
     if by != .Equal { by } else { a.new.lines.len().cmp(b.new.lines.len()) }
 }
@@ -45,7 +47,7 @@ pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, p
     let done = [ t.order.covers() for t in good ]
     let reasons: Vec<Reason> = []
     let old = breaking.old.clone() ?? nothing()
-    if old.state != .Broken { reasons.push(.OldNotRed(old)) }
+    if !(old.state is .Broken | .Lost) { reasons.push(.OldNotRed(old)) }
     if !counted(breaking.new.state) { reasons.push(.NewNotGreen(breaking.new.clone())) }
     if s.sample { reasons.push(.Sample) }
     if partial { reasons.push(.Only) }

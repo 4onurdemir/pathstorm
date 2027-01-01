@@ -27,6 +27,7 @@ priv fn side_value(s: Side) -> std.json.Value {
     if s.calm is .None { if s.why is .Some(w) { o.push(("why", texts_value(w.key()))) } }
     if s.seen is .Some(x) { o.push(("seen", text_value(x))) }
     if s.work is .Some(x) { o.push(("work", text_value(x))) }
+    if s.theirs is .Some(x) { o.push(("theirs", text_value(x))) }
     o.push(("brokenSeen", .Bool { value: s.broken_seen }))
     o.push(("lines", texts_value(s.lines)))
     o.push(("output", text_value(s.output)))

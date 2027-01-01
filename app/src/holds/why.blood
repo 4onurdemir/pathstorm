@@ -11,6 +11,8 @@ pub enum Why {
     NothingBegan, NeverAt(str), NeverEnded(str), WriterNeverBegan(str), NoOverlap, NotKilled, EndedAnyway, NotADeath(str), NoRestart, NotExpired, NobodyAfterExpiry,
     NeverArrived, NotLate, OnceOnly, NotExhausted, TooFewTries { tries: u64, of: u64 }, NothingLeft, NotCalm,
     Hung, HungAfter(str), BadLine(str), FailedBeforeRule(str), ManyRules, NoRule, RuleTooEarly, BrokenButGreen, NoWork, HoldsButRed(str),
+    /// Of the one who came in between; empty if it has no name.
+    NoTheirs(str), TheirsLost(str),
 }
 
 /// A fixed word and its parts; the same in every language.
@@ -44,6 +46,8 @@ pub fn Why.key(w: Why) -> Vec<str> {
         .BrokenButGreen => ["brokenButGreen"],
         .NoWork => ["noWork"],
         .HoldsButRed(exit) => ["holdsButRed", exit.clone()],
+        .NoTheirs(writer) => ["noTheirs", writer.clone()],
+        .TheirsLost(writer) => ["theirsLost", writer.clone()],
     }
 }
 pub fn Why.text(w: Why, l: Lang) -> str {
@@ -76,6 +80,8 @@ pub fn Why.text(w: Why, l: Lang) -> str {
         .BrokenButGreen => say(l, "the rule is broken but the test ended green", "kural bozuldu ama test yeşil bitti"),
         .NoWork => say(l, "no \"work\" line: did the work get done?", "\"work\" satırı yok: iş yapıldı mı?"),
         .HoldsButRed(exit) => say(l, "the rule holds but the test ended with $exit", "kural tutuyor ama test $exit ile bitti"),
+        .NoTheirs(writer) => say(l, "the test does not say whether the work of $writer, who came in between, was still there at the end (no \"theirs\" line)", "araya giren $writer işinin sonunda yerinde durup durmadığını test söylemiyor (\"theirs\" satırı yok)"),
+        .TheirsLost(writer) => if writer.is_empty() { say(l, "the one who came in between lost what it wrote", "araya giren, yazdığını kaybetti") } else { say(l, "$writer lost what it wrote", "$writer yazdığını kaybetti") },
     }
 }
 
@@ -84,6 +90,7 @@ pub fn State.name(s: State) -> str {
     match s {
         .Holds => "holds",
         .Broken => "broken",
+        .Lost => "lost",
         .Stuck => "stuck",
         .Empty => "empty",
         .OtherReason => "other-reason",
@@ -100,6 +107,7 @@ pub fn State.text(s: State, l: Lang) -> str {
     match s {
         .Holds => say(l, "holds", "tutuyor"),
         .Broken => say(l, "BROKEN", "BOZULDU"),
+        .Lost => say(l, "LOST WORK", "İŞ KAYBOLDU"),
         .Stuck => say(l, "the rule holds, but the work is STUCK", "kural tutuyor ama iş ORTADA KALDI"),
         .Empty => say(l, "does not count, the disturbance did not happen", "sayılmaz, araya girmesi gereken şey olmadı"),
         .OtherReason => say(l, "failed for another reason", "başka bir nedenle hata verdi"),

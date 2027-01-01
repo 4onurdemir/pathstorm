@@ -65,9 +65,9 @@ fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.
 /// What an order is worth on one code. What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time.
 fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
     let side = x.alone(order, code, false, watch)?
-    if side.state is .Broken | .Stuck {
+    if is_bad(side.state) {
         let c = x.alone(order, code, true, watch)?
-        let fine = c.state == .Holds || (side.state == .Broken && c.state == .Stuck)
+        let fine = c.state == .Holds || (side.state != .Stuck && c.state == .Stuck)
         if !fine { side.why = c.why.clone(); side.state = if c.state == side.state { .AlwaysBroken } else { .NoControl } }
         side.calm = .Some(Calm { state: c.state, why: c.why, seen: c.seen })
     }
@@ -83,7 +83,7 @@ fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) 
     let out: Vec<Tried> = []
     for i in 0..list.len() {
         let new = if early[i].state == .Holds { early[i].clone() } else { x.side(list[i], .New, watch)? }
-        let old: Option<Side> = if new.state is .Broken | .Stuck { .Some(x.side(list[i], .Old, watch)?) } else { .None }
+        let old: Option<Side> = if is_bad(new.state) { .Some(x.side(list[i], .Old, watch)?) } else { .None }
         if new.state == .Stuck && old is .Some(o) && o.state == .Stuck { new.state = .StuckBefore }
         out.push(Tried { order: list[i].clone(), new, old })
     }

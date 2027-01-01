@@ -4,7 +4,7 @@ namespace pathstorm.holds
 priv struct Reader { all: std.json.Value, bad: Vec<str> }
 
 const TOP: [str; 20] = ["mustNotHappen", "whyNotOneConstraint", "old", "new", "command", "carry", "data", "writes", "writers", "notWriters", "breaking", "neighbours", "notPossible", "notTried", "repeats", "timeoutSeconds", "mysql", "parallel", "sharesNothing", "sample"]
-const ORDER: [str; 7] = ["id", "kind", "steps", "at", "writer", "attempts", "hold"]
+const ORDER: [str; 8] = ["id", "kind", "steps", "at", "writer", "attempts", "hold", "mayLose"]
 
 priv fn keys_of(v: std.json.Value) -> Vec<str> { match v { .Object { keys, .. } => keys.view_of().to_vec(), _ => [] } }
 /// The value at this key; `null` counts as missing.
@@ -119,7 +119,7 @@ priv fn written_id(o: Order) -> Option<str> {
 }
 
 priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: Vec<Place>, writers: Vec<Place>) -> Order {
-    let none = Order { id: "", kind: .Twice, steps: [], at: .None, writer: .None, attempts: 0, hold: .None, written: given.clone() }
+    let none = Order { id: "", kind: .Twice, steps: [], at: .None, writer: .None, attempts: 0, hold: .None, may_lose: .None, written: given.clone() }
     if !given.is_object() { r.bad.push("$place: an object is needed"); return none }
     for k in keys_of(given) { if !ORDER.any({ x => x == k }) { r.bad.push("$place.$k: unknown") } }
     let id = r.text_in(given, "id", "$place.")
@@ -135,8 +135,13 @@ priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: V
     let attempts = whole_of(at_key(given, "attempts")) ?? 0
     if kind is .Some(.Exhausted) && attempts <= 0 { r.bad.push("$place.attempts: how many tries does the code allow?") }
     let hold = r.hold(given, place)
+    let may_lose = said(at_key(given, "mayLose"))
+    if given.get_view("mayLose") is .Some(_) {
+        if length(may_lose.clone() ?? "") < 8 { r.bad.push("$place.mayLose: a reason is needed") }
+        if !(kind is .Some(.SecondWriter) | .Some(.Late) | .Some(.Expires)) { r.bad.push("$place.mayLose: only where somebody else comes in between: second-writer, late, expires") }
+    }
     // The test is told the id as it is written.
-    Order { id: at_key(given, "id").as_str() ?? "", kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, written: given.clone() }
+    Order { id: at_key(given, "id").as_str() ?? "", kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, may_lose, written: given.clone() }
 }
 priv fn names(all: Vec<Place>, id: Option<str>) -> bool { id is .Some(x) && all.any { p => p.id == x } }
 /// Empty if one of them is not a text.

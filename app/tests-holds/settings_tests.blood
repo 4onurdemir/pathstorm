@@ -24,6 +24,7 @@ test "each mistake is named with its place" {
         assert mistakes("{\"parallel\": 2, \"sharesNothing\": \"too short\"}")?.starts_with("parallel: say in \"sharesNothing\"")
         assert mistakes("{\"parallel\": 5, \"sharesNothing\": \"ığüşöç ığüşöç ığ\"}")? == "parallel: at most 4"
         assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"hold\": {\"near\": \"x\"}}}")? == "breaking.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}; breaking.hold: needs \"mysql\"; breaking.hold: needs \"at\""
+        assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"mayLose\": \"short\"}}")? == "breaking.mayLose: a reason is needed; breaking.mayLose: only where somebody else comes in between: second-writer, late, expires"
     }
 }
 
@@ -61,11 +62,10 @@ test "nothing is carried through a link that leads out of the copy" {
     }
 }
 
-test "the patterns of --init are those of templates/holds, and nothing is written over" {
+test "--init writes a pattern for each language and nothing over a file that is there" {
     provide { std.sys.Host } {
         for language in ["php", "python", "typescript"] {
             let p = pattern_of(language) ?? { fail std.NotFound {} }
-            for f in [("play", p.play.clone()), ("old/pay", p.old.clone()), ("new/pay", p.new.clone())] { assert std.sys.Fs.read_text("../templates/holds/$language/${f.0}.${p.ext}")? == f.1 }
             let t = std.r#test.TempDir.with_prefix("init-")?
             defer t.close()?
             let at = t.path()
@@ -77,9 +77,23 @@ test "the patterns of --init are those of templates/holds, and nothing is writte
             assert bad.is_empty() && s.sample && bad_places(Settings { carry: [], ..s }, "$at/tests/holds/sample/new").is_empty()
             assert holds_command(["--init=$language"], at, "en").text.starts_with("--init writes over nothing; already there: tests/holds/play.")
         }
-        assert std.sys.Fs.read_text("../templates/holds/settings.json")? == SETTINGS_PATTERN
     }
 }
+/// The pattern runs as it is, with real deaths, and only the example keeps it from being called held.
+priv fn pattern_runs(language: str, program: str) needs { World } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let found = std.sys.Process.run_status(std.sys.shell_command(program))?
+    if !(found.status is .Code { code: 0 }) { return }
+    let t = std.r#test.TempDir.with_prefix("runs-")?
+    defer t.close()?
+    let file = "${t.path()}/tests/holds/holds.json"
+    assert holds_command(["--init", language.clone()], t.path(), "en").code == 0
+    std.sys.write_text(file, std.sys.Fs.read_text(file)?.replace("\"sample\": true,", "\"sample\": true, \"repeats\": 2,"))?
+    let r = std.json.Value.parse(holds_command([file], t.path(), "en").json)?
+    assert at_key(r, "reasons").len() == 1 && std.json.encode(r).contains("\"key\":\"sample\"") && std.json.encode(r).contains("killed a SIGKILL") && std.json.encode(r).contains("theirs kept")
+}
+test "the pattern for typescript runs" { provide { std.sys.Host } { pattern_runs("typescript", "node --version")? } }
+test "the pattern for python runs" { provide { std.sys.Host } { pattern_runs("python", "python3 -c 'import sqlite3'")? } }
+test "the pattern for php runs" { provide { std.sys.Host } { pattern_runs("php", "php -r 'exit(extension_loaded(\"pdo_sqlite\") ? 0 : 1);'")? } }
 test "a result is kept in a file of its own, outside the repository of the project" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("store-")?

@@ -10,6 +10,7 @@ pub struct Side {
     pub counts: Vec<(State, u64)>
     pub seen: Option<str>
     pub work: Option<str>
+    pub theirs: Option<str>
     pub broken_seen: bool
     pub lines: Vec<str>
     pub output: str
@@ -109,7 +110,7 @@ priv fn first_over(mut all: Vec<Busy>, wait_ns: u64) -> Option<u64> needs { std.
     for i in 0..n { if all[i].running.step(wait_ns / n) { return .Some(i) } }
     .None
 }
-priv fn nothing() -> Side { Side { state: .NotRun, runs: 0, why: .None, counts: [], seen: .None, work: .None, broken_seen: false, lines: [], output: "", calm: .None } }
+priv fn nothing() -> Side { Side { state: .NotRun, runs: 0, why: .None, counts: [], seen: .None, work: .None, theirs: .None, broken_seen: false, lines: [], output: "", calm: .None } }
 
 /// What the runs say together. They have to agree; the example shown is a broken one, if there is one.
 priv fn same(all: Vec<Run>) -> Side {
@@ -118,10 +119,10 @@ priv fn same(all: Vec<Run>) -> Side {
         if counts.find_index({ c => c.0 == r.state }) is .Some(i) { counts[i].1 += 1 } else { counts.push((r.state, 1)) }
     }
     let alike = counts.len() == 1
-    let shown = all.find_index({ r => r.state == .Broken }) ?? all.find_index({ r => r.state != .Holds }) ?? 0
+    let shown = all.find_index({ r => r.state == .Broken }) ?? all.find_index({ r => r.state == .Lost }) ?? all.find_index({ r => r.state != .Holds }) ?? 0
     let r = all[shown]
     Side {
-        state: if alike { r.state } else { .Unstable }, runs: all.len(), why: r.why.clone(), counts: if alike { [] } else { counts }, seen: r.seen.clone(), work: r.work.clone(),
+        state: if alike { r.state } else { .Unstable }, runs: all.len(), why: r.why.clone(), counts: if alike { [] } else { counts }, seen: r.seen.clone(), work: r.work.clone(), theirs: r.theirs.clone(),
         broken_seen: all.any({ x => x.broken_seen }), lines: r.lines.clone(), output: if r.state.is_answer() { "" } else { cause(r.output) }, calm: .None,
     }
 }

@@ -1,4 +1,4 @@
-/// What `--init python` writes: a copy of templates/holds/python, so that the program needs no files beside it. A test compares the two.
+/// What `--init python` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const PYTHON_PLAY: str = r#""""
@@ -76,6 +76,10 @@ def result():
     broken = taken > 1
     say(f"rule {'broken' if broken else 'holds'} charges={taken}")
     say("work finished the order is marked as paid" if paid else "work stuck the order is not paid")
+    # Somebody came in between: is what it wrote still there? Ask for its own work (the text it saved, the address it changed), not for yours.
+    # If it was turned away: 'theirs refused <what it was told>'. Here the second one pays the same order, so its work is the mark "paid".
+    if between:
+        say("theirs kept the order is still marked as paid" if paid else "theirs lost the order is no longer marked as paid")
     return broken
 
 
@@ -100,7 +104,12 @@ def until(line, child):
         time.sleep(0.01)
 
 
+between = False
+
+
 def overlap(stop, second):
+    global between
+    between = True
     a = start("a", "checkout", stop)
     until(f"at a {stop}", a)
     b = start("b", second)

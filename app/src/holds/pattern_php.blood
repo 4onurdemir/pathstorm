@@ -1,4 +1,4 @@
-/// What `--init php` writes: a copy of templates/holds/php, so that the program needs no files beside it. A test compares the two.
+/// What `--init php` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const PHP_PLAY: str = r#"<?php
@@ -64,6 +64,9 @@ function result(): bool
     $broken = $taken > 1;
     say('rule '.($broken ? 'broken' : 'holds')." charges=$taken");
     say($paid ? 'work finished the order is marked as paid' : 'work stuck the order is not paid');
+    // Somebody came in between: is what it wrote still there? Ask for its own work (the text it saved, the address it changed), not for yours.
+    // If it was turned away: 'theirs refused <what it was told>'. Here the second one pays the same order, so its work is the mark "paid".
+    if ($GLOBALS['between']) say($paid ? 'theirs kept the order is still marked as paid' : 'theirs lost the order is no longer marked as paid');
     return $broken;
 }
 
@@ -87,8 +90,10 @@ function ended($child, float $seconds = 1e9): ?array
     return null;
 }
 function until(string $line, $child): void { while (!said($line) && proc_get_status($child)['running']) usleep(10000); }
+$between = false;
 function overlap(string $stop, string $second): void
 {
+    $GLOBALS['between'] = true;
     $a = start('a', 'checkout', $stop);
     until("at a $stop", $a);
     $b = start('b', $second);
@@ -144,7 +149,7 @@ function pay($db, $bank, int $order): string
 }
 "#
 
-/// templates/holds/settings.json
+/// The settings file for all languages; the marks in capital letters are filled in.
 pub const SETTINGS_PATTERN: str = r#"{
   "sample": true,
   "mustNotHappen": "One order is charged twice.",

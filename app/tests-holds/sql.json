@@ -8,7 +8,7 @@
   "data": ["charges"],
   "writes": [{"id": "charged", "at": "src/pay.mjs:5", "what": "charge"}],
   "writers": [{"id": "pay", "at": "src/pay.mjs:1", "what": "button"}],
-  "breaking": {"id": "clicks", "kind": "second-writer", "at": "charged", "writer": "pay", "steps": ["a charges", "b pays"], "hold": {"after": "^insert into charges"}},
+  "breaking": {"id": "clicks", "kind": "second-writer", "at": "charged", "writer": "pay", "mayLose": "this old test does not look", "steps": ["a charges", "b pays"], "hold": {"after": "^insert into charges"}},
   "neighbours": [{"id": "dies", "kind": "dies", "at": "charged", "steps": ["a dies", "b pays"], "hold": {"after": "^insert into charges"}}],
   "notPossible": {"twice": "for the test", "expires": "for the test", "exhausted": "for the test", "late": "for the test", "leftover": "for the test"},
   "repeats": 2,
