@@ -145,7 +145,7 @@ priv fn open_with(more: str) -> str fails { BadPlan } { std.text.join([s.number.
 test "a sentence that nobody tries is found in every way that people write its number" {
     for line in ["- **P4** x", "- P4: x", "- [ ] **P4** x", "- [ ] P4: x", "* [x] **P4** x", "P4: x", "P4 - x", "P4. x", "P4 Given x", "(P4) x", "- [P4] x", "- `P4` x", "- <b>P4</b> x", "<li><strong>P4</strong> x</li>", "- **P 4** x", "- P-4: x", "- P#4 x", "- ***P4*** x", "- _P4_ x",
         "• **P4** x", "– **P4** x", "— P4: x", "1) P4 x", "12. **P4:** x", "> **P4** x", "### P4 — x", "| P4 | x |", "\t- P4 x", "- p4: x", "**P4**: x", "- \"P4\" x", "- **P4.** x", "- **P4 –** x", "- ✅ **P4** x",
-        "- **AC1, P4** x", "- AC1/P4: x", "- **AC1** and **P4** x", "- AC1 ve P4: x", "The light is bright.- **P4** x", "```sql update```\n- **P4** x", "~~~\ncode\n~~~\n- **P4** x", "```\nnever closed\n- **P4** x", "````\n```\n````\n- **P4** x", "<!-- a remark -->\n- **P4** x"] {
+        "- **AC1, P4** x", "- AC1/P4: x", "- **AC1** and **P4** x", "- AC1 ve P4: x", "The light is bright.- **P4** x", "```sql update```\n- **P4** x", "```sql update```\n- **P4** x\n```\ncode\n```", "~~~\ncode\n~~~\n- **P4** x", "```\nnever closed\n- **P4** x", "````\n```\n````\n- **P4** x", "<!-- a remark -->\n- **P4** x"] {
         std.test.assert_eq(line, open_with(line)?, "P4")
     }
     assert open_with("- **AC5, P4** x")? == "AC5 P4"
