@@ -36,9 +36,9 @@ function search(v: unknown, variant: 'before' | 'after', rules: string[], label:
 }
 
 /** Null: this result has no storm, and the page does without. `turns`: moves whose values the plate names beside a dot. `parted`: the dots at which the real code left the plan; then only those are hot. */
-export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[]; turns: unknown[]; parted?: number[] }, words: { dies: string; dead: string; silent: string; clash: string; parted: string; broken: (s: string) => string }): Storm | null {
+export function stormOf(data: unknown, p: { names: Names; sentences: Sentence[]; turns: unknown[]; parted?: number[] }, words: { dies: string; inside: string; silent: string; clash: string; parted: string; broken: (s: string) => string }): Storm | null {
   const r = obj(data), s = obj(r.storm), n = p.names
-  const label = (key: string) => { const [step = '', stop] = key.split(':'); return step === DIES ? words.dies : `${n.name(step)}${stop ? ` (${words.dead})` : ''}` }
+  const label = (key: string) => { const [step = '', stop] = key.split(':'); return step === DIES ? words.dies : `${n.name(step)}${stop ? ` (${words.inside})` : ''}` }
   const promises = p.sentences.filter((x) => /^P/i.test(x.number)), rules = promises.map((x) => x.number), was = p.parted ? null : search(s.before, 'before', rules, label), now = search(s, was ? 'after' : 'before', rules, label, p.parted && new Set(p.parted))
   if (!now) return null
   const both = [was, now].filter((e) => !!e), bad = new Set(both.flatMap((e) => e.sample.nodes.flatMap((x) => x.bad)))

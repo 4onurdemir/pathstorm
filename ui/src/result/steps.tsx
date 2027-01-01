@@ -9,7 +9,7 @@ export const Deltas = ({ all }: { all: Change[] }) => <>{all.map((c) => <span cl
 export const Facts = ({ all }: { all: Fact[] }) => <>{all.map((f) => <span class="delta" key={f.name}>{f.name}: <b>{f.value}</b></span>)}</>
 
 /** A step in a few words, for a label on the storm. */
-export const labelOf = (t: StepWords) => (s: { text: string; dies: boolean; stop?: string }) => (s.dies ? t.dies : s.stop ? `${s.text} (${t.dead})` : s.text)
+export const labelOf = (t: StepWords) => (s: { text: string; dies: boolean; stop?: string }) => (s.dies ? t.dies : s.stop ? `${s.text} (${t.inside})` : s.text)
 
 /** The step in words, where the process dies in it, and the sentences that say so. The names of the file stand there while the step is on show. */
 export const StepCell = ({ step: s, t, sources = true }: { step: Pick<Step, 'text' | 'dies' | 'stop' | 'raw'> & { sources?: string[] }; t: StepWords; sources?: boolean }) => <span class={s.dies || s.stop ? 'deadly' : undefined}>

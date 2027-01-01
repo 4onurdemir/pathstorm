@@ -1,7 +1,7 @@
 @import '../styles.css';
 
 /* what the result pages add to the page of the doors */
-.bar .written { white-space: nowrap; }
+.bar .written { white-space: nowrap; } .result { overflow-wrap: anywhere; }
 .m-good h1 strong { color: var(--good); } .m-bad h1 strong { color: var(--bad); } .m-wait h1 strong { color: var(--wait); }
 .result .held-head > .losses { margin-top: 1.1rem; } .losses h2 { font-size: 1.4rem; line-height: 1.2; color: var(--amber); } .losses > p { font-weight: 650; margin-top: .2rem; } .result .losses > * + * { margin-top: .4rem; } .losses small { display: block; color: var(--slate); font-size: .95rem; }
 .result .held-head > .ask + .never { margin-top: 1.4rem; }

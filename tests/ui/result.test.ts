@@ -183,7 +183,7 @@ test('follow: strange results give less, never an error', () => {
 
 // ---------- the storm
 
-const SAY = { dies: 'süreç ölür', dead: 'ölüm', silent: 'plan susuyor', clash: 'plan çelişiyor', parted: 'kod ayrılıyor', broken: (x: string) => `bozulan: ${x}` }, short = (x: { text: string; dies: boolean }) => (x.dies ? 'ölür' : x.text)
+const SAY = { dies: 'süreç ölür', inside: 'ölüm', silent: 'plan susuyor', clash: 'plan çelişiyor', parted: 'kod ayrılıyor', broken: (x: string) => `bozulan: ${x}` }, short = (x: { text: string; dies: boolean }) => (x.dies ? 'ölür' : x.text)
 const dot = (id: number, depth: number, parent: number | null, move: unknown, bad: string[] = []) => ({ id, depth, parent, move, bad })
 const search = (more = {}) => ({
   states: 9, moves: 20, ms: 3, cut: false, layers: [{ depth: 0, states: 1, bad: 0 }, { depth: 1, states: 4, bad: 0 }, { depth: 2, states: 4, bad: 2 }],

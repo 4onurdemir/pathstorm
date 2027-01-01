@@ -20,7 +20,7 @@ const en = {
   },
   /** Both for `plan` and for `follow`. */
   steps: {
-    dies: 'The process dies and starts again', dead: 'death',
+    dies: 'The process dies and starts again', dead: 'death', inside: 'the process dies in it',
     stop: { 'after-answer': 'the process dies in the middle of it: what it does outside is done, nothing is written yet', 'after-write': 'the process dies in the middle of it: everything is written, nothing has gone out yet' },
     nothing: 'Nothing changes', answer: (a: string) => `answer: ${a}`, sentences: 'The sentences of the plan', whole: 'Show the whole storm', silent: 'The plan is silent here', clash: 'Two sentences of the plan contradict each other here', parted: 'The real code left the plan here', broken: (s: string) => `Broken promise: ${s}`, names: 'What the names of the plan file are called here',
   },
@@ -73,7 +73,7 @@ const tr: Words = {
     lostWhy: (n) => `${n} sırada araya giren, yazdığını kaybetti.`,
   },
   steps: {
-    dies: 'Süreç ölür ve yeniden başlar', dead: 'ölüm',
+    dies: 'Süreç ölür ve yeniden başlar', dead: 'ölüm', inside: 'süreç ortasında ölür',
     stop: { 'after-answer': 'süreç bunun ortasında ölür: dışarıdaki işi oldu, daha hiçbir şey yazılmadı', 'after-write': 'süreç bunun ortasında ölür: her şey yazıldı, dışarıya daha hiçbir şey gitmedi' },
     nothing: 'Hiçbir şey değişmez', answer: (a) => `cevap: ${a}`, sentences: 'Planın cümleleri', whole: 'Bütün fırtınayı göster', silent: 'Plan burada susuyor', clash: 'Planın iki cümlesi burada çelişiyor', parted: 'Gerçek kod burada plandan ayrılıyor', broken: (s) => `Bozulan söz: ${s}`, names: 'Plan dosyasındaki adların buradaki karşılığı',
   },
