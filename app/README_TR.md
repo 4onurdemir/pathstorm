@@ -38,6 +38,6 @@ Program `~/.local/bin/pathstorm` yerine, yönerge `~/.claude/skills/pathstorm` k
 - Verinin plandaki cümleyle aynı şeyi söyleyip söylemediğini bilemez. Veriyi her cümlenin altında geri okur, karşılaştırmak insana düşer.
 - `follow` iki işi tam aynı anda oynatmaz; birini durdurup ötekini sürdürür.
 - Her seferinde çıkan hatalar, hız, görünüm ve fiyat hesabı için değildir.
-- Şimdilik yalnız macOS'ta denendi.
+- Şimdilik macOS'ta ve Linux'ta (Debian, arm64) denendi.
 
 Fikirlerin kaynağı: [NOTICE.md](NOTICE.md).

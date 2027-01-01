@@ -46,6 +46,15 @@ fn Talk.ask(mut t: Talk, line: str) -> std.json.Value fails { std.sys.IoError } 
 fn Talk.call(mut t: Talk, tool: str, args: str) -> str fails { std.sys.IoError } {
     said(t.ask("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$args}}")?)
 }
+/// The same, asked again until it has ended: a busy computer can need longer than this server waits, even for a small command.
+fn Talk.whole(mut t: Talk, tool: str, args: str) -> str fails { std.sys.IoError } {
+    let text = t.call(tool, args)?
+    for _ in 0..100 {
+        if !text.starts_with("STILL RUNNING") { break }
+        text = t.call("more", "{\"id\":\"${text.split("id \"")[1].split("\"")[0]}\"}")?
+    }
+    text
+}
 
 /// The text of a tool's answer, with "!" in front when the call failed.
 fn said(m: std.json.Value) -> str {
@@ -99,19 +108,19 @@ fn converse(mut t: Talk, dir: str) needs { std.sys.Fs, std.test.Asserts } fails 
         ("plan", "{\"plan\":\"p\",\"lang\":\"xx\"}", "cannot be"), ("follow", "{\"follow\":\"none.json\"}", ""), ("holds", "{\"settings\":\"none.json\"}", ""), ("holds", "{\"init\":\"cobol\"}", "cannot be"),
         ("open", "{\"result\":\"nothing\"}", "There is no result"), ("pick", "{\"answers\":\"fix\"}", "has to be an object"), ("more", "{}", "no answer with this number"), ("more", "{\"id\":\"999\"}", "no answer with this number"),
     ] {
-        let text = t.call(tool, args)?
+        let text = t.whole(tool, args)?
         assert "$tool $args ${text.starts_with("!") && text.contains(says)}" == "$tool $args true"
     }
     // A file that looks like a flag is a file.
-    assert t.call("plan", "{\"plan\":\"--init\"}")?.contains("--init cannot be used")
+    assert t.whole("plan", "{\"plan\":\"--init\"}")?.contains("--init cannot be used")
     assert !pathstorm.cli.there("$work/plan.json")
 
-    assert t.call("pick", "{}")?.contains("[order]")
-    assert t.call("pick", "{\"answers\":{\"work\":{}},\"lang\":\"tr\"}")?.starts_with("[exit 4] EKSİK")
-    assert t.call("plan", "{\"init\":true}")?.starts_with("[exit 0] Written")
-    assert t.call("plan", "{\"plan\":\"plan.json\"}")?.starts_with("[exit 0]")
-    assert t.call("plan", "{\"plan\":\"plan.json\",\"status\":true,\"long\":false,\"init\":null}")?.starts_with("[exit 0]")
-    let page = t.call("open", "{}")?
+    assert t.whole("pick", "{}")?.contains("[order]")
+    assert t.whole("pick", "{\"answers\":{\"work\":{}},\"lang\":\"tr\"}")?.starts_with("[exit 4] EKSİK")
+    assert t.whole("plan", "{\"init\":true}")?.starts_with("[exit 0] Written")
+    assert t.whole("plan", "{\"plan\":\"plan.json\"}")?.starts_with("[exit 0]")
+    assert t.whole("plan", "{\"plan\":\"plan.json\",\"status\":true,\"long\":false,\"init\":null}")?.starts_with("[exit 0]")
+    let page = t.whole("open", "{}")?
     assert page.contains("$work/.pathstorm/results/plan-") || page.contains("/work/.pathstorm/results/plan-")
     assert pathstorm.cli.there(page.split("Page: ")[1])
 

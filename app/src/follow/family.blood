@@ -16,16 +16,22 @@ priv fn kill_group(pid: u64) needs { Groups } {
     if std.os.target() is .Linux | .MacOs { let _ = Groups.signal(-pid.to_i32(), SIGKILL) ?? 0 }
 }
 /// Anything that is left of the group, a process that nobody has asked about yet included.
-priv fn group_is_there(pid: u64) -> bool needs { Groups } {
-    if std.os.target() is .Linux | .MacOs { try { let _ = Groups.signal(-pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH } }
-    else { false }
+priv fn group_is_there(pid: u64) -> bool needs { std.sys.Fs, Groups } {
+    if !(std.os.target() is .Linux | .MacOs) { return false }
+    let there = try { let _ = Groups.signal(-pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+    if !there || !(std.os.target() is .Linux) { return there }
+    // Without a list nobody can say that they have ended.
+    let all = linux_rows("").filter { p => p.group == pid }
+    all.is_empty() || all.any { p => !p.ended }
 }
-priv fn is_alive(pid: u64) -> bool needs { std.sys.Process } {
-    try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+priv fn is_alive(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let there = try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+    there && !(std.os.target() is .Linux && has_ended(linux_stat("$pid")))
 }
 
+/// `ended`: it is dead and nobody has buried it. In a container whose first process only sleeps, what has lost its parent stays like that for ever.
 @derive(Copy)
-priv struct Row { pid: u64, parent: u64, marked: bool }
+priv struct Row { pid: u64, parent: u64, marked: bool, group: u64 = 0, ended: bool = false }
 
 /// The driver, all that descends from it, and all that carries its mark. On other systems than Linux and macOS nothing is known.
 priv fn family_of(pid: u64, mark: str) -> Vec<u64> needs { std.sys.Fs, std.sys.Process } {
@@ -38,17 +44,25 @@ priv fn family_of(pid: u64, mark: str) -> Vec<u64> needs { std.sys.Fs, std.sys.P
     }
     ours
 }
+/// State, parent, group and so on. Empty: there is no such process.
+priv fn linux_stat(pid: str) -> Vec<str> needs { std.sys.Fs } {
+    // The name of the program stands before them in brackets and can hold anything.
+    let parts = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/$pid/stat") ?? []).split(")")
+    let fields = parts[parts.len() - 1].trim().split(" ")
+    if fields.len() < 3 { return [] }
+    fields
+}
+priv fn has_ended(stat: Vec<str>) -> bool { !stat.is_empty() && (stat[0] == "Z" || stat[0] == "X") }
+/// `mark`: empty if nobody asks for it.
 priv fn linux_rows(mark: str) -> Vec<Row> needs { std.sys.Fs } {
     let rows: Vec<Row> = []
     for e in std.sys.Fs.list("/proc") ?? [] {
         let pid = std.num.parse_u64(e.name) ?? 0
-        let stat = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${e.name}/stat") ?? [])
-        if pid == 0 || stat.is_empty() { continue }
-        // The name of the program stands in brackets and can hold anything.
-        let rest = stat.split(")")
-        let fields = rest[rest.len() - 1].trim().split(" ")
-        let marked = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${e.name}/environ") ?? []).split("\0").contains(mark)
-        rows.push(Row { pid, parent: if fields.len() > 1 { std.num.parse_u64(fields[1]) ?? 0 } else { 0 }, marked })
+        if pid == 0 { continue }
+        let stat = linux_stat(e.name)
+        if stat.is_empty() { continue }
+        let marked = !mark.is_empty() && std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${e.name}/environ") ?? []).split("\0").contains(mark)
+        rows.push(Row { pid, parent: std.num.parse_u64(stat[1]) ?? 0, marked, group: std.num.parse_u64(stat[2]) ?? 0, ended: has_ended(stat) })
     }
     rows
 }

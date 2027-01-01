@@ -32,7 +32,11 @@ function said(string $line): bool { return in_array($line, file(EVIDENCE, FILE_I
 class Db
 {
     public PDO $pdo;
-    public function __construct() { $this->pdo = new PDO('sqlite:'.TMP.'/shop.db', options: [PDO::ATTR_TIMEOUT => 5]); }
+    public function __construct()
+    {
+        if (!extension_loaded('pdo_sqlite')) throw new Exception('this PHP has no SQLite, which the sample needs: the extension pdo_sqlite is missing (Debian and Ubuntu: apt install php-sqlite3)');
+        $this->pdo = new PDO('sqlite:'.TMP.'/shop.db', options: [PDO::ATTR_TIMEOUT => 5]);
+    }
     public function value(string $sql, ...$values) { $s = $this->pdo->prepare($sql); $s->execute($values); return $s->fetchColumn(); }
     public function run(string $sql, ...$values): void
     {

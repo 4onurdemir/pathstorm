@@ -40,6 +40,6 @@ The program goes to `~/.local/bin/pathstorm`, the guide to `~/.claude/skills/pat
 - It cannot know whether the data says the same as the sentences of the plan. It reads the data back below each sentence; a person has to compare.
 - `follow` never plays two things at exactly the same moment; it holds one still while the other goes on.
 - It is not for bugs that happen every time, for speed, looks or prices.
-- Tried on macOS only so far.
+- Tried on macOS and on Linux (Debian, arm64) so far.
 
 Where the ideas come from: [NOTICE.md](NOTICE.md).

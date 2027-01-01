@@ -20,3 +20,23 @@ test "a driver answers, stands still, is really killed, and what it wrote stays"
     }
 }
 fn let_go(move d: Driver) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } { let _ = Driver.kill(move d, []) }
+/// Asked again for a moment, because it takes one to end.
+fn dies_soon(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } {
+    for _ in 0..100 {
+        if !is_alive(pid) && !group_is_there(pid) { return true }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    false
+}
+/// launchd buries whatever has lost its parent, so on macOS nothing stays like this.
+@target(os: "linux")
+test "a process that has ended and that nobody has buried is dead" {
+    provide { std.sys.Host, Groups } {
+        // In a container whose first process only sleeps, what has lost its parent stays like this for ever.
+        let child = std.sys.spawn_io(std.sys.shell_command("exit 0"), std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+        let dead = dies_soon(child.pid().to_u64())
+        std.sys.IoChild.abort(move child)
+        assert dead
+        assert is_alive(std.sys.Process.pid().to_u64())
+    }
+}
