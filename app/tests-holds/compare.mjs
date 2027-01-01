@@ -20,7 +20,11 @@ const programs = { ts: [process.execPath, '--disable-warning=ExperimentalWarning
 const MEANT = [
   // 0.5 asks after the work of every second writer. The old tests do not speak of it, so here each of these orders has a reason (`withReason`).
   [/,"mayLose":"[^"]*"/g, ''], [/\n- [\w.-]+: (whoever comes in between may lose what it wrote|araya giren, yazdığını kaybedebilir): [^\n]*/g, ''],
-  [/, "mayLose"(?=\])/g, ''],
+  [/(Ruled out by the author|Testi yazan "olamaz")[^\n]*\n\n/g, ''],
+  // The tests that --init writes do speak of it.
+  [/,"theirs":"[^"]*"/g, ''], [/,"theirs [^"]*"/g, ''], [/; theirs [^;\n]*/g, ''], [/\n +theirs [^\n]*/g, ''],
+  // 0.5 keeps a stamp of every file a result stands on, and takes the verdict away when one of them changes.
+  [/,"files":\{("[^"]*":"([0-9a-f]{64}|gone)",?)*\}/g, ''],
   // The reason comes from the JSON reader of the language; the file and the exit code are the same.
   [/(is not valid JSON: ).*?(?="\}|$)/gs, '$1<reader>'],
   // `--help` belongs to the command line, which adds it behind this message.
@@ -63,7 +67,7 @@ async function given(program, scenario, modes) {
       const text = readFileSync(join(dir, '.pathstorm/holds', `${id}.json`), 'utf8'), record = loadHolds(join(dir, '.pathstorm'), id), n = Object.keys(out).length
       out[`record ${n}`] = plain(text, dir); out[`doors ${n}`] = record ? plain(JSON.stringify(doorsOf(record)), dir) : 'not readable'
     }
-    if (scenario.files) for (const f of tree(dir)) out[`file ${f.slice(dir.length)}`] = plain(readFileSync(f, 'utf8'), dir)
+    if (scenario.files) for (const f of tree(dir)) out[`file ${f.slice(dir.length)}`] = plain(readFileSync(f, 'utf8'), dir).split('\n').filter((l) => l.trim() && !/\bbetween\b|'between'|turned away|"theirs /.test(l)).join('\n')
   } finally { rmSync(dir, { recursive: true, force: true }) }
   return out
 }
@@ -107,8 +111,10 @@ await Promise.all(Array.from({ length: Number(process.env.COMPARE_JOBS ?? 2) }, 
 }))
 // The part of the help that an agent copies from.
 if (part === '' || part === 'help') {
-  const { COMMANDS } = await import('../../src/cli/registry.ts'), text = (s) => s.trim().replace(/(How to write the test: ).*$/, '$1<GUIDE>')
-  if (text(COMMANDS.holds.more) === text((await run([door, '--help'], tmpdir(), process.env)).stdout)) same++; else { different.push('help'); console.log('DIFFERENT help') }
+  // 0.5 says more; what 0.4.0 promised about the test is still there, line by line.
+  const { COMMANDS } = await import('../../src/cli/registry.ts'), now = (await run([door, '--help'], tmpdir(), process.env)).stdout.split('\n')
+  const gone = COMMANDS.holds.more.split('\n\n').slice(1, -1).join('\n').split('\n').filter((l) => !now.includes(l))
+  if (!gone.length) same++; else { different.push('help'); console.log('DIFFERENT help', gone) }
 }
 console.log(`${same} of ${same + different.length} scenarios the same (${values} texts compared)${different.length ? `; different: ${different.join(' | ')}` : ''}`)
 process.exitCode = different.length ? 1 : 0

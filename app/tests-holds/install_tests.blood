@@ -1,0 +1,12 @@
+/// tools/install.sh in a home folder of its own; what is checked stands in install_test.sh.
+namespace pathstorm.holds
+
+@timeout(ms: 180000)
+test "install.sh loses nothing that was there before, wherever it is stopped" {
+    provide { std.sys.Host } {
+        if std.os.windows() { return }
+        let r = std.sys.Process.run_status(std.sys.shell_command("QUICK=1 sh tests-holds/install_test.sh 2>/dev/null"))?
+        if r.status is .Code { code: 0 } { return }
+        std.r#test.assert_eq("install_test.sh", r.stdout, "0 wrong")
+    }
+}

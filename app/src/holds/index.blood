@@ -25,7 +25,7 @@ pub fn holds_command(args: Vec<str>, folder: str, lang: str) -> Outcome needs { 
         play(project, std.path.join(here, given), given, asked.only, l)?
     } catch {
         Misused { message } | BadSettings { message } => failed(2, message),
-        Stopped { signal } => failed((128 + signal.number()).to_u8(), "stopped"),
+        Stopped { signal } => failed((128 + signal.number()).to_u8(), say(l, "Stopped. There is no result, and nothing was left behind.", "Durduruldu. Sonuç yok, geride bir şey kalmadı.")),
         Trouble { message } => failed(5, message),
         std.sys.IoError { path, kind } => failed(5, "$path: $kind"),
     }

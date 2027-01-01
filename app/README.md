@@ -29,8 +29,10 @@ Needs Blood 0.0.28 to build; the finished program is one file and needs nothing.
 
 ```sh
 blood test && blood build --release -o pathstorm
-tools/install.sh pathstorm          # shows what it does; --undo takes it back
+tools/install.sh ./pathstorm        # shows what it does and asks first
 ```
+
+The program goes to `~/.local/bin/pathstorm`, the guide to `~/.claude/skills/pathstorm`. What was there before is kept, and `tools/install.sh --undo` brings it back, also after an installation that was interrupted. The settings of your agent are not touched: the last line it prints is the one command that offers the program to Claude Code as tools.
 
 ## What it does not promise
 

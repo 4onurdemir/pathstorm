@@ -75,7 +75,8 @@ function withSettings(seed) {
   return { words: ['holds.json'], make: (dir) => { plays(chance(seed + 7), dir, [base.breaking, ...base.neighbours, { id: 'charged', kind: 'twice' }, { id: 'x', kind: 'twice' }]); write(join(dir, 'holds.json'), JSON.stringify(s)) } }
 }
 
-const NAMES = ['src/a.ts', 'src/b.test.ts', 'src/b.spec.JS', 'src/tests/c.ts', 'src/test.py', 'src/Tests/d.php', 'src/latest.php', 'vendor/e.php', 'x/build/f.go', 'src/g.d.ts', 'db/schema.rb', 'src/schema.old.ts', 'src/structure.sql', 'src/h.SQL', 'migrations/i.sql', 'src/j.txt', 'src/k', 'src/my-test.ts', 'src/contest.ts', 'src/seeders/l.php', 'src/seeder/m.php', '.git2/n.ts', 'src/o.vue', 'src/pay.mjs', 'docs/p.sh', 'src/example/q.kt', 'src/ü.py']
+/** Not among them: src/pay.mjs, which the settings speak of. 0.5 looks at its other functions, 0.4.0 does not (units_tests.blood). */
+const NAMES = ['src/a.ts', 'src/b.test.ts', 'src/b.spec.JS', 'src/tests/c.ts', 'src/test.py', 'src/Tests/d.php', 'src/latest.php', 'vendor/e.php', 'x/build/f.go', 'src/g.d.ts', 'db/schema.rb', 'src/schema.old.ts', 'src/structure.sql', 'src/h.SQL', 'migrations/i.sql', 'src/j.txt', 'src/k', 'src/my-test.ts', 'src/contest.ts', 'src/seeders/l.php', 'src/seeder/m.php', '.git2/n.ts', 'src/o.vue', 'docs/p.sh', 'src/example/q.kt', 'src/ü.py']
 const WORDS = ['charge', 'Charge', 'CHARGE', 'charges', 'my_charge', 'charge_id', 'recharge', 'charge2', 'Ödeme', 'ÖDEME', 'ödeme', 'x', '=', '(', ')', ' ', ' ', '\t', '.', '->', '::', 'save', '.save(', '.save', '->update (', '::create', '.Insert!', '.write?', '.saved(', '.saving,', '.delete;', 'INSERT', 'into', 'INSERT INTO', 'insert\tinto', 'update', 'UPDATED', 'delete from', 'deletefrom', 'delete', 'truncate', 'upsert', 'replace into', 'merge', 'lease_until', 'locked_at', 'MAX_RETRIES', 'retryable', 'retry', 'webhookUrl', 'timeout', 'callback', 'ttl', 'é']
 function withCode(seed) {
   const r = chance(seed), line = () => Array.from({ length: r.below(7) }, () => r.pick(WORDS) + (r.often(0.4) ? ' ' : '')).join('')
@@ -84,7 +85,7 @@ function withCode(seed) {
   const data = r.often(0.5) ? ['charge'] : ['ödeme', 'charge_id']
   return { words: ['holds.json', '--only', 'overlap'], make: (dir) => {
     plays(chance(seed + 7), dir, [base.breaking])
-    for (const [f, text] of Object.entries(files)) write(join(dir, 'new', f), f === 'src/pay.mjs' ? `1\n2\n3\n4\n${text}` : text)
+    for (const [f, text] of Object.entries(files)) write(join(dir, 'new', f), text)
     write(join(dir, 'holds.json'), JSON.stringify({ ...base, command: 'sh test/play.sh', new: 'new', data, notWriters }))
   } }
 }

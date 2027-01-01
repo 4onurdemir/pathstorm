@@ -31,6 +31,8 @@
 }
 ```
 
+This is a piece, so it gives HOLE. The whole example is what `pathstorm plan --init` writes. It has a second promise, "in the end no payment is left that was asked for and never finished" (`"when": "InTheEnd", "never": { "order": "Asked" }`): with P3 alone nobody would notice if AC2 were missing, and the answer would be UNSURE.
+
 - **`status`**: when the entry applies. A value, a list of values, `{ "not": ... }`, or `{ "as": "other" }` (the same as another fact now).
 - **`next`**: what changes. A value, `{ "as": "other" }`, or `{ "after": "taken" }` (the value after the present one). In notes also `{ "said": "part" }`.
 - **Every situation needs an entry**, also "nothing happens" (an entry without `response` and `next`). That is how the tool finds what the plan forgot. Do not fill holes with "nothing happens" to make them go away; ask whether that is what the plan says.

@@ -7,7 +7,7 @@ Ask the user once, and only this, if neither the code nor the request tells it: 
 ## 1. Read before you test
 
 1. **The difference.** Read the fix (`git diff`), and what it replaced.
-2. **What must not happen.** One sentence about results a person would notice: "one order is charged twice". Not "the lock is held".
+2. **What must not happen.** One sentence about results a person would notice: "one order is charged twice". Not "the lock is held". And beside it: **who else writes this data, what do they write, and who would notice if it got lost?** The money can be right while the text an editor typed by hand, a new address or a cancel is gone. Each of them is a writer with an order of its own (4).
 3. **Every path that writes the same data.** Search the whole project for the table, the model and the file: other endpoints, workers, scheduled commands, webhooks, admin pages, scripts, imports. Note `file:line` for each. Fixes most often fail here: one path got the lock, the others did not.
 4. **Every lasting write of the repaired path**, in order: rows, files, messages, calls to outside services. Between any two of them the process can die.
 
@@ -25,7 +25,7 @@ Write one test program in the project's own language that plays an order by its 
 
 `pathstorm holds --help` prints a complete settings file and all lines of evidence. Put the settings beside the test, for example `tests/holds/<name>.json`:
 
-- `old` and `new`: a commit or a folder. Not committed yet: `"old": "HEAD", "new": "."`.
+- `old` and `new`: a commit or a folder. Not committed yet: `"old": "HEAD", "new": "."`. Once the fix is committed, `HEAD` is the new code: write the number of the old commit there.
 - `carry`: the test and installed packages, copied into the old code. Never the repaired files.
 - `breaking`: the order from the bug report. It must be red on the old code for the reason in your sentence, and green on the new code.
 
@@ -45,7 +45,7 @@ Go through all seven, on the **new** code. For each one add an order, or write w
 |---|---|---|
 | `dies` | killed right behind a write, then started again; one order for **each** write | Who comes back, and what does it find? Is it done twice, or never? |
 | `twice` | the same job, click or message comes again, during the first and after it | What recognises the second one? |
-| `second-writer` | another path writes while the first stands still; one order for **each** writer | Does it take the same lock? Does the first one write over it? |
+| `second-writer` | another path writes while the first stands still; one order for **each** writer | Does it take the same lock? Is what it wrote still there when the first one has gone on? |
 | `expires` | lock, lease or claim runs out while the first still works | Can the first one still write when it goes on? |
 | `exhausted` | the last allowed try fails | Who knows about it? Is the work lost silently? |
 | `late` | the answer arrives after the timeout, the cancel or the retry | Is it applied to something that has moved on? |
@@ -54,6 +54,8 @@ Go through all seven, on the **new** code. For each one add an order, or write w
 Think of the order that would hurt **this** fix most and play it first. A fix that adds a lock: die while holding it, let it run out. A fix that adds a status: die right after it is set. A fix that adds a retry: the first try succeeded, only its answer was lost. A fix that moves a write: die between the old and the new place.
 
 At the end of every order the test says two things: did the rule hold, and **was the work done**. A fix that never charges twice because it no longer charges at all has not held.
+
+At the end of every `second-writer` order it says a third: **is the work of the other one still there?** (`theirs kept`, `theirs refused`, `theirs lost`, see [orders.md](orders.md)). Read what that one wrote, not your own result. Without this line the order does not count; a loss counts like a broken rule. If it is right that it gets lost, because a cancel or a newer version replaces it, write the reason into `mayLose` of this order; it stands in the result. For `late` and `expires` the line is not asked for, but write it when somebody else decided something in between: does the late answer undo the cancel?
 
 **Too many orders to choose from by hand?** Then the repair needs a plan: write a small one ([plan.md](plan.md)), and play the orders that break it here.
 
@@ -65,13 +67,15 @@ pathstorm holds tests/holds/pay.json
 
 - **HELD** (exit 0): the breaking order is red on the old code and green on the new, and the important neighbours were tried and held.
 - **DID NOT HOLD** (exit 1): the shortest order that breaks it is at the top, with its command. Repair the code for that order, keep the order in the test, and run **everything** again, because a repair can open the order beside it. After the third failed repair, stop patching: say what the design cannot do and propose another one: section 2, or a `plan`.
-- **UNKNOWN** (exit 4): it says why: the old code was not shown to break, an important neighbour was not tried, runs differ, a writer is on no list. Remove the reason. If you cannot, say "I do not know whether it holds", and why.
+- **UNKNOWN** (exit 4): it says why: the old code was not shown to break, an important neighbour was not tried, the test does not say what became of the other one's work, runs differ, a writer is on no list, a file changed while the orders were played (do not edit the project while it runs). Remove the reason. If you cannot, say "I do not know whether it holds", and why.
+
+Exit 2: something in the settings is wrong, and nothing ran. Exit 130: stopped by Ctrl-C, no result.
 
 The answer also says whether an order went wrong on the old code too (the fix does not reach it) or only since the fix (the fix made it). Tell the user which. If an order can be closed only by a decision of the user, for example a second mail now and then or a lost one, say so and let the user choose; the verdict stays what it is.
 
 If a red order looks wrong to you, check the test first: does it use the code as the program does? Is the control run (`PATHSTORM_CALM=1`) green? Then decide, with `file:line`.
 
-"Seems to write the same data" is found by words. Look at each line: a writer goes into `writers` with an order of its own, anything else into `notWriters` with the reason.
+"Seems to write the same data" is found by words. Look at each line: a writer goes into `writers` with an order of its own, anything else into `notWriters` with the reason. In a file you have named, it shows the other functions that seem to write; `"src/pay.ts:58": "..."` speaks of the one function around that line.
 
 ## 6. Tell the user
 
@@ -84,6 +88,8 @@ In this order, short:
 5. If it did not hold: the shortest order as numbered steps, and what you did about it.
 
 The last line of `holds` names a command, `pathstorm open <run>`. Run it once, at the end, and give the user the address. The page is filled by the tool; write nothing for it.
+
+A result belongs to the files it was made from. When the repaired code, the test or the settings change, the page says UNKNOWN; run `holds` again before you repeat an old verdict.
 
 Leave the test in the project. If the user only asked for a review, change no code: hand over the verdict, the order and the test.
 
