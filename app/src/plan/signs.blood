@@ -161,7 +161,7 @@ priv fn unplaced(p: PlanFile, doc: PlanDoc) -> Vec<Source> {
     let found: Vec<Source> = []
     for s in signs {
         let prefix = letters_of(s.number)
-        let used = match prefix { "AC" => rules.clone(), "P" => promises.clone(), _ => anywhere.clone() }
+        let used: view Vec<(str, u64)> = match prefix { "AC" => rules, "P" => promises, _ => anywhere }
         if prefix != "AC" && prefix != "P" && !anywhere.any({ x => letters_of(x.0) == prefix }) { continue }
         if used.contains((s.number.clone(), s.line)) || found.any({ x => x.number == s.number && (x.line == s.line || s.standing != .Begins) }) { continue }
         let known = used.any({ x => x.0 == s.number })

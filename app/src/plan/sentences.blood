@@ -77,8 +77,14 @@ priv fn second_sentence(s: Source) -> Sentence { both("${s.number} begins anothe
 priv fn unplaced_sentence(s: Source) -> Sentence { both("no rule and no promise in the data comes from ${s.number} (line ${s.line}), so nobody tried this sentence", "veride ${s.number} (satır ${s.line}) cümlesinden gelen bir kural ya da söz yok, yani bu cümle denenmedi") }
 priv fn differs(what: str) -> Sentence { both("$what gave another result when it was played a second time", "$what ikinci kez oynatılınca başka sonuç verdi") }
 
-/// What the two give differently.
-pub fn Numbers.about(n: Numbers, about: About) -> Sentence {
+/// What the two give differently, and where both stand in the plan file: two entries for one sentence are often only written twice.
+pub fn Numbers.told(n: Numbers, c: Clash) -> Sentence {
+    let (one, other) = match c.about { .Note(_) => ("notes[${c.one}]", "notes[${c.other}]"), .Response => ("cases[${c.one}]", "cases[${c.other}]"), _ => (n.place_of_rule(c.one), n.place_of_rule(c.other)) }
+    let what = n.about(c.about)
+    both("${what.en} ($one and $other)", "${what.tr} ($one ve $other)")
+}
+priv fn Numbers.place_of_rule(n: Numbers, rule: u64) -> str { let r = n.rules[rule]; if r.criterion.is_none() { "others[${r.entry}]" } else { "flows[${r.flow}].entries[${r.entry}]" } }
+priv fn Numbers.about(n: Numbers, about: About) -> Sentence {
     match about {
         .Happens => both("one says that nothing happens, the other one says that something does", "biri hiçbir şey olmaz diyor, öteki bir şey olur diyor"),
         .Form => both("they give two different answers", "iki ayrı cevap veriyorlar"),

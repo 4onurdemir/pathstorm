@@ -13,7 +13,7 @@ pub fn pick(file: Option<str>, project: pathstorm.cli.Project, lang: pathstorm.p
     let text = try {
         if name == "-" { std.sys.Stdio.read_all_bytes(LONGEST)?.to_str()? } else { std.sys.Fs.read_text(name)? }
     } catch {
-        std.sys.IoError { kind, .. } => { return pathstorm.cli.Outcome { code: pathstorm.cli.USAGE, text: "$name: ${kind.message()}" } },
+        std.sys.IoError { kind, .. } => { return pathstorm.cli.Outcome { code: pathstorm.cli.USAGE, text: "$name: ${pathstorm.plan.io_text(kind, lang)}" } },
         std.Malformed { .. } => { return pathstorm.cli.Outcome { code: pathstorm.cli.USAGE, text: lang.say("$name is not a text file", "$name bir metin dosyası değil") } },
     }
     judge(text, project, lang)

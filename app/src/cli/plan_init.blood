@@ -12,7 +12,7 @@ fn plan_init(file: str, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs
         std.sys.Fs.make_dir_all(folder_of(data))?
         std.sys.write_text(doc, "${lang.say(WORDS_EN, WORDS_TR)}\n")?
         std.sys.write_text(data, PLAN.replace("plan.md", doc_name))?
-    } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+    } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" } } }
     let json = Writing.new()
     json.texts("files", [doc.clone(), data.clone()])
     let text = lang.say(

@@ -77,7 +77,7 @@ fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome
     let id = match keep_result(project, words.command, file, done) {
         .Ok(id) => id.clone(),
         .Err(e) => {
-            let why = lang.say("This result could not be kept (${e.path}: ${e.kind.message()}), so --status and open know nothing of it.", "Bu sonuç saklanamadı (${e.path}: ${e.kind.message()}); --status ve open ondan habersiz.")
+            let why = lang.say("This result could not be kept (${e.path}: ${pathstorm.plan.io_text(e.kind, lang)}), so --status and open know nothing of it.", "Bu sonuç saklanamadı (${e.path}: ${pathstorm.plan.io_text(e.kind, lang)}); --status ve open ondan habersiz.")
             return Outcome { code: done.code, text: "${done.text}\n\n$why", json: with_first(done.json, "notKept", why) }
         },
     }

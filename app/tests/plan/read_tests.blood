@@ -102,6 +102,14 @@ test "a text that is no JSON is refused with its line" {
     assert found == ["no JSON: line 3 needs a key in quotes, or no comma in front of the }"]
     assert (try { let _ = plan_from("[]")?; [] } catch { BadPlan { mistakes } => mistakes })[0] == "the plan: an object is needed, not []"
 }
+test "a broken file is told in Turkish without a word of English in it" {
+    for text in ["", "{", "{\"a\"", "{\"a\":}", "{\"a\":1", "{\"a\":1,}", "{\"a\":1 \"b\":2}", "[1 2]", "[1,]", "{\"a\":\"\\x\"}", "{\"a\":\"x", "{\"a\":1} x", "nul", "{a:1}", std.text.repeat("[", 3000)] {
+        let .Err(wrong) = parsed(text) else { continue }
+        for w in wrong { for english in [" or ", "value", " end", " of ", "input", "level", "key"] { std.test.assert_msg(!w.tr.contains(english), "$text: ${w.tr}") } }
+        assert wrong[0].en != wrong[0].tr
+    }
+    for kind in [std.sys.IoKind.NotFound, .Denied, .NotPermitted, .IsDir, .NotDir, .Exists, .TimedOut, .Invalid] { assert io_text(kind, .Tr) != io_text(kind, .En) && io_text(kind, .En) == kind.message() }
+}
 test "a mark at the beginning of the file that no editor shows is no mistake" {
     let p = plan_from("\u{FEFF}${RIGHT.replace("'", "\"")}")?
     assert p.name == "bell"
@@ -132,7 +140,7 @@ test "a numbered sentence that nothing comes from is found, in every usual way t
 }
 priv fn quote(words: str) -> str { sentence_of(Source { number: "AC1", line: 1 }, PlanDoc.of(words)) }
 /// The numbers that nobody tries, if this stands below the plan in words.
-priv fn open_with(more: str) -> str needs { std.test.Asserts } fails { BadPlan } { std.text.join([s.number.clone() for s in unplaced(bell_plan()?, PlanDoc.of("$BELL_LINES\n$more"))], " ") }
+priv fn open_with(more: str) -> str fails { BadPlan } { std.text.join([s.number.clone() for s in unplaced(bell_plan()?, PlanDoc.of("$BELL_LINES\n$more"))], " ") }
 
 test "a sentence that nobody tries is found in every way that people write its number" {
     for line in ["- **P4** x", "- P4: x", "- [ ] **P4** x", "- [ ] P4: x", "* [x] **P4** x", "P4: x", "P4 - x", "P4. x", "P4 Given x", "(P4) x", "- [P4] x", "- `P4` x", "- <b>P4</b> x", "<li><strong>P4</strong> x</li>", "- **P 4** x", "- P-4: x", "- P#4 x", "- ***P4*** x", "- _P4_ x",

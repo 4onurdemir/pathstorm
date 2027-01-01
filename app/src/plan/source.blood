@@ -10,7 +10,7 @@ pub fn PlanDoc.read(plan: PlanFile, folder: str) -> PlanDoc needs { std.sys.Fs }
 }
 priv fn doc_at(plan: PlanFile, folder: str) -> Result<PlanDoc, Sentence> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(std.path.join(folder, plan.doc)) catch {
-        std.sys.IoError { kind, .. } => return .Err(placed("doc", "nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan", "${plan.doc} okunamıyor (${why_unread(kind)}), yani veri planla karşılaştırılamıyor")),
+        std.sys.IoError { kind, .. } => return .Err(placed("doc", "nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan", "${plan.doc} okunamıyor (${io_text(kind, .Tr)}), yani veri planla karşılaştırılamıyor")),
         std.Malformed { .. } => return .Err(placed("doc", "${plan.doc} is no UTF-8 text", "${plan.doc} UTF-8 bir metin değil")),
     }
     .Ok(PlanDoc { text })

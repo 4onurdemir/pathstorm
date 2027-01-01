@@ -114,3 +114,31 @@ test "a step of others that stops at the end of a list stands there with the val
         assert r.assumed.any({ a => a.en.contains("happens no more once") })
     }
 }
+
+// ---------- Two entries that the plan never meant to be two
+
+test "two entries that come from one sentence are a mistake of the data, and the text says where both stand" {
+    provide { std.sys.SystemFs } {
+        let p = found("quiet")?
+        // The agent wrote what happens outside a second time, in another way.
+        p.others.push(Entry { step: "WorkerRuns", status: [], next: [], source: p.others[0].source.clone() })
+        let r = judged(p)?
+        assert r.word == .Disagree || r.findings.any({ f => f is .Disagree { .. } })
+        let doc = PlanDoc.read(p, folder("found")?)?
+        let text = plan_text(r, p, doc, .En, false)
+        assert text.contains("(both come from this sentence)")
+        assert text.contains("(others[0] and others[1])") && text.contains("(others[1] and flows[1].entries[0])")
+        assert text.contains("The plan says this only once, so look at the data first.") && !text.contains("which one is right?")
+        assert plan_text(r, p, doc, .Tr, false).contains("Plan bunu bir kez söylüyor, yani önce veriye bak.")
+    }
+}
+test "two sentences that disagree are still a question about the plan" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.flows[2].entries[1].status = []
+        // The first clash is inside AC3; this one is between AC3 and AC2.
+        p.flows[1].entries.push(Entry { step: "FirstRecords", status: [], next: [Change { name: "paid", put: .Is(.Flag(false)) }], source: p.flows[1].entries[0].source.clone() })
+        let text = plan_text(tried(p)?, p, PlanDoc.read(p, example()?)?, .En, false)
+        assert text.contains("(flows[1].entries[6] and flows[2].entries[0])") && text.contains("Question for you: which one is right?")
+    }
+}

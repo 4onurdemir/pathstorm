@@ -174,7 +174,9 @@ test "plan --init writes a plan that holds, in both languages, and never writes 
         let bad = plan_try("$dir/tr/bad.json", false, .Tr)
         assert bad.code == USAGE && bad.text.contains("kullanılamıyor. Hiçbir şey denenmedi.")
         assert bad.text.contains("- steps[0].source: pay.md dosyasının 4. satırında \"AC1\" geçmiyor; geçtiği satır: 3")
-        assert plan_try("$dir/none.json", false, .Tr).text.contains("böyle bir dosya yok")
+        assert plan_try("$dir/none.json", false, .Tr).text.contains("böyle bir dosya ya da klasör yok")
+        assert plan_try(dir, false, .Tr).text.contains("bir klasör")
+        assert pathstorm.pick.pick(.Some("$dir/none.json"), Project { root: dir.clone() }, .Tr).text.contains("böyle bir dosya ya da klasör yok")
     }? }
 }
 

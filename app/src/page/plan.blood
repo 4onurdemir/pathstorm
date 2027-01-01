@@ -101,7 +101,7 @@ fn Telling.finding(s: Telling, f: pathstorm.plan.Finding) -> Vec<Block> {
             steps.push(s.last_step(move_, at, []))
             [
                 .Sides {
-                    title: lang.say("Two sentences that do not fit together", "Birbirini tutmayan iki cümle"), lead: about.text(lang)
+                    title: if first == second { lang.say("One sentence, written down in two ways", "İki ayrı biçimde yazılmış bir cümle") } else { lang.say("Two sentences that do not fit together", "Birbirini tutmayan iki cümle") }, lead: about.text(lang)
                     left: lang.say("One sentence", "Bir cümle"), right: lang.say("The other", "Öteki")
                     rows: [Row { what: "", left: s.source(first), right: s.source(second), bad: true }]
                 },

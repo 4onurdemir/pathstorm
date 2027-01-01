@@ -81,7 +81,7 @@ priv fn World.findings(mut w: World, n: Numbers, p: Product, e: Exam, limit: u64
             if known.contains((step, clash)) { continue }
             known.push((step, clash))
             let (first, second) = n.sources_of(clash)
-            all.push(.Disagree { move_: move_of(n, c.act), way: w.turns(n, p, start, e.walk.way(c.at)).0, at: w.situation_at(n, e.walk.list[c.at]), first, second, about: n.about(clash.about) })
+            all.push(.Disagree { move_: move_of(n, c.act), way: w.turns(n, p, start, e.walk.way(c.at)).0, at: w.situation_at(n, e.walk.list[c.at]), first, second, about: n.told(clash) })
         }
     }
     if e.circle is .Some(c) {

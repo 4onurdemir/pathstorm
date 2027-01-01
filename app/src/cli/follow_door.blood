@@ -23,7 +23,7 @@ fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.
         pathstorm.follow.BadFollow { mistakes } => refused(file, mistakes, lang)
         // No JSON object: there is no result to keep.
         pathstorm.follow.Interrupted {} => Outcome { code: UNSURE, text: lang.say("Stopped. There is no result, and nothing was left behind.", "Durduruldu. Sonuç yok, geride bir şey kalmadı."), json: "null" }
-        std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" }
     }
 }
 
@@ -89,7 +89,7 @@ fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome n
     }
     for f in files {
         let path = std.path.join(folder, f.0)
-        try { std.sys.write_text(path, f.1)? } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+        try { std.sys.write_text(path, f.1)? } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" } } }
         written.push(path)
     }
     let json = Writing.new()

@@ -72,7 +72,7 @@ pub fn language(code: Option<str>, this_project: bool, project: Project, home: s
         return Outcome { code: USAGE, text: lang.say("\"$wanted\" is not a language code. Examples: en, tr, de, pt-BR.", "\"$wanted\" bir dil kodu değil. Örnekler: en, tr, de, pt-BR.") }
     }
     let path = if this_project { project_settings(project) } else { user_settings(home) }
-    if write_settings(path, new) is .Some(bad) { return bad }
+    if write_settings(path, new, lang) is .Some(bad) { return bad }
     // From here on in that language, although it was chosen only a moment ago.
     said(new, this_project, pathstorm.plan.Lang.of(new))
 }
@@ -109,7 +109,7 @@ fn said(code: str, own: bool, lang: pathstorm.plan.Lang) -> Outcome {
 }
 
 /// Other settings in the file stay as they are.
-fn write_settings(path: str, code: str) -> Option<Outcome> needs { std.sys.Fs } {
+fn write_settings(path: str, code: str, lang: pathstorm.plan.Lang) -> Option<Outcome> needs { std.sys.Fs } {
     let old = std.json.Value.parse(std.sys.Fs.read_text(path) ?? "") ?? std.json.Value.Null
     let json = Writing.new()
     json.text("language", code)
@@ -119,5 +119,5 @@ fn write_settings(path: str, code: str) -> Option<Outcome> needs { std.sys.Fs } 
         std.sys.Fs.make_dir_all(folder_of(path))?
         std.sys.Fs.write_atomic(path, std.bytes.of_str("$text\n"))?
         .None
-    } catch { std.sys.IoError { kind, .. } => .Some(Outcome { code: BROKEN, text: "$path: ${kind.message()}" }) }
+    } catch { std.sys.IoError { kind, .. } => .Some(Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" }) }
 }

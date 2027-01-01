@@ -163,7 +163,8 @@ priv fn Say.finding(s: Say, f: Finding) -> Vec<str> {
             out.push(if when == "" { s.pick("The plan says two things about \"$step\":", "Plan \"$step\" için iki şey söylüyor:") } else { s.pick("\"$step\" happens while $when. The plan says two things about it:", "$when iken \"$step\" oluyor. Plan bunun için iki şey söylüyor:") })
             out.push("- ${s.quote(first, first.number)}${if first == second { s.pick(" (both come from this sentence)", " (ikisi de bu cümleden geliyor)") } else { "" }}")
             if first != second { out.push("- ${s.quote(second, second.number)}") }
-            out.push(s.pick("The difference: ${about.en}. Question for you: which one is right?", "Fark: ${about.tr}. Sana soru: hangisi doğru?"))
+            // One sentence can't disagree with itself. Then somebody wrote it down twice, and no question to the reader helps.
+            out.push(if first == second { s.pick("The difference: ${about.en}. The plan says this only once, so look at the data first.", "Fark: ${about.tr}. Plan bunu bir kez söylüyor, yani önce veriye bak.") } else { s.pick("The difference: ${about.en}. Question for you: which one is right?", "Fark: ${about.tr}. Sana soru: hangisi doğru?") })
         },
         .NeverEnds { circle, .. } => { out.push(s.pick("From here on it goes round and never stops:", "Buradan sonra hep aynı şey dönüyor, hiç durmuyor:")); out.append_move(s.steps(circle, way.len())) },
     }

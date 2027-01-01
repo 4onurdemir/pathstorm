@@ -18,7 +18,7 @@ pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lan
         let ignore = std.path.join(dir, ".gitignore")
         if !there(ignore) { std.sys.write_text(ignore, "*\n")? }
         std.sys.Fs.write_atomic(path, std.bytes.of_str(html))?
-    } catch { std.sys.IoError { kind, .. } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+    } catch { std.sys.IoError { kind, .. } => { return Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" } } }
 
     let json = Writing.new()
     json.text("result", stored.id)
