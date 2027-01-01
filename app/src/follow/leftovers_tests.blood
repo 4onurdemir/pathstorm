@@ -1,0 +1,38 @@
+/// After an exam nothing of it is left: no process, no port, no folder. Also when it is broken off.
+namespace pathstorm.follow
+
+/// Everything the tool puts into the temporary folder of this test.
+fn works() -> Vec<str> needs { std.sys.Fs, std.sys.Env } { [e.name.clone() for e in std.sys.Fs.list(std.sys.Env.var("TMPDIR") ?? "/tmp") ?? [] if e.name.starts_with("follow-")] }
+/// Processes whose command names this folder, which no other test has.
+fn processes(dir: str) -> str needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } { shell("/", "ps -axww -o command= | grep -F '$dir' | grep -v -e grep -e 'ps -ax' || true")? }
+
+test "a driver with a server of its own leaves no process, no port and no folder" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("left")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        let r = play_all(dir, liar("serves $dir"))?
+        assert doubts_text(r) == "" && r.word == .Same
+        let ports = std.sys.Fs.read_text("$dir/ports")?.trim().lines()
+        assert ports.len() > 5
+        // `serves` answers its own call before it writes the number, so a refusal below means: gone.
+        let asked = shell("/", "for p in ${std.text.join(ports, " ")}; do nc -z 127.0.0.1 $$p && echo open $$p; done; true")?
+        assert asked == ""
+        assert processes(dir)? == "" && works().is_empty()
+        assert std.sys.Fs.read_text("$dir/seen")?.contains("follow-")
+    }
+}
+
+test "Ctrl+C ends the exam with nothing left" {
+    provide { std.sys.Host, Groups, Clones } {
+        let tmp = std.r#test.TempDir.with_prefix("left")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        lay_out(dir, Given { seconds: 60, ..liar("interrupts $dir") })?
+        let file = "$dir/follow.json"
+        let began = std.sys.Clock.now()
+        let how = try { let r = provide { Progress.None } { follow(pay_plan(), plan_result(.Holds), pay_ways(), read_follow(file)?, file, Wish {})? }; word_text(r.word, .En) } catch { Interrupted {} => "interrupted", _ => ? }
+        assert how == "interrupted" && std.sys.Clock.now() - began < 20_000 * MS
+        assert processes(dir)? == "" && works().is_empty()
+    }
+}

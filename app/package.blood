@@ -6,4 +6,6 @@ Package {
     entry: "pathstorm.main"
     caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Scheduler, .Net]
     deps: [Dep { name: "regex", source: .Blood }]
+    // `kill`: std signals one process, and a death has to take the whole group. `clonefile`: a whole project as a copy in no time (macOS).
+    ffi: Ffi { symbols: ["kill", "clonefile"] }
 }

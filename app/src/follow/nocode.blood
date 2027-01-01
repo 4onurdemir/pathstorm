@@ -1,0 +1,123 @@
+/// Would the exam also be the same without the code? A driver can act the plan out and never call the code, or call it and not look at what it
+/// did. So in a copy of the project each file of the code is emptied once, and single lines are taken out, and the exam has to notice.
+namespace pathstorm.follow
+
+/// What a few ways say in a changed copy.
+priv enum Saw { Same, Red, Stuck(Doubt) }
+/// One of these takes at most so long, and all lines together.
+const LINE_SECONDS: u64 = 3
+const LINES_MS: u64 = 15000
+
+priv struct WithoutCode { priv files: Vec<Emptied>, priv line: LineOut, priv doubts: Vec<Doubt> }
+
+/// A short way to every step that changes something: so few moves use as much of the code as they can.
+priv fn probes_of(routes: Vec<pathstorm.plan.Route>, not_played: Vec<Reason>) -> Vec<pathstorm.plan.Route> {
+    let exits = exits_of(routes)
+    let ways: Vec<pathstorm.plan.Route> = []
+    let done: Vec<str> = []
+    for r in routes { for i in 0..r.turns.len() {
+        let t = r.turns[i]
+        if is_death(t.move_) || t.from == t.to || done.contains(t.move_.step) { continue }
+        done.push(t.move_.step.clone())
+        let way = shorter(routes, exits, r.id, r.turns.slice(0, i + 1)) ?? pathstorm.plan.Route { id: r.id.clone(), turns: r.turns.slice(0, i + 1) }
+        if !way.turns.any({ x => is_left_out(x.move_, not_played) }) { ways.push(way) }
+    } }
+    // The beginning of another way is played with it.
+    [w.clone() for w in ways if !ways.any({ x => begins(w, x) })]
+}
+priv fn begins(a: pathstorm.plan.Route, b: pathstorm.plan.Route) -> bool { a.turns.len() < b.turns.len() && b.turns.slice(0, a.turns.len()) == a.turns }
+
+/// Plays the ways until something is not as the plan says.
+priv fn look(stage: Stage, routes: Vec<pathstorm.plan.Route>) -> Saw needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let p = Player.new(stage.clone(), std.sys.Clock.now())
+    defer Player.close(move p)
+    for r in routes {
+        let played = p.play(r)?
+        if !played.doubts.is_empty() { return .Stuck(played.doubts[0].clone()) }
+        if played.differences.is_empty() { continue }
+        // Once can be chance.
+        if p.play(r)?.heard != played.heard { return .Stuck(.Unstable(way_of(r, played))) }
+        let (solid, _) = split(p.fields, played.differences)
+        return if solid.is_empty() { .Stuck(.Constant { name: played.differences[0].what.clone(), value: show_told(played.differences[0].got) }) } else { .Red }
+    }
+    .Same
+}
+
+/// `.None`: the exam goes in the copy as it does in the project.
+priv fn first_look(stage: Stage, probes: Vec<pathstorm.plan.Route>) -> Option<Doubt> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    match look(stage, probes)? { .Same => .None, .Red => .Some(.NotTheSameInCopy), .Stuck(d) => .Some(d) }
+}
+/// `lines`: also look for a line that the exam misses. Needless if a wrong code has been told apart already.
+priv fn without_code(home: str, plan: pathstorm.plan.PlanFile, settings: FollowSettings, routes: Vec<pathstorm.plan.Route>, work: str, lines: bool) -> WithoutCode
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Progress, Groups, Clones } fails { Interrupted, std.sys.IoError } {
+    let out = WithoutCode { files: [], line: LineOut {}, doubts: [] }
+    let copy = "$work/copy"
+    let probes = probes_of(routes, settings.not_played)
+    let quick = Stage { folder: copy.clone(), tmp: "$work/copy-tmp", plan: plan.clone(), settings: FollowSettings { timeout_seconds: std.num.min(settings.timeout_seconds, LINE_SECONDS), ..settings.clone() } }
+    Progress.say(both_ways("In a copy of the project: does the exam need the code?", "Projenin kopyasında: sınav koda gerçekten bakıyor mu?"))
+    let why = copy_project(home, copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
+    if why.is_none() && probes.is_empty() { why = .Some(.NoMoves) }
+    // In the copy as it is, the exam has to go as well as in the project, or a red there says nothing about the code.
+    if why.is_none() {
+        why = first_look(Stage { settings: settings.clone(), ..quick.clone() }, probes)?
+        for p in packages_in(home) {
+            if why.is_none() || why == .Some(.NotTheSameInCopy) { break }
+            why = copy_entries(home, [p.clone()], copy) catch { std.sys.IoError { kind, path } => .Some(.NoCopy { why: "$path: ${kind.message()}" }) }
+            if why.is_none() { why = first_look(Stage { settings: settings.clone(), ..quick.clone() }, probes)? }
+        }
+    }
+    // The same code differs there: either it is not the code that was played before, or the driver knows where it is.
+    if why == .Some(.NotTheSameInCopy) { out.doubts.push(.NotTheSameInCopy) }
+    if why is .Some(d) {
+        let said = Doubt.CopyFails { en: d.say().en.clone(), tr: d.say().tr.clone() }.say()
+        out.files = [Emptied { file: f.clone(), shown: .NotShown, why: .Some(said.clone()) } for f in settings.code]
+        out.line.shown = if lines { .NotShown } else { .NotTried }
+        return out
+    }
+    for f in settings.code {
+        let path = below(copy, f)
+        let was = std.sys.Fs.read(path)?
+        std.sys.Fs.write(path, [])?
+        // Before anything is said against the driver, all the ways are played.
+        let passes = look(quick, probes)? is .Same && look(quick, routes)? is .Same
+        std.sys.Fs.write(path, was)?
+        out.files.push(Emptied { file: f.clone(), shown: if passes { .Passes } else { .Noticed } })
+        if passes { out.doubts.push(.PassesWithout(f.clone())) }
+    }
+    if lines && out.doubts.is_empty() {
+        out.line = line_out(quick, settings.code, probes)?
+        if out.line.shown == .Passes { out.doubts.push(.NoLineMissed(out.line.tried)) }
+    }
+    out
+}
+
+/// Which lines most likely do something: a call that ends on its line first. Lines without a word are not tried.
+priv fn worth(line: str) -> u64 {
+    let t = line.trim()
+    let word = false
+    for b in std.bytes.of_str(t) { if std.text.is_ascii_alnum(b) { word = true } }
+    if !word || t.starts_with("//") || t.starts_with("#") || t.starts_with("*") || t.starts_with("/*") || t.starts_with("--") || t.starts_with("\"\"\"") { return 0 }
+    for w in ["import ", "from ", "use ", "export ", "function ", "def ", "class ", "async function ", "if ", "if(", "for ", "while "] { if t.starts_with(w) { return 1 } }
+    if t.contains("(") && (t.ends_with(")") || t.ends_with(";")) { 3 } else { 2 }
+}
+priv fn line_out(stage: Stage, code: Vec<str>, probes: Vec<pathstorm.plan.Route>) -> LineOut needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let until = std.sys.Clock.now() + LINES_MS * MS
+    let tried: u64 = 0
+    for value in [3u64, 2, 1] { for f in code {
+        let path = below(stage.folder, f)
+        let was = std.sys.Fs.read_text(path) ?? ""
+        let lines = was.split("\n")
+        for i in 0..lines.len() {
+            if worth(lines[i]) != value { continue }
+            if std.sys.Clock.now() > until { return LineOut { shown: .NotShown, tried } }
+            let left = lines.clone()
+            left[i] = ""
+            std.sys.write_text(path, std.text.join(left, "\n"))?
+            let saw = look(stage, probes)?
+            std.sys.write_text(path, was)?
+            tried += 1
+            if saw is .Red { return LineOut { shown: .Noticed, file: f.clone(), line: i + 1, tried } }
+        }
+    } }
+    LineOut { shown: if tried == 0 { .NotShown } else { .Passes }, tried }
+}

@@ -1,0 +1,96 @@
+namespace pathstorm.follow
+
+pub fn pick(lang: pathstorm.plan.Lang, en: str, tr: str) -> str { match lang { .En => en.clone(), .Tr => tr.clone() } }
+priv fn both_ways(en: str, tr: str) -> pathstorm.plan.Sentence { pathstorm.plan.Sentence { en: en.clone(), tr: tr.clone() } }
+
+/// Every reason not to know. `at`: the move, or "start" or "resume". `who`: empty if it could not be found out.
+@derive(Eq)
+pub enum Doubt {
+    PlanNotSettled { word: str }
+    Cut
+    NoMoves
+    NotAllPlayed { missing: u64, of: u64, which: str }
+    /// A way ends where the code differs.
+    LeftBehind { missing: u64, of: u64 }
+    WaysTooShort { moves: u64, held: u64 }
+    GaveUp { ways: u64 }
+    NothingCompared
+    Late { at: str, seconds: u64 }
+    Failed { at: str, said: str }
+    Ended { at: str, how: str }
+    NotStopped { at: str, said: str }
+    WentOn { at: str }
+    NotKilled { at: str }
+    Outlived { at: str, who: str }
+    Elsewhere { program: str }
+    NoStatus { at: str }
+    Missing { at: str, names: str }
+    UnknownField { at: str, names: str }
+    NoAnswer { step: str }
+    AnswerParts { answer: str, names: str }
+    WrongStart { name: str, expected: str, got: str }
+    /// The plan changes it, and the driver always gave the same.
+    Constant { name: str, value: str }
+    Unstable { way: str }
+    NotRed { code: str }
+    ChangedMeanwhile { files: str }
+    Stale { word: str, files: str }
+    Output { text: str }
+    Only { ways: u64, of: u64 }
+    /// `code` holds a file that the exam does not need.
+    PassesWithout { file: str }
+    NoLineMissed { tried: u64 }
+    /// A promise speaks of something that is not compared.
+    PromiseUnseen { promise: str, names: str }
+    TooMuchToCopy { files: u64, megabytes: u64 }
+    NoCopy { why: str }
+    NotTheSameInCopy
+    CopyFails { en: str, tr: str }
+}
+
+pub fn Doubt.say(d: Doubt) -> pathstorm.plan.Sentence {
+    match d {
+        .PlanNotSettled(word) => both_ways("The plan itself does not hold yet ($word). Settle the plan first; before that, nothing in the code can be compared with it.", "Planın kendisi henüz tutmuyor ($word). Önce planı düzeltin; ondan önce kod neyle karşılaştırılacağını bilmez.")
+        .Cut => both_ways("The list of moves was cut off at a limit, so some moves are missing from it.", "Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+        .NoMoves => both_ways("The plan gave no move to play.", "Plandan denenecek hiçbir hareket çıkmadı.")
+        .NotAllPlayed { missing, of, which } => both_ways("$missing of $of moves were not played: $which", "$of hareketin $missing tanesi denenmedi: $which")
+        .LeftBehind { missing, of } => both_ways("$missing of $of moves were not reached, because a way ends where the code does something else.", "$of hareketin $missing tanesine sıra gelmedi, çünkü kodun ayrıldığı yerde o yol biter.")
+        .WaysTooShort { moves, held } => both_ways("The plan counts $moves different moves, but its ways hold only $held.", "Plan $moves ayrı hareket sayıyor, ama yollarında yalnız $held hareket var.")
+        .GaveUp(ways) => both_ways("After $ways ways that ended in trouble the rest was not played.", "Sorunla biten $ways yoldan sonra kalanlar denenmedi.")
+        .NothingCompared => both_ways("Nothing was compared that changes in the plan: no fact and no note. The answers alone prove little.", "Planda değişen hiçbir olgu ya da not karşılaştırılmadı. Yalnız cevaplara bakmak yetmez.")
+        .Late { at, seconds } => both_ways("The driver gave no reply to \"$at\" within $seconds s.", "Sürücü \"$at\" için $seconds saniye içinde cevap vermedi.")
+        .Failed { at, said } => both_ways("The driver reported an error at \"$at\": $said", "Sürücü \"$at\" sırasında hata bildirdi: $said")
+        .Ended { at, how } => both_ways("The driver ended by itself at \"$at\" ($how).", "Sürücü \"$at\" sırasında kendiliğinden kapandı ($how).")
+        .NotStopped { at, said } => both_ways("The driver was asked to stand still inside \"$at\" and did not say that it does. It said: $said", "Sürücüden \"$at\" işinin ortasında durması istendi, durduğunu söylemedi. Söylediği: $said")
+        .WentOn(at) => both_ways("The driver said that it stands still inside \"$at\" and then went on.", "Sürücü \"$at\" işinin ortasında durduğunu söyledi, sonra çalışmaya devam etti.")
+        .NotKilled(at) => both_ways("The process could not be killed at \"$at\", so it is not known what a death leaves behind.", "Süreç \"$at\" sırasında öldürülemedi; yarıda ölmenin geride ne bıraktığı bilinmiyor.")
+        .Outlived { at, who } => {
+            let unknown = who.is_empty()
+            both_ways("Something that the driver had started outlived the kill at \"$at\" (${if unknown { "not known which; it holds the output of the driver open" } else { who.clone() }}). It could go on with the work. Start servers before the driver, not from it.", "Sürücünün başlattığı bir şey \"$at\" sırasındaki öldürmeden sağ çıktı (${if unknown { "hangisi olduğu bilinmiyor; sürücünün çıktısını açık tutuyor" } else { who.clone() }}). İşe devam etmiş olabilir. Sunucuları sürücüden değil, ondan önce başlatın.")
+        }
+        .Elsewhere(program) => both_ways("The command goes through \"$program\". The kill ends that program here, not the process that does the work there.", "Komut \"$program\" üzerinden gidiyor. Öldürülen buradaki program olur, orada işi yapan süreç değil.")
+        .NoStatus(at) => both_ways("The driver gave no status at \"$at\".", "Sürücü \"$at\" için durumu bildirmedi.")
+        .Missing { at, names } => both_ways("The status at \"$at\" lacks what the plan has: $names", "Planda olan şu alanlar \"$at\" sonrasındaki durumda yok: $names")
+        .UnknownField { at, names } => both_ways("The status at \"$at\" has what the plan does not know: $names", "\"$at\" sonrasındaki durumda planın bilmediği alanlar var: $names")
+        .NoAnswer(step) => both_ways("The driver did not say what the answer to \"$step\" was.", "Sürücü \"$step\" için cevabın ne olduğunu söylemedi.")
+        .AnswerParts { answer, names } => both_ways("The parts of the answer \"$answer\" are not those of the plan: $names", "\"$answer\" cevabının parçaları plandakiler değil: $names")
+        .WrongStart { name, expected, got } => both_ways("The driver does not begin where the plan begins: $name should be $expected and is $got.", "Sürücü planın başladığı yerden başlamıyor: $name $expected olmalı, $got geldi.")
+        .Constant { name, value } => both_ways("\"$name\" was $value in every reply although the plan changes it. Either the code never writes it, or the driver does not look.", "Plan \"$name\" değerini değiştirdiği hâlde her cevapta $value geldi. Ya kod onu hiç yazmıyor ya da sürücü oraya bakmıyor.")
+        .Unstable(way) => both_ways("The same moves gave something else the second time: $way", "Aynı hareketler ikinci kez başka sonuç verdi: $way")
+        .NotRed(code) => both_ways("The code that is known to be wrong ($code) was not told apart from the plan, so a good result says nothing.", "Hatalı olduğu bilinen kodda ($code) hiçbir fark görülmedi; bu yüzden iyi bir sonuç da bir şey göstermez.")
+        .ChangedMeanwhile(files) => both_ways("These files changed while the exam was running: $files", "Sınav sürerken şu dosyalar değişti: $files")
+        .Stale { word, files } => both_ways("An earlier result ($word) no longer counts, because these files have changed or are gone: $files", "Önceki sonuç ($word) artık geçerli değil, çünkü şu dosyalar değişmiş ya da silinmiş: $files")
+        .Only { ways, of } => both_ways("Only $ways of $of ways were played, as asked.", "İstendiği gibi $of yolun yalnız $ways tanesi denendi.")
+        .PassesWithout(file) => both_ways("This exam also passes when the content of $file is deleted, so it does not test that code.", "Bu sınav $file dosyasının içi silinince de geçiyor, yani o kodu denemiyor.")
+        .NoLineMissed(tried) => both_ways("$tried lines of the code were taken out one at a time, and the exam missed none of them. So it may run the code and not look at what it did. If it does look, show it with a wrong version of the code (\"broken\" in the settings).", "Kodun $tried satırı tek tek çıkarıldı, sınav hiçbirinin yokluğunu fark etmedi. Yani kodu çalıştırıp ne yaptığına bakmıyor olabilir. Bakıyorsa bunu hatalı bir sürümle gösterin (ayarlarda \"broken\").")
+        .PromiseUnseen { promise, names } => both_ways("$promise speaks of $names, which is not compared. So the code can break this promise unseen.", "$promise sözü $names hakkında, ama bu karşılaştırılmıyor. Kod bu sözü kimse görmeden bozabilir.")
+        .TooMuchToCopy { files, megabytes } => if megabytes == 0 { both_ways("the project has more than $files files, too many to copy", "projede $files dosyadan fazlası var, kopyalamak için çok") } else { both_ways("the project has $megabytes MB in $files files, too much to copy", "projede $files dosyada $megabytes MB var, kopyalamak için çok") }
+        .NoCopy(why) => both_ways("the copy could not be made ($why)", "kopya yapılamadı ($why)")
+        .NotTheSameInCopy => both_ways("In an unchanged copy of the project the code does not do what the plan says. So the driver does something else there than in the project.", "Projenin değiştirilmemiş kopyasında kod planın dediğini yapmıyor. Demek ki sürücü orada başka, projede başka davranıyor.")
+        .CopyFails { en, tr } => both_ways("Not shown whether the exam needs the code: $en", "Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: $tr")
+        .Output(text) => both_ways("Last output of the driver: $text", "Sürücünün son çıktısı: $text")
+    }
+}
+/// Ends a way. The plan and the code could not be compared from there on.
+@derive(Eq)
+pub struct Trouble { pub doubt: Doubt }

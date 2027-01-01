@@ -1,0 +1,45 @@
+/// A result belongs to the files it was made with. When one of them changes it is no longer a result.
+namespace pathstorm.follow
+
+/// A SAME as an exam would give it.
+fn same_in(dir: str) -> FollowResult needs { std.sys.Fs } fails { std.sys.IoError, BadFollow } {
+    lay_out(dir, Given {})?
+    let file = "$dir/follow.json"
+    FollowResult { word: .Same, played: 15, moves: 15, kills: 9, can_turn_red: .Some(true), stamps: stamps_of(dir, file, read_follow(file)?, pay_plan()) }
+}
+
+test "when the plan, its words, the settings, the driver or the code changes or goes, the old SAME is not shown any more" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let file = "$dir/follow.json"
+        let r = same_in(dir)?
+        assert std.text.join(r.stamps.keys(), " ") == "plan.json plan.md follow.json driver.mjs code/pay.mjs"
+        assert r.stale(file).is_empty() && r.today(file) == r
+        for f in r.stamps.keys() {
+            let was = std.sys.Fs.read_text("$dir/$f")?
+            std.sys.write_text("$dir/$f", "$was\n")?
+            assert r.stale(file) == [f.clone()]
+            let now = r.today(file)
+            assert now.word == .Unknown && now.can_turn_red == .None
+            assert follow_text(now, [], .En).contains("An earlier result (SAME) no longer counts, because these files have changed or are gone: $f\n")
+            assert follow_text(now, [], .Tr).starts_with("BİLMİYORUM") && !follow_text(now, [], .Tr).contains("AYNI (denenen")
+            std.sys.Fs.remove("$dir/$f")?
+            // The settings say where the project is; without them the others are still found.
+            assert r.stale(file) == [f.clone()]
+            std.sys.write_text("$dir/$f", was)?
+            assert r.stale(file).is_empty()
+        }
+        assert FollowResult { stamps: Map.new(), ..r.clone() }.today(file).word == .Unknown
+    }
+}
+
+test "a file that changes while the exam runs makes its result unknown" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("store")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("edits-the-plan"))?
+        assert r.word == .Unknown && r.doubts == [Doubt.ChangedMeanwhile("plan.md").say()]
+    }
+}

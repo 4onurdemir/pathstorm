@@ -2,10 +2,11 @@
 namespace pathstorm.cli
 
 pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let stored = try { load_result(project, name)? } catch {
+    let found = try { load_result(project, name)? } catch {
         NoResult.Unreadable(path) => { return Outcome { code: BROKEN, text: NoResult.Unreadable(path).text(lang) } },
         n => { return Outcome { code: USAGE, text: n.text(lang) } },
     }
+    let stored = of_today(move found)
     let .Some(sheet) = pathstorm.page.sheet_of(stored, lang) else {
         return Outcome { code: BROKEN, text: lang.say("${stored.id} was made by another version. Run it again.", "${stored.id} başka bir sürümün sonucu. Yeniden çalıştır.") }
     }

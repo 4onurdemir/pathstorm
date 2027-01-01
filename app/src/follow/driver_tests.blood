@@ -1,0 +1,23 @@
+namespace pathstorm.follow
+
+test "a driver answers, stands still, is really killed, and what it wrote stays" {
+    provide { std.sys.Host, Groups, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("driver")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let chance = std.rand.seeded(std.sys.Clock.now())
+        lay_out(tmp.path(), Given {})?
+        let command = "node liar.mjs mirror"
+        let d = Driver.open(command, tmp.path(), [("PATHSTORM_TMP", tmp.path().clone())], mut chance)?
+        errdefer let_go(move d)
+        assert d.ask("\"do\":\"start\"", "start", 10)?.encode().contains("\"record\":\"None\"")
+        assert d.ask("\"do\":\"step\",\"step\":\"Asks\",\"stop\":\"after-write\"", "Asks", 10)?.encode().contains("\"stopped\":\"after-write\"")
+        let family = d.family()
+        assert family.len() == 1
+        let pid = family[0]
+        assert is_alive(pid)
+        let death = Driver.kill(move d, family)
+        assert death.killed && death.outlived.is_empty() && !is_alive(pid)
+        assert (std.sys.Fs.read_text("${tmp.path()}/state.json") ?? "").contains("\"Open\"")
+    }
+}
+fn let_go(move d: Driver) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } { let _ = Driver.kill(move d, []) }

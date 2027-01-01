@@ -1,6 +1,10 @@
 /// The page of `follow`: what the plan says beside what the code did. It reads the names of `FollowResult` in src/follow/contract.ts.
 namespace pathstorm.page
 
+/// A result of `follow` with the words of the plan it is about, and what that plan takes for granted.
+@derive(Eq, std.Json)
+pub struct FollowShown { pub name: str, pub sentences: Vec<Said>, @std.Json(omit_empty) pub words: Vec<pathstorm.plan.Called> = [], pub assumed: Vec<pathstorm.plan.Sentence> = [], @std.Json(flatten) pub result: pathstorm.follow.FollowResult }
+
 fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Sheet {
     let word = std.text.upper(pathstorm.cli.text_in(r, "word"))
     let say = Telling { sentences: said_in(r), words: words_in(r), lang }
@@ -20,7 +24,8 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
     for b in difference_blocks(pathstorm.cli.list_in(r, "differences"), say) { sheet.blocks.push(b.clone()) }
 
     for d in sentences_in(r, "doubts", lang) { sheet.untried.push(d.clone()) }
-    if played < moves {
+    // A result of this version says it in its own words, above.
+    if played < moves && pathstorm.cli.list_in(r, "doubts").is_empty() {
         let left = moves - played
         sheet.untried.push(lang.say("$left moves of the plan were not played.", "Planın $left hareketi oynatılmadı."))
     }
@@ -31,16 +36,25 @@ fn follow_sheet(r: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> Shee
         sheet.untried.push(lang.say("not played: $what. Reason: ${m.1}", "oynatılmadı: $what. Nedeni: ${m.1}"))
     }
     for m in pairs_of(pathstorm.cli.field_in(r, "notCompared"), lang) { sheet.untried.push(lang.say("not compared: ${say.name(m.0)}, because ${m.1}", "karşılaştırılmadı: ${say.name(m.0)}, nedeni: ${m.1}")) }
-    let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
-    if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
-    if red == .Some(false) { sheet.untried.push(lang.say("The code that is known to be wrong passed as well, so this exam does not see the mistake.", "Hatalı olduğu bilinen kod da geçti, yani bu sınav o hatayı görmüyor.")) }
+    let typed = try std.json.decode<pathstorm.follow.FollowResult>(r.encode())
+    if typed is .Ok(t) {
+        if t.is_unproved() { sheet.lead.push(pathstorm.follow.unproved_line(lang)) }
+        let proof = pathstorm.follow.proof_lines(t, say.words, lang)
+        if !proof.is_empty() { sheet.blocks.push(.List { title: lang.say("What this exam can see", "Bu sınav neyi görebiliyor"), items: proof }) }
+        for l in pathstorm.follow.blind_lines(t, lang) { sheet.untried.push(l.clone()) }
+    } else {
+        // Another version wrote it: only what every version has.
+        let red = pathstorm.cli.field_in(r, "canTurnRed").as_bool()
+        if red == .None { sheet.untried.push(lang.say("No wrong code was given, so nobody has seen that this exam can fail.", "Hatalı bir kod verilmedi, yani bu sınavın kalabildiği görülmedi.")) }
+        if red == .Some(false) { sheet.untried.push(lang.say("The code that is known to be wrong passed as well, so this exam does not see the mistake.", "Hatalı olduğu bilinen kod da geçti, yani bu sınav o hatayı görmüyor.")) }
+    }
     sheet.assumed = sentences_in(r, "assumed", lang)
     for b in names_block(say.words, lang) { sheet.blocks.push(b.clone()) }
     sheet
 }
 
 fn follow_word(word: str, lang: pathstorm.plan.Lang) -> str {
-    match word { "SAME" => lang.say("SAME", "AYNI"), "DIFFERS" => lang.say("DIFFERS", "FARKLI"), _ => lang.say("UNKNOWN", "BİLMİYORUM") }
+    match word { "SAME" => lang.say("SAME", "AYNI"), "DIFFERS" => lang.say("DIFFERS", "AYRILIYOR"), _ => lang.say("UNKNOWN", "BİLMİYORUM") }
 }
 
 fn follow_said(word: str, lang: pathstorm.plan.Lang) -> str {
@@ -56,6 +70,7 @@ fn difference_blocks(all: Vec<std.json.Value>, say: Telling) -> Vec<Block> {
     let lang = say.lang
     let out: Vec<Block> = []
     let done: Vec<str> = []
+    let more: Vec<str> = []
     for d in all {
         let moves = pathstorm.cli.field_in(d, "moves")
         let key = moves.encode()
@@ -67,7 +82,7 @@ fn difference_blocks(all: Vec<std.json.Value>, say: Telling) -> Vec<Block> {
             if pathstorm.cli.field_in(e, "moves").encode() != key { continue }
             let what = pathstorm.cli.text_in(e, "what")
             rows.push(Row {
-                what: if what == "answer" { lang.say("answer", "cevap") } else { say.name(what) }
+                what: if what == "answer" { lang.say("answer", "cevap") } else { pathstorm.follow.said_name(say.words, what) }
                 left: shown(pathstorm.cli.field_in(e, "expected"), say), right: shown(pathstorm.cli.field_in(e, "got"), say), bad: true
             })
             for s in pathstorm.cli.list_in(e, "sources") {
@@ -77,12 +92,19 @@ fn difference_blocks(all: Vec<std.json.Value>, say: Telling) -> Vec<Block> {
         }
         let steps = [Step { text: say.move_words(pathstorm.cli.text_in(m, "step"), stop_in(m)), raw: pathstorm.cli.text_in(m, "step") } for m in pathstorm.cli.items_of(moves)]
         if !steps.is_empty() { mark_last(mut steps) }
+        // The first is the shortest. The others are mostly the same mistake on another way, so they take one line each.
+        if done.len() > 1 {
+            let way = std.text.join([s.text.clone() for s in steps], " → ")
+            more.push("$way. ${std.text.join(["${r.what}: ${r.left} / ${r.right}" for r in rows], ", ")}")
+            continue
+        }
         out.push(.Sides {
             title: lang.say("Where plan and code part", "Plan ile kodun ayrıldığı yer"), lead: std.text.join(sources, "\n")
             left: lang.say("What the plan says", "Planın dediği"), right: lang.say("What the code did", "Kodun yaptığı"), rows
         })
         out.push(.Steps { title: lang.say("The moves up to there", "Oraya kadarki hareketler"), lead: "", steps })
     }
+    if !more.is_empty() { out.push(.Folded { title: lang.say("Other ways on which they part (plan / code): ${more.len()}", "Ayrıldıkları başka yollar (plan / kod): ${more.len()}"), items: more }) }
     out
 }
 

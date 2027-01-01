@@ -1,8 +1,9 @@
 /// Results of plan, follow and holds, one file each, for `open`. They belong to this computer and may be deleted at any time.
 namespace pathstorm.cli
 
-/// What a stored result says about itself, and the JSON of the part that made it.
-pub struct Stored { pub id: str, pub kind: str, pub file: str, pub at: str, pub code: u64, pub result: std.json.Value }
+/// What a stored result says about itself, and the JSON of the part that made it. `file` as it was written then, `path`: where it is; empty if that
+/// is not known.
+pub struct Stored { pub id: str, pub kind: str, pub file: str, pub path: str = "", pub at: str, pub code: u64, pub result: std.json.Value }
 
 pub fn results_dir(p: Project) -> str { std.path.join(p.dir(), "results") }
 /// `holds` of 0.4.0 keeps its records here.
@@ -103,7 +104,7 @@ fn read_result(path: str, id: str) -> Stored needs { std.sys.Fs } fails { NoResu
     let kind = kind_of(all, whole)
     if kind.is_empty() { fail NoResult.Unreadable(path.clone()) }
     let at = text_in(all, "at")
-    Stored { id: id.clone(), kind, file: text_in(all, "file"), at: if at.is_empty() { text_in(all, "finishedAt") } else { at }, code: count_in(all, "code") ?? 0, result: whole }
+    Stored { id: id.clone(), kind, file: text_in(all, "file"), path: text_in(all, "path"), at: if at.is_empty() { text_in(all, "finishedAt") } else { at }, code: count_in(all, "code") ?? 0, result: whole }
 }
 
 /// The names in a result say which command made it.

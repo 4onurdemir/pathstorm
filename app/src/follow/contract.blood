@@ -1,0 +1,120 @@
+/// What `follow` asks of a project, and what it says in the end. The project gives a settings file, and a driver that lets the tool
+/// play the plan on the real code.
+///
+/// The driver speaks one JSON object per line. The tool writes to its standard input, the driver answers on standard output with the
+/// same `id`. Other lines are ignored, so the project may print what it likes.
+///
+///   {"id", "do": "start"}                  empty the throwaway store and go to the start of the plan        -> {"id", "status"}
+///   {"id", "do": "step", "step"}           do this step with the REAL code                                  -> {"id", "answer", "status"}
+///   {"id", "do": "step", "step", "stop"}   do it up to that point, then hold still and do not go on         -> {"id", "stopped"}
+///   {"id", "do": "resume"}                 a new process after a death: open the store, change nothing      -> {"id", "status"}
+///
+/// `stop` and `stopped` are "after-answer" or "after-write". `status` is {"facts": {..}, "notes": {..}}, `answer` a name or
+/// {"name", "parts": {..}}. After `stopped`, and for the move "Dies", the TOOL kills the whole process group with SIGKILL and starts the
+/// command again. `status` is read from the store and from the stand-ins, never from what the driver remembers. PATHSTORM_TMP is a
+/// folder that survives a death; it is emptied before every "start".
+namespace pathstorm.follow
+
+/// A name and why it is left out.
+@derive(Eq, std.Json)
+pub struct Reason { pub name: str, pub why: str }
+/// Code that is known to be wrong, a commit or a folder: the exam must be able to turn red. `carry`: files put over it.
+@derive(Eq)
+pub struct Broken { pub code: str, pub carry: Vec<str> }
+@derive(Eq)
+pub struct FollowSettings {
+    /// plan.json, from the folder of the settings.
+    pub plan: str
+    /// The folder of the project, from the folder of the settings. The command runs there, and `code` and `carry` start there.
+    pub root: str = "."
+    /// Starts the driver.
+    pub command: str
+    /// The files of the project that do the work. If one changes, an earlier result is stale.
+    pub code: Vec<str>
+    /// Facts, notes, answers and parts of answers (`Charged.receipt`) that are not compared.
+    pub not_compared: Vec<Reason> = []
+    /// Moves that are not played ("Dies", "Pays:after-write"). With any entry here the result is never `Same`.
+    pub not_played: Vec<Reason> = []
+    pub broken: Option<Broken> = .None
+    /// For one reply of the driver.
+    pub timeout_seconds: u64 = 20
+}
+/// Everything that is wrong with the settings. Nothing was played.
+@derive(Eq)
+pub struct BadFollow { pub mistakes: Vec<str> }
+
+@derive(Copy, Eq, std.Json) @std.Json(rename_all: "UPPERCASE")
+pub enum FollowWord { Same, Differs, Unknown }
+@derive(Eq, std.Json)
+pub struct Difference {
+    pub route: str
+    /// The moves up to and with the one that differs.
+    pub moves: Vec<pathstorm.plan.Move>
+    /// "answer", or the fact or note.
+    pub what: str
+    /// As they stand in the plan and in the reply. An answer: its name.
+    pub expected: std.json.Value
+    pub got: std.json.Value
+    /// Where the plan says what was expected.
+    pub sources: Vec<pathstorm.plan.Source>
+}
+/// What the exam says when something is taken away from the code in a copy of the project.
+@derive(Copy, Eq, std.Json)
+pub enum Shown {
+    /// It turned red, or could not go on: it needs what was taken away.
+    @std.Json(rename: "noticed") Noticed
+    /// It stayed the same, as if nothing had happened.
+    @std.Json(rename: "passes") Passes
+    /// It was tried and nothing can be said.
+    @std.Json(rename: "not shown") NotShown
+    /// Not tried: another proof is there, or the result is not SAME anyway.
+    @std.Json(rename: "not tried") NotTried
+}
+/// One file of the code, emptied in the copy.
+@derive(Eq, std.Json)
+pub struct Emptied { pub file: str, pub shown: Shown, pub why: Option<pathstorm.plan.Sentence> = .None }
+/// Single lines, taken out one at a time. `file`, `line`: the first one that the exam noticed. `tried`: how many were taken out.
+@derive(Eq, std.Json)
+pub struct LineOut { pub shown: Shown = .NotTried, pub file: str = "", pub line: u64 = 0, pub tried: u64 = 0 }
+/// In JSON it has the names of src/follow/contract.ts.
+@derive(Eq, std.Json) @std.Json(rename_all: "camelCase")
+pub struct FollowResult {
+    pub word: FollowWord
+    /// The shortest first. With `Unknown`: seen, but not counted.
+    pub differences: Vec<Difference> = []
+    /// Why it is not known.
+    pub doubts: Vec<pathstorm.plan.Sentence> = []
+    pub played: u64
+    pub moves: u64
+    /// Processes that were really killed.
+    pub kills: u64
+    pub not_compared: Map<str, str> = Map.new()
+    pub not_played: Map<str, str> = Map.new()
+    /// Did the exam turn red on `broken`? `.None`: no wrong code was given, and the text says so.
+    pub can_turn_red: Option<bool> = .None
+    /// What it noticed there.
+    pub red_by: Option<Difference> = .None
+    /// Does the exam need the code at all? One entry for each file of `code`.
+    pub without_code: Vec<Emptied> = []
+    pub line_out: LineOut = LineOut {}
+    /// Deaths inside a step that leave the same behind as a death before it: nobody can tell whether the driver stood at the right place.
+    pub unseen_stops: u64 = 0
+    /// Files in PATHSTORM_TMP that had another content when the driver gave its first answer after a death. The driver may not repair anything;
+    /// whether the code did it or the driver, a person has to look.
+    pub woke_and_wrote: Vec<str> = []
+    /// Only these routes were asked for.
+    pub only: Vec<str> = []
+    /// The folder of the project, from the folder of the settings. The names in `stamps` start there.
+    pub root: str = "."
+    /// SHA-256 of plan, its words, settings, driver and code, as they were.
+    pub stamps: Map<str, str>
+}
+
+/// The user has asked to stop. Everything is cleaned up.
+@derive(Copy, Eq)
+pub struct Interrupted {}
+
+pub fn stop_name(s: pathstorm.plan.Stop) -> str { match s { .AfterAnswer => "after-answer", .AfterWrite => "after-write" } }
+/// `Charges`, `Charges:after-answer`: also what stands in `not_played`.
+pub fn move_name(m: pathstorm.plan.Move) -> str { match m.stop { .Some(s) => "${m.step}:${stop_name(s)}", .None => m.step.clone() } }
+

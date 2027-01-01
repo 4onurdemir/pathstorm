@@ -1,0 +1,39 @@
+/// One reply of the driver against one turn of the plan.
+namespace pathstorm.follow
+
+/// The plan of the small shop, with an answer that has parts.
+fn plan_with_parts() -> pathstorm.plan.PlanFile {
+    let plan = pay_plan()
+    plan.answers.push(pathstorm.plan.AnswerType { name: "Asks", parts: [pathstorm.plan.Slot { name: n.clone(), values: [.Flag(false), .Flag(true)], start: .Flag(false) } for n in ["money", "receipt"]] })
+    plan
+}
+/// What differs in the answer, or the trouble with it, as text.
+fn answer_says(reply: str, left_out: Vec<Reason>) -> str fails { std.json.Bad } {
+    let plan = plan_with_parts()
+    let expected = pathstorm.plan.Answer { name: "Asks", parts: [pathstorm.plan.Has { name: "money", value: .Flag(true) }, pathstorm.plan.Has { name: "receipt", value: .Flag(true) }] }
+    let v = std.json.Value.parse("{\"answer\": $reply}")?
+    try { std.text.join(["${o.what} ${show_told(o.expected)}/${show_told(o.got)}" for o in answer_differs(Fields.new(plan, left_out), plan, expected, v, "Pays")?], ", ") } catch { Trouble { doubt } => doubt.say().en.clone() }
+}
+
+test "an answer is compared by its name and by every part" {
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": true, \"receipt\": true}}", [])? == ""
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": false, \"receipt\": true}}", [])? == "Asks.money true/false"
+    assert answer_says("\"Nothing\"", [])? == "answer Asks/Nothing"
+    // A name that the plan does not have is a difference, too: the code said something.
+    assert answer_says("\"Refused\"", [])? == "answer Asks/Refused"
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": true}}", [])? == "The parts of the answer \"Asks\" are not those of the plan: receipt"
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": true, \"receipt\": true, \"fee\": 3}}", [])? == "The parts of the answer \"Asks\" are not those of the plan: fee"
+    for nothing in ["null", "3", "{}", "\"\"", "{\"name\": \"Asks\", \"parts\": 3}"] { assert answer_says(nothing, [])?.contains("did not say what the answer to \"Pays\" was") }
+}
+test "what is left out with a reason is not compared, and nothing else is let through with it" {
+    let receipt: Vec<Reason> = [Reason { name: "Asks.receipt", why: "is another number each time" }]
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": true}}", receipt)? == ""
+    assert answer_says("{\"name\": \"Asks\", \"parts\": {\"money\": false, \"receipt\": 77}}", receipt)? == "Asks.money true/false"
+    assert answer_says("\"Nothing\"", receipt)? == "answer Asks/Nothing"
+    assert answer_says("\"Nothing\"", [Reason { name: "Asks", why: "is not looked at here" }])? == ""
+    let f = Fields.new(pay_plan(), [Reason { name: "taken", why: "is not looked at here" }])
+    let told = try { status_of(mut f, pay_plan(), std.json.Value.parse("{\"status\": {\"facts\": {\"record\": \"Paid\"}}}")?, "Asks")? } catch { Trouble { .. } => [], _ => ? }
+    assert told.len() == 1
+    let off = status_differs(mut f, at("Open", 1), told)
+    assert off.len() == 1 && off[0].what == "record" && off[0].expected == .Str("Open") && off[0].got == .Str("Paid")
+}

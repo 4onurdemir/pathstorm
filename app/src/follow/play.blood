@@ -1,0 +1,159 @@
+/// Plays one way through the plan on the real code. The process of the driver is kept from one way to the next.
+namespace pathstorm.follow
+
+/// Where the code under test is, and what the driver may leave behind until the next start.
+pub struct Stage { pub folder: str, pub tmp: str, pub plan: pathstorm.plan.PlanFile, pub settings: FollowSettings }
+/// `heard`: all that the driver said, to compare a second time with the first. `done`: the turns that were compared.
+pub struct Played { pub heard: str, pub done: Vec<str>, pub differences: Vec<Difference>, pub doubts: Vec<Doubt> }
+pub linear struct Player {
+    priv stage: Stage
+    priv fields: Fields
+    /// None or one. A list, because the one inside an `Option` cannot be changed in place.
+    priv driver: Vec<Driver>
+    priv chance: std.rand.Rng
+    /// Kills that were seen to work.
+    priv kills: u64
+    /// Files that had another content when the first answer after a death came.
+    priv woke: Vec<str>
+}
+
+/// So long a driver that says it stands still is watched before it is killed.
+const WATCH_MS: u64 = 40
+
+pub fn Player.new(move stage: Stage, seed: u64) -> Player {
+    let fields = Fields.new(stage.plan, stage.settings.not_compared)
+    Player { stage, fields, driver: Vec.new_linear(), chance: std.rand.seeded(seed), kills: 0, woke: [] }
+}
+pub fn is_left_out(m: pathstorm.plan.Move, not_played: Vec<Reason>) -> bool { is_named(not_played, m.step) || is_named(not_played, move_name(m)) }
+/// Does the tool kill the process in this move?
+priv fn is_death(m: pathstorm.plan.Move) -> bool { m.stop.is_some() || m.step == pathstorm.plan.DIES }
+/// A move and the situation it starts from.
+pub fn key_of(t: pathstorm.plan.Turn) -> str {
+    let has = [std.json.encode("${h.name}=${show(h.value)}") for h in t.from.facts]
+    for h in t.from.notes { has.push(std.json.encode("${h.name}=${show(h.value)}")) }
+    "${std.text.join(has, " ")} ${move_name(t.move_)}"
+}
+
+/// Asks the driver, which is started if there is none.
+priv fn ask(mut p: Player, question: str, at: str) -> std.json.Value needs { std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt } fails { Trouble, Interrupted, std.sys.IoError } {
+    if p.driver.is_empty() { p.driver.push_linear(Driver.open(p.stage.settings.command, p.stage.folder, [("PATHSTORM_TMP", p.stage.tmp.clone())], mut p.chance)?) }
+    let reply = p.driver[0].ask(question, at, p.stage.settings.timeout_seconds)?
+    if reply.get_view("error") is .Some(e) && !e.is_null() { fail Trouble { doubt: .Failed { at: at.clone(), said: short(show_told(e), 300) } } }
+    reply
+}
+priv fn short(s: str, most: u64) -> str { s[0..std.text.floor_char_boundary(s, std.num.min(s.len(), most))].clone() }
+
+priv fn family_now(p: Player) -> Vec<u64> needs { std.sys.Fs, std.sys.Process } { if p.driver.is_empty() { [] } else { p.driver[0].family() } }
+/// All files of the way with size and time of change: who stands still leaves them alone.
+priv fn print_of(folder: str) -> str needs { std.sys.Fs } {
+    let print = ""
+    for e in std.fs_ops.walk_dir(folder) ?? [] {
+        if !e.is_dir && (try std.sys.Fs.stat(e.path)) is .Ok(s) { print.push("${e.path} ${s.len} ${s.modified.ns} ") }
+    }
+    print
+}
+/// What a dead process has left. Not the lock table of SQLite, which every opening writes.
+priv fn contents_of(folder: str) -> Map<str, str> needs { std.sys.Fs } {
+    let all: Map<str, str> = Map.new()
+    for e in std.fs_ops.walk_dir(folder) ?? [] {
+        if e.is_dir || e.path.ends_with("-shm") { continue }
+        // A large store costs too much here, and this is only a hint.
+        if (try std.sys.Fs.stat(e.path)) is .Ok(s) && s.len < 5_000_000 { all.insert(std.path.relative(folder, e.path), stamp_of(e.path)) }
+    }
+    all
+}
+priv fn empty(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? }
+    std.sys.Fs.make_dir_all(folder)?
+}
+
+/// Lets the driver do a step up to the point, sees that it stands there, and kills it.
+priv fn stop_inside(mut p: Player, step: str, stop: str, at: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Trouble, Interrupted, std.sys.IoError } {
+    let before = if p.driver.is_empty() { 0 } else { p.driver[0].uncalled }
+    let reply = ask(mut p, "\"do\":\"step\",\"step\":${std.json.encode(step)},\"stop\":\"$stop\"", at)?
+    let stopped = if reply.get_view("stopped") is .Some(s) { s.as_str() ?? "" } else { "" }
+    if stopped != stop { fail Trouble { doubt: .NotStopped { at: at.clone(), said: short(reply.encode(), 200) } } }
+    let until = std.sys.Clock.now() + WATCH_MS * MS
+    let files = print_of(p.stage.tmp)
+    let family = family_now(p)
+    let now = std.sys.Clock.now()
+    if now < until { std.sys.Clock.sleep(std.time.nanos(until - now)) }
+    if p.driver[0].ended(0) is .Some(how) { fail Trouble { doubt: .Ended { at: at.clone(), how } } }
+    if p.driver[0].went_on(before) || print_of(p.stage.tmp) != files { fail Trouble { doubt: .WentOn(at.clone()) } }
+    die(mut p, at, family)?
+}
+priv fn die(mut p: Player, at: str, family: Vec<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } fails { Trouble } {
+    let .Ok(d) = try p.driver.pop_linear() else { fail Trouble { doubt: .NotKilled(at.clone()) } }
+    let death = Driver.kill(move d, family)
+    if !death.killed { fail Trouble { doubt: .NotKilled(at.clone()) } }
+    p.kills += 1
+    if !death.outlived.is_empty() { fail Trouble { doubt: .Outlived { at: at.clone(), who: std.text.join(death.outlived, ", ") } } }
+}
+
+/// Makes one move and says where the real code differs. `heard` grows by what the driver said.
+priv fn make(mut p: Player, turn: pathstorm.plan.Turn, mut heard: str) -> Vec<Off> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Trouble, Interrupted, std.sys.IoError } {
+    let at = move_name(turn.move_)
+    let off: Vec<Off> = []
+    let reply = std.json.Value.Null
+    let place = at.clone()
+    if is_death(turn.move_) {
+        if turn.move_.stop is .Some(s) { stop_inside(mut p, turn.move_.step, stop_name(s), at)? }
+        else { let family = family_now(p); die(mut p, at, family)? }
+        let left = contents_of(p.stage.tmp)
+        reply = ask(mut p, "\"do\":\"resume\"", "resume")?
+        for f in changed_between(left, contents_of(p.stage.tmp)) { note(mut p.woke, f) }
+        place = "$at, resume"
+    } else {
+        reply = ask(mut p, "\"do\":\"step\",\"step\":${std.json.encode(at)}", at)?
+        off = answer_differs(p.fields, p.stage.plan, turn.answer, reply, at)?
+        if reply.get_view("answer") is .Some(a) { heard.push(a.encode()) }
+    }
+    let told = status_of(mut p.fields, p.stage.plan, reply, place)?
+    hear(mut heard, told)
+    off.append_move(status_differs(mut p.fields, turn.to, told))
+    off
+}
+/// Only what is compared: the rest may differ from time to time.
+priv fn hear(mut heard: str, told: Vec<Told>) { for t in told { heard.push("${t.name}=${t.value.encode()} ") }; heard.push("\n") }
+
+/// Everything of one way until it differs or there is trouble.
+priv fn walk(mut p: Player, route: pathstorm.plan.Route, mut out: Played) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Trouble, Interrupted, std.sys.IoError } {
+    empty(p.stage.tmp)?
+    let start = status_of(mut p.fields, p.stage.plan, ask(mut p, "\"do\":\"start\"", "start")?, "start")?
+    hear(mut out.heard, start)
+    for o in status_differs(mut p.fields, route.turns[0].from, start) { fail Trouble { doubt: .WrongStart { name: o.what.clone(), expected: show_told(o.expected), got: show_told(o.got) } } }
+    let moves: Vec<pathstorm.plan.Move> = []
+    for turn in route.turns {
+        if is_left_out(turn.move_, p.stage.settings.not_played) { return }
+        let off = make(mut p, turn, mut out.heard)?
+        out.done.push(key_of(turn))
+        moves.push(turn.move_.clone())
+        for o in off { out.differences.push(Difference { route: route.id.clone(), moves: moves.clone(), what: o.what.clone(), expected: o.expected.clone(), got: o.got.clone(), sources: turn.sources.clone() }) }
+        if !off.is_empty() { return }
+    }
+}
+pub fn Player.play(mut p: Player, route: pathstorm.plan.Route) -> Played needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Interrupt, Groups } fails { Interrupted, std.sys.IoError } {
+    let out = Played { heard: "", done: [], differences: [], doubts: [] }
+    // Windows cannot remove a file that the living driver holds open.
+    if std.os.target() is .Windows { p.rest() }
+    try { walk(mut p, route, mut out)? } catch {
+        Trouble { doubt } => {
+            out.heard.push(doubt.say().en)
+            out.doubts.push(doubt)
+            let said = if p.driver.is_empty() { "" } else { p.driver[0].last_words() }
+            if !said.is_empty() { out.doubts.push(.Output(said)) }
+        }
+        _ => ?
+    }
+    // Whatever went wrong must not reach the next way.
+    if !out.doubts.is_empty() || !out.differences.is_empty() { p.rest() }
+    out
+}
+/// Ends the driver. The next question starts a new one.
+pub fn Player.rest(mut p: Player) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } {
+    if (try p.driver.pop_linear()) is .Ok(d) { let family = d.family(); let _ = Driver.kill(move d, family) }
+}
+pub fn Player.close(move p: Player) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } {
+    let Player { driver, .. } = move p
+    Vec.drain_with(move driver) { move d => let family = d.family(); let _ = Driver.kill(move d, family) }
+}

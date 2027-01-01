@@ -1,0 +1,162 @@
+/// `follow --init python`.
+namespace pathstorm.follow
+
+const PYTHON_CODE: str = r#""""A small sample: an order is paid once, although the process can die at any moment. Put your own code in its place."""
+import sqlite3
+
+
+def open_shop(file):
+    db = sqlite3.connect(file)
+    db.execute("CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'Open')")
+    db.commit()
+    return db
+
+
+def ask(db, order):
+    """The customer pays. It is written down first; the worker does the rest."""
+    asked = db.execute("UPDATE orders SET state = 'Asked' WHERE id = ? AND state = 'Open'", (order,)).rowcount
+    db.commit()
+    return "one moment" if asked == 1 else "on its way"
+
+
+def work(db, bank):
+    """The worker asks the bank with the number of the order as the key, and then writes down that the order is paid."""
+    row = db.execute("SELECT id FROM orders WHERE state = 'Asked'").fetchone()
+    if row is None:
+        return
+    bank.charge(key=row[0], amount=100)
+    db.execute("UPDATE orders SET state = 'Paid' WHERE id = ?", (row[0],))
+    db.commit()
+"#
+
+const PYTHON_DRIVER: str = r#""""Lets `pathstorm follow` play plan.json on the real code. Change the parts marked CHANGE; the rest is the talk with the tool.
+
+The code knows nothing of this: what it calls outside is handed to it, and the stand-in for that decides where the code stands still.
+The tool does the killing. Never let anything here repair or guess: what is said has to come from the code and from the store.
+"""
+import json
+import os
+import sys
+import time
+
+TMP = os.environ["PATHSTORM_TMP"]
+# Your code, from the folder the tool starts us in. The same driver has to run other versions of it, too.
+sys.path.insert(0, os.getcwd())
+sys.dont_write_bytecode = True
+
+
+def say(**reply):
+    # A new line first: the project may have printed half a line before.
+    sys.stdout.write("\n" + json.dumps(reply) + "\n")
+    sys.stdout.flush()
+
+
+# Set by a stop inside a step: says where we are and never comes back. The tool kills this process then.
+stand_still = None
+
+# CHANGE: load your code, open its store in the folder TMP, and put stand-ins in the place of everything outside.
+# <world
+import sqlite3
+from pay import ask, open_shop, work
+
+db = None
+
+
+def open_store(fresh):
+    global db
+    db = open_shop(os.path.join(TMP, "shop.db"))
+    if fresh:
+        db.execute("INSERT INTO orders (id) VALUES ('order-1')")
+        db.commit()
+
+
+class Bank:
+    """The keys it took money for stand in a file, for a bank does not forget when our process dies."""
+
+    file = os.path.join(TMP, "bank")
+    asked = None
+
+    def taken(self):
+        return open(self.file).read().split() if os.path.exists(self.file) else []
+
+    def charge(self, key, amount):
+        self.asked = {"with_key": bool(key)}
+        if not key or key not in self.taken():
+            with open(self.file, "a") as f:
+                f.write(f"{key}\n")
+        # The bank has the money, and our code does not know it yet.
+        if stand_still:
+            stand_still()
+
+
+bank = Bank()
+
+
+def worker_runs():
+    bank.asked = None
+    work(db, bank)
+    return {"name": "BankAsked", "parts": bank.asked} if bank.asked else "Nothing"
+# world>
+
+
+# CHANGE: one line for each step of the plan. It calls the real code and says what came out, with the names of the plan.
+STEPS = {
+# <steps
+    "CustomerPays": lambda: {"one moment": "OneMoment", "on its way": "OnItsWay"}[ask(db, "order-1")],
+    "WorkerRuns": worker_runs,
+# steps>
+}
+
+
+# CHANGE: every fact and note of the plan, read from the store and the stand-ins, over a connection of its own.
+def status():
+# <status
+    look = sqlite3.connect(os.path.join(TMP, "shop.db"))
+    state, times = look.execute("SELECT state FROM orders WHERE id = 'order-1'").fetchone()[0], len(bank.taken())
+    look.close()
+    return {"facts": {"order": state, "bank": "Taken" if times else "Nothing"}, "notes": {"taken": ["Never", "Once", "Twice"][times] if times < 3 else f"{times} times"}}
+# status>
+
+
+def hold(id, stop):
+    say(id=id, stopped=stop)
+    while True:
+        time.sleep(60)
+
+
+for line in sys.stdin:
+    told = json.loads(line)
+    id, stop = told["id"], told.get("stop")
+    try:
+        # For "start" the tool has emptied TMP. For "resume" TMP holds what the dead process has left: open it and change nothing.
+        if told["do"] != "step":
+            stand_still = None
+            open_store(told["do"] == "start")
+            say(id=id, status=status())
+            continue
+        stand_still = (lambda: hold(id, stop)) if stop == "after-answer" else None
+        answer = STEPS[told["step"]]()
+        # All is written, and nobody has heard an answer yet.
+        if stop == "after-write":
+            hold(id, stop)
+        say(id=id, answer=answer, status=status())
+    except Exception as e:
+        say(id=id, error=f"{type(e).__name__}: {e}")
+"#
+
+const PYTHON_WORLD: str = r#"# from shop.pay import pay
+
+
+def not_yet(what):
+    raise NotImplementedError(f"{what} is not written yet")
+
+
+def open_store(fresh):
+    # fresh: an empty store at the start of the plan. Not fresh: what a dead process has left; open it as your program does when it starts.
+    not_yet("open_store")
+
+
+# class Bank:
+#     def charge(self, order):  # write down in TMP that it happened, then:
+#         if stand_still: stand_still()
+"#

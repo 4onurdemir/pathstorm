@@ -1,0 +1,36 @@
+namespace pathstorm.follow
+
+test "the Turkish ending follows the number" {
+    let all = [in_of(n) for n in [0u64, 1, 2, 3, 6, 9, 10, 15, 20, 40, 60, 100, 1000]]
+    assert std.text.join(all, " ") == "0'ında 1'inde 2'sinde 3'ünde 6'sında 9'unda 10'unda 15'inde 20'sinde 40'ında 60'ında 100'ünde 1000'inde"
+}
+
+test "values that only look alike are told apart" {
+    let v = Voice { words: [pathstorm.plan.Called { name: "Asked", words: "is asked for" }], lang: .Tr }
+    let d = Difference { route: "r", moves: [], what: "Asks.money_taken", expected: json_of(.Number(1)), got: .Str("1"), sources: [] }
+    assert v.values(d) == ("1", "\"1\"") && v.values(Difference { expected: .Bool(true), got: .Str("Asked"), ..d.clone() }) == ("evet", "is asked for")
+    assert v.what(d) == "money taken (Asks)" && v.short(pathstorm.plan.Move { step: "FirstCharges", stop: .Some(.AfterWrite) }) == "First charges (ortasında öldürüldü)"
+    assert same(.Number(1), std.json.Value.parse("1.0")?) && !same(.Number(1), std.json.Value.parse("1.5")?) && !same(.Number(1), .Str("1")) && !same(.Flag(true), .Str("true"))
+}
+
+test "differences beyond the first few are counted, and a run without a kill says so" {
+    let differs = [Difference { route: "r$n", moves: [pathstorm.plan.Move { step: "Asks", stop: .None } for _ in 0..n], what: "taken", expected: .Str("1"), got: .Str("2"), sources: [] } for n in 1..9u64]
+    let text = follow_text(FollowResult { word: .Differs, differences: differs, played: 8, moves: 9, kills: 0, stamps: Map.new() }, [], .En)
+    assert text.contains("It shows after 1 step:\n  1. Asks\n  The plan says: taken = 1\n  The code did:  taken = 2")
+    assert text.contains("Further differences (plan / code): 7\n") && text.contains("- Asks, then Asks: taken = 1 / 2\n") && text.contains("- and 2 more")
+    assert text.contains("Tried: 8 of 9 moves. No process was killed, so this says nothing about dying halfway.")
+}
+
+test "as JSON a result has the names of the contract, and comes back as it was" {
+    let r = FollowResult {
+        word: .Differs, played: 8, moves: 9, kills: 2, can_turn_red: .Some(true), stamps: as_map([Reason { name: "plan.json", why: "ab" }]), not_played: as_map([Reason { name: "Dies", why: "cannot be done here" }]), doubts: [Doubt.Cut.say()]
+        differences: [Difference { route: "r1", moves: [pathstorm.plan.Move { step: "Charges", stop: .Some(.AfterAnswer) }], what: "taken", expected: .Str("1"), got: .Str("2"), sources: [here("AC3", 5)] }]
+        without_code: [Emptied { file: "a.mjs", shown: .NotShown, why: .Some(Doubt.Cut.say()) }], line_out: LineOut { shown: .Noticed, file: "a.mjs", line: 3, tried: 4 }
+    }
+    let v = std.json.Value.parse(std.json.encode(r))?
+    assert keys_of(v) == ["word", "differences", "doubts", "played", "moves", "kills", "notCompared", "notPlayed", "canTurnRed", "redBy", "withoutCode", "lineOut", "unseenStops", "wokeAndWrote", "only", "root", "stamps"]
+    assert v.get("word")? == .Str("DIFFERS") && v.get("canTurnRed")? == .Bool(true) && v.get("notPlayed")?.get("Dies")? == .Str("cannot be done here") && v.get("stamps")?.get("plan.json")? == .Str("ab")
+    assert v.get("withoutCode")?.at(0)?.get("shown")? == .Str("not shown") && v.get("lineOut")?.get("shown")? == .Str("noticed")
+    assert v.get("differences")?.at(0)?.get("moves")?.at(0)?.get("step")? == .Str("Charges") && v.get("doubts")?.at(0)?.get("tr")? == .Str("Hareket listesi bir sınırda kesildi, yani içinde eksik hareketler var.")
+    assert std.json.decode<FollowResult>(std.json.encode(r))? == r
+}

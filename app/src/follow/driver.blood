@@ -1,0 +1,164 @@
+/// The driver of the project as a process: one JSON object per line each way, and a kill that is checked.
+namespace pathstorm.follow
+
+/// Has the user asked to stop? Looked at while the tool waits, so that nothing is left behind.
+pub service Interrupt { fn asked() -> bool }
+pub layer Interrupt.Never: Interrupt { fn asked() -> bool { false } }
+/// Ctrl+C and its kind. Without this they would end the tool at once and leave the driver behind.
+pub layer Interrupt.Signals(w: view std.sys.SignalWatcher): Interrupt needs { std.sys.Signals } {
+    fn asked() -> bool { (std.sys.Signals.try_recv(w) ?? .None).is_some() }
+}
+
+/// What the exam is doing, for somebody who waits. One line at a time.
+pub service Progress { fn say(what: pathstorm.plan.Sentence) }
+pub layer Progress.None: Progress { fn say(_what: pathstorm.plan.Sentence) {} }
+pub layer Progress.Lines(lang: view pathstorm.plan.Lang): Progress needs { std.sys.Stdio } { fn say(what: pathstorm.plan.Sentence) { std.sys.Stdio.eprintln(what.text(lang)) } }
+
+const MS: u64 = 1_000_000
+/// How long a process may take to be gone after a kill.
+const GONE_MS: u64 = 2000
+/// What the project printed last. More is not kept.
+const KEPT: u64 = 4000
+
+pub linear struct Driver {
+    priv child: std.sys.IoChild
+    priv pid: u64
+    priv mark: str
+    /// Replies have an id above `first`, up to `id`. Not from 1: the project may log objects with small ids of its own.
+    priv first: u64
+    priv id: u64
+    /// Heard and not yet a whole line.
+    priv heard: std.bytes.Bytes
+    /// The last things it printed that are not for us.
+    priv output: str
+    /// Replies nobody waits for any more: a driver that stands still sends none.
+    priv uncalled: u64
+}
+/// `killed`: it was running, and the kill ended it. `outlived`: what it had started and what the kill did not reach.
+pub struct Death { pub killed: bool, pub outlived: Vec<str> }
+
+/// `more`: variables for its environment, on top of ours.
+pub fn Driver.open(command: str, folder: str, more: Vec<(str, str)>, mut chance: std.rand.Rng) -> Driver needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let mark = "${chance.next()}${chance.next()}"
+    let cmd = std.sys.shell_command(command)
+    std.sys.in_dir(mut cmd, folder)
+    let vars = ["${v.0}=${v.1}" for v in std.sys.Env.vars() if !more.any({ m => m.0 == v.0 }) && v.0 != MARK]
+    for m in more { vars.push("${m.0}=${m.1}") }
+    vars.push("$MARK=$mark")
+    cmd.env = .Some(vars)
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+    let first = 1000 * (1 + chance.below(1_000_000))
+    let pid = child.pid().to_u64()
+    Driver { child: move child, pid, mark, first, id: first, heard: std.bytes.Bytes.new(), output: "", uncalled: 0 }
+}
+
+priv fn Driver.note(mut d: Driver, text: str) {
+    d.output.push(text)
+    if d.output.len() > KEPT { d.output = d.output[std.text.floor_char_boundary(d.output, d.output.len() - KEPT)..].clone() }
+}
+/// Takes what has been printed on the other channel, so that it cannot fill up.
+priv fn Driver.listen_aside(mut d: Driver) {
+    let aside = std.bytes.Bytes.new()
+    while (d.child.read_stderr_within(mut aside, 0) ?? 0) > 0 {}
+    if !aside.is_empty() { d.note(std.bytes.Bytes.into_str_lossy(move aside)) }
+}
+/// The last lines it printed, on one line.
+pub fn Driver.last_words(mut d: Driver) -> str {
+    d.listen_aside()
+    let lines = [l.trim() for l in d.output.lines() if !l.trim().is_empty()]
+    let few = std.text.join(lines.slice(if lines.len() > 3 { lines.len() - 3 } else { 0 }, lines.len()), " | ")
+    few[0..std.text.floor_char_boundary(few, std.num.min(few.len(), 300))].clone()
+}
+
+/// The next whole line, if one has been heard.
+priv fn Driver.line(mut d: Driver) -> Option<str> {
+    let .Some(end) = d.heard.view_of().find_index({ b => b == '\n' }) else { return .None }
+    let line = std.text.from_utf8_lossy(d.heard.view_of()[0..end])
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(d.heard.view_of()[end + 1..])
+    d.heard = move rest
+    .Some(line)
+}
+/// Goes through the lines heard so far. The reply to the last question, if it is there.
+priv fn Driver.reply(mut d: Driver, waits: bool) -> Option<std.json.Value> {
+    while d.line() is .Some(line) {
+        let v = std.json.Value.parse(line) ?? .Null
+        let id = if v.get_view("id") is .Some(x) { x.as_u64() ?? 0 } else { 0 }
+        if id <= d.first || id > d.id { if !line.trim().is_empty() { d.note("$line\n") } }
+        else if waits && id == d.id { return .Some(move v) }
+        else { d.uncalled += 1 }
+    }
+    .None
+}
+
+/// `question`: the JSON object without its braces and its id. `at`: what is said about it if there is no reply.
+pub fn Driver.ask(mut d: Driver, question: str, at: str, seconds: u64) -> std.json.Value needs { std.sys.Clock, Interrupt } fails { Trouble, Interrupted } {
+    d.id += 1
+    // A driver that is gone is noticed below.
+    d.child.write_all("{\"id\":${d.id},$question}\n") ?? ()
+    let until = std.sys.Clock.now() + seconds * 1000 * MS
+    while true {
+        if d.reply(true) is .Some(v) { return v }
+        if Interrupt.asked() { fail Interrupted {} }
+        let left = until - std.num.min(until, std.sys.Clock.now())
+        if left == 0 { fail Trouble { doubt: .Late { at: at.clone(), seconds } } }
+        if !d.hear(std.num.min(left, 50 * MS)) {
+            // The last lines may still be on their way when the end is noticed.
+            if d.ended(200) is .Some(how) { if d.reply(true) is .Some(v) { return v }; fail Trouble { doubt: .Ended { at: at.clone(), how } } }
+            // It may have closed its output and still run: then nobody waits above.
+            std.sys.Clock.sleep(std.time.millis(1))
+        }
+    }
+    fail Interrupted {}
+}
+/// Waits for more output. False: there was none in that time.
+priv fn Driver.hear(mut d: Driver, ns: u64) -> bool {
+    let n = d.child.read_stdout_within(mut d.heard, ns) ?? 0
+    n > 0
+}
+/// How it ended by itself, if it has.
+pub fn Driver.ended(mut d: Driver, wait_ms: u64) -> Option<str> {
+    let exit = d.child.try_wait() ?? .None
+    if exit is .None { return .None }
+    while d.hear(wait_ms * MS) {}
+    match exit { .Some(.Code(code)) => .Some("exit $code"), .Some(.Signal(number)) => .Some("signal $number"), _ => .Some("?") }
+}
+/// Has it gone on or gone away since it said that it stands still? `before`: `uncalled` at that time.
+pub fn Driver.went_on(mut d: Driver, before: u64) -> bool {
+    while d.hear(0) {}
+    let _ = d.reply(false)
+    d.uncalled > before
+}
+pub fn Driver.family(d: Driver) -> Vec<u64> needs { std.sys.Fs, std.sys.Process } { family_of(d.pid, d.mark) }
+
+/// Kills the whole group and looks whether everything is gone. `family`: who belonged to it right before.
+pub fn Driver.kill(move d: Driver, family: Vec<u64>) -> Death needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Groups } {
+    let Driver { child, pid, .. } = move d
+    let ran = (child.try_wait() ?? .None).is_none()
+    // Windows: no groups. Its first process is ended here, the others by `abort`.
+    if ran { if std.os.target() is .Windows { std.sys.Process.kill(pid, SIGKILL) ?? () } else { kill_group(pid) } }
+    let struck = (child.wait_within(GONE_MS * MS) ?? .None) is .Some(.Signal(9))
+    let until = std.sys.Clock.now() + GONE_MS * MS
+    while group_is_there(pid) && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(2)) }
+    let gone = !group_is_there(pid)
+    // Something outside the group may end by itself when its parent is gone. That takes a moment.
+    let soon = std.sys.Clock.now() + 300 * MS
+    let rest = family.filter { p => p != pid && is_alive(p) }
+    while !rest.is_empty() && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(10)); rest.retain { p => is_alive(p) } }
+    let outlived = [program_of(p) for p in rest]
+    for p in rest { std.sys.Process.kill(p, SIGKILL) ?? () }
+    // Whoever still holds its output open is alive and was not seen above.
+    if gone && outlived.is_empty() && !is_closed(mut child) { outlived.push("") }
+    std.sys.IoChild.abort(move child)
+    Death { killed: ran && gone && struck, outlived }
+}
+priv fn is_closed(mut child: std.sys.IoChild) -> bool needs { std.sys.Clock } {
+    let until = std.sys.Clock.now() + 500 * MS
+    let rest = std.bytes.Bytes.new()
+    while std.sys.Clock.now() < until {
+        rest.clear()
+        let end = try { child.read_stdout_within(mut rest, 50 * MS)? == 0 } catch { std.sys.IoError { kind, .. } => kind != .TimedOut }
+        if end { return true }
+    }
+    false
+}

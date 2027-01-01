@@ -1,0 +1,107 @@
+/// `follow --init php`.
+namespace pathstorm.follow
+
+const PHP_CODE: str = r#"<?php
+/** A small sample: an order is paid once, although the process can die at any moment. Put your own code in its place. */
+declare(strict_types=1);
+
+function openShop(string $file): PDO {
+    $db = new PDO("sqlite:$file");
+    $db->exec("CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'Open')");
+    return $db;
+}
+/** The customer pays. It is written down first; the worker does the rest. */
+function ask(PDO $db, string $order): string {
+    $mark = $db->prepare("UPDATE orders SET state = 'Asked' WHERE id = ? AND state = 'Open'");
+    $mark->execute([$order]);
+    return $mark->rowCount() === 1 ? 'one moment' : 'on its way';
+}
+/** The worker asks the bank with the number of the order as the key, and then writes down that the order is paid. */
+function work(PDO $db, object $bank): void {
+    $order = $db->query("SELECT id FROM orders WHERE state = 'Asked'")->fetchColumn();
+    if ($order === false) return;
+    $bank->charge($order, 100);
+    $db->prepare("UPDATE orders SET state = 'Paid' WHERE id = ?")->execute([$order]);
+}
+"#
+
+const PHP_DRIVER: str = r#"<?php
+/**
+ * Lets `pathstorm follow` play plan.json on the real code. Change the parts marked CHANGE; the rest is the talk with the tool.
+ * The code knows nothing of this: what it calls outside is handed to it, and the stand-in for that decides where the code stands still.
+ * The tool does the killing. Never let anything here repair or guess: what is said has to come from the code and from the store.
+ */
+declare(strict_types=1);
+
+$tmp = getenv('PATHSTORM_TMP');
+set_error_handler(fn (int $no, string $text) => throw new ErrorException($text, 0, $no));
+/** A new line first: the project may have printed half a line before. */
+function say(array $reply): void { fwrite(STDOUT, "\n" . json_encode($reply) . "\n"); }
+/** Set by a stop inside a step: says where we are and never comes back. The tool kills this process then. */
+$standStill = null;
+
+// CHANGE: load your code from the folder the tool starts us in, open its store in $tmp, and put stand-ins in the place of everything outside.
+// <world
+require getcwd() . '/pay.php';
+$open = function (bool $fresh) use ($tmp, &$db): void {
+    $db = openShop("$tmp/shop.db");
+    if ($fresh) $db->exec("INSERT INTO orders (id) VALUES ('order-1')");
+};
+/** The keys the bank took money for stand in a file, for a bank does not forget when our process dies. */
+$bank = new class("$tmp/bank") {
+    public ?array $asked = null;
+    public function __construct(private string $file) {}
+    public function taken(): array { return file_exists($this->file) ? file($this->file, FILE_IGNORE_NEW_LINES) : []; }
+    public function charge(string $key, int $amount): void {
+        $this->asked = ['with_key' => $key !== ''];
+        if ($key === '' || !in_array($key, $this->taken(), true)) file_put_contents($this->file, "$key\n", FILE_APPEND);
+        // The bank has the money, and our code does not know it yet.
+        if ($GLOBALS['standStill']) ($GLOBALS['standStill'])();
+    }
+};
+// world>
+
+// CHANGE: one line for each step of the plan. It calls the real code and says what came out, with the names of the plan.
+$steps = [
+// <steps
+    'CustomerPays' => function () use (&$db) { return ['one moment' => 'OneMoment', 'on its way' => 'OnItsWay'][ask($db, 'order-1')]; },
+    'WorkerRuns' => function () use (&$db, $bank) { $bank->asked = null; work($db, $bank); return $bank->asked ? ['name' => 'BankAsked', 'parts' => $bank->asked] : 'Nothing'; },
+// steps>
+];
+
+// CHANGE: every fact and note of the plan, read from the store and the stand-ins, over a connection of its own.
+$status = function () use ($tmp, &$bank): array {
+// <status
+    $state = (new PDO("sqlite:$tmp/shop.db"))->query("SELECT state FROM orders WHERE id = 'order-1'")->fetchColumn();
+    $times = count($bank->taken());
+    return ['facts' => ['order' => $state, 'bank' => $times ? 'Taken' : 'Nothing'], 'notes' => ['taken' => ['Never', 'Once', 'Twice'][$times] ?? "$times times"]];
+// status>
+};
+
+while (($line = fgets(STDIN)) !== false) {
+    $ask = json_decode($line, true);
+    $id = $ask['id'];
+    $stop = $ask['stop'] ?? null;
+    $hold = function () use ($id, $stop): never { say(['id' => $id, 'stopped' => $stop]); while (true) sleep(60); };
+    try {
+        // For "start" the tool has emptied $tmp. For "resume" $tmp holds what the dead process has left: open it and change nothing.
+        if ($ask['do'] !== 'step') { $standStill = null; $open($ask['do'] === 'start'); say(['id' => $id, 'status' => $status()]); continue; }
+        $standStill = $stop === 'after-answer' ? $hold : null;
+        $answer = $steps[$ask['step']]();
+        // All is written, and nobody has heard an answer yet.
+        if ($stop === 'after-write') $hold();
+        say(['id' => $id, 'answer' => $answer, 'status' => $status()]);
+    } catch (Throwable $e) {
+        say(['id' => $id, 'error' => $e->getMessage()]);
+    }
+}
+"#
+
+const PHP_WORLD: str = r#"// require getcwd() . '/vendor/autoload.php';
+$open = function (bool $fresh) use ($tmp): void {
+    // fresh: an empty store at the start of the plan. Not fresh: what a dead process has left; open it as your program does when it starts.
+    throw new Exception('$open is not written yet');
+};
+// $bank = new class { public function charge(string $order): void { /* write down in $tmp that it happened */ if ($GLOBALS['standStill']) ($GLOBALS['standStill'])(); } };
+$bank = null;
+"#

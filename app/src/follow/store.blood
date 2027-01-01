@@ -1,0 +1,46 @@
+/// Every file a result speaks of gets a stamp. When one of them changes, the result counts no more.
+namespace pathstorm.follow
+
+const GONE: str = "gone"
+/// Installed or made by others; not what the driver is made of.
+const INSTALLED: str = "node_modules vendor .git .venv __pycache__"
+
+priv fn stamp_of(path: str) -> str needs { std.sys.Fs } { try { std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(path)?)) } catch { std.sys.IoError { .. } => GONE.clone() } }
+priv fn files_below(path: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    if INSTALLED.split(" ").contains(std.path.file_name(path) ?? "") { return }
+    if !is_dir(path) { out.push(path.clone()); return }
+    let names = [e.name.clone() for e in std.sys.Fs.list(path) ?? []]
+    names.sort()
+    for n in names { files_below("$path/$n", mut out) }
+}
+/// Plan, its words, settings, driver and code; also what is carried into the wrong code, for that is what the driver is made of.
+/// The names start at the folder of the project.
+priv fn stamps_of(home: str, file: str, settings: FollowSettings, plan: pathstorm.plan.PlanFile) -> Map<str, str> needs { std.sys.Fs } {
+    let plan_file = below(std.path.parent(file) ?? ".", settings.plan)
+    let paths: Vec<str> = [plan_file, below(std.path.parent(plan_file) ?? ".", plan.doc), std.path.normalize(file)]
+    for f in files_in(settings.command, home) { paths.push(below(home, f)) }
+    for f in settings.code { paths.push(below(home, f)) }
+    if settings.broken is .Some(b) { for c in b.carry { files_below(below(home, c), mut paths) } }
+    let stamps: Map<str, str> = Map.new()
+    for p in paths { let name = std.path.relative(home, p); if !stamps.contains(name) { stamps.insert(name, stamp_of(p)) } }
+    stamps
+}
+priv fn changed_between(before: Map<str, str>, after: Map<str, str>) -> Vec<str> {
+    let changed = [f.clone() for f in before.keys_view() if before.lookup(f) != after.lookup(f)]
+    for f in after.keys_view() { if !before.contains(f) { changed.push(f.clone()) } }
+    changed
+}
+
+/// Which files are no longer what they were when this result was made. `file`: the settings file it was made with.
+/// A result without stamps could never become stale, so it always is.
+pub fn FollowResult.stale(r: FollowResult, file: str) -> Vec<str> needs { std.sys.Fs } {
+    if r.stamps.len() == 0 { return [std.path.file_name(file) ?? file.clone()] }
+    let home = below(folder_of_file(file), r.root)
+    [f.clone() for f in r.stamps.keys_view() if stamp_of(below(home, f)) != (r.stamps.lookup(f) ?? "")]
+}
+/// What an old result is still worth: with one of its files changed it is `Unknown`, whatever it said.
+pub fn FollowResult.today(r: FollowResult, file: str) -> FollowResult needs { std.sys.Fs } {
+    let stale = r.stale(file)
+    if stale.is_empty() { return r.clone() }
+    FollowResult { word: .Unknown, played: r.played, moves: r.moves, kills: r.kills, root: r.root.clone(), stamps: r.stamps.clone(), doubts: [Doubt.Stale { word: word_text(r.word, .En), files: std.text.join(stale, ", ") }.say()] }
+}

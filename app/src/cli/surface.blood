@@ -49,13 +49,15 @@ pub service Work {
 }
 
 /// The real thing.
-pub layer Work.Live: Work needs { pathstorm.holds.World } {
+pub layer Work.Live: Work needs { pathstorm.holds.World, pathstorm.follow.Groups, pathstorm.follow.Clones } {
     fn run(order: Order) -> Outcome {
         match order.job {
             .Plan { file, long, status, init } => {
                 if init { plan_init(file, order.lang) } else if status { plan_status(file, here(), order.lang) } else { plan_try(file, long, order.lang) }
             }
-            .Follow { .. } => not_yet("follow", order.lang),
+            .Follow { file, only, status, init } => {
+                if init is .Some(language) { follow_init(file, language, order.lang) } else if status { follow_status(file, here(), order.lang) } else { follow_try(file, only, here(), order.lang) }
+            }
             .Holds { settings, only, init } => holds_try(settings, only, init, order.lang),
         }
     }
@@ -64,8 +66,3 @@ pub layer Work.Live: Work needs { pathstorm.holds.World } {
 /// The project of the folder the program was started in.
 fn here() -> Project needs { std.sys.Fs, std.sys.Env } { Project.find(".", home_dir()) }
 
-/// For a part that is not connected.
-fn not_yet(name: str, lang: pathstorm.plan.Lang) -> Outcome {
-    let text = lang.say("\"$name\" is not part of this build yet. Nothing was tried.", "\"$name\" bu sürümde henüz yok. Hiçbir şey denenmedi.")
-    Outcome { code: MISSING, text }
-}

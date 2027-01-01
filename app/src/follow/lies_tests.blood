@@ -1,0 +1,163 @@
+/// Every way we know to get a "same" without having earned it. None of them may get it.
+namespace pathstorm.follow
+
+/// `word`: `.None` if it may be the one or the other, but never `Same`. `says`: what is told about it.
+fn must_fail(g: Given, word: Option<FollowWord>, says: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Groups, Clones, Interrupt, std.test.Asserts } fails { BadFollow, Interrupted, std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("lie")?
+    defer std.r#test.TempDir.close(move tmp)?
+    let r = play_all(tmp.path(), g)?
+    std.test.assert_msg(doubts_text(r).contains(says), "should say: $says\nsays: ${doubts_text(r)}")
+    assert r.word != .Same
+    if word is .Some(w) { assert r.word == w }
+}
+
+test "the mirror, which all lies below are made from, would pass: so it is the lie that is found" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("mirror"))?
+        assert doubts_text(r) == ""
+        assert r.word == .Same && r.can_turn_red == .None && r.line_out.shown == .Noticed && follow_text(r, [], .En).contains("No code that is known to be wrong was given") && follow_text(r, [], .En).contains("the content of acts.mjs was deleted")
+    }
+}
+test "printing between the lines does not disturb" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("chatty"))?
+        assert doubts_text(r) == "" && r.word == .Same
+    }
+}
+/// The same driver, but it says that it tests the shop.
+fn claims(mode: str) -> Given { Given { code: "code/pay.mjs", ..liar(mode) } }
+
+test "a mirror that never calls the code: the exam also passes when the code is emptied" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror"), .Some(.Unknown), "This exam also passes when the content of code/pay.mjs is deleted, so it does not test that code.")? }
+}
+test "a mirror that loads the code and does not use it: the same" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-loads"), .Some(.Unknown), "This exam also passes when the content of code/pay.mjs is deleted")? }
+}
+test "a mirror that calls the code and does not look at what it did: no line of the code is missed" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-calls"), .Some(.Unknown), "lines of the code were taken out one at a time, and the exam missed none of them")? }
+}
+test "a mirror that looks whether the code is there: no line of it is missed either" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(claims("mirror-looks"), .Some(.Unknown), "lines of the code were taken out one at a time, and the exam missed none of them")? }
+}
+test "a mirror is also found out by the code that is known to be wrong" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { broken: "{\"code\": \"code-broken\", \"carry\": [\"liar.mjs\", \"acts.mjs\"]}", ..claims("mirror") }, .Some(.Unknown), "(code-broken) was not told apart")? }
+}
+test "a file named as code that the exam does not need is named" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), Given {})?
+        std.sys.write_text("${tmp.path()}/follow.json", settings_text(Given {}).replace("[\"code/pay.mjs\"]", "[\"code/pay.mjs\", \"acts.mjs\"]"))?
+        let before = std.sys.Fs.read_text("${tmp.path()}/acts.mjs")?
+        let r = run_exam(tmp.path(), pay_ways(), .Holds)?
+        assert r.word == .Unknown && r.doubts == [Doubt.PassesWithout("acts.mjs").say()]
+        assert r.without_code[0].shown == .Noticed && r.without_code[1].shown == .Passes
+        // The user's own files are as they were.
+        assert std.sys.Fs.read_text("${tmp.path()}/acts.mjs")? == before && (std.sys.Fs.read_text("${tmp.path()}/code/pay.mjs")?).len() > 100
+    }
+}
+test "an exam that cannot be moved to a copy says that the proof is missing" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("at-home ${std.sys.Fs.resolve(tmp.path())?}"))?
+        assert r.word == .Same && r.without_code[0].shown == .NotShown && r.line_out.shown == .NotShown
+        assert follow_text(r, [], .En).contains("Not shown whether the exam needs the code: The driver reported an error at \"start\": only at home")
+        assert follow_text(r, [], .Tr).contains("Sınavın koda gerçekten bakıp bakmadığı gösterilemedi: ")
+    }
+}
+test "a driver that does something else in a copy of the project" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("two-faces"), .Some(.Unknown), "In an unchanged copy of the project the code does not do what the plan says")? } }
+test "a driver that changes the store when it wakes up is told on" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), liar("repairs"))?
+        assert r.word == .Same && r.woke_and_wrote == ["state.json"]
+        assert follow_text(r, [], .En).contains("somebody had already changed state.json") && follow_text(r, [], .Tr).contains("daha hiçbir adım atılmadan state.json değişmişti")
+        // One of the two deaths inside a step can leave what a death before it leaves.
+        assert r.unseen_stops == 1 && follow_text(r, [], .En).contains("\nIn 1 move a death inside a step")
+        assert follow_text(r, [], .En).lines()[1].starts_with("But nobody has shown yet that this exam finds a real mistake")
+    }
+}
+test "installed packages come into the copy when the driver misses them" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path().clone()
+        lay_out(dir, liar("needs-packages"))?
+        for p in ["vendor", "node_modules"] { std.sys.Fs.make_dir_all("$dir/$p")?; std.sys.write_text("$dir/$p/one", "1")? }
+        let r = run_exam(dir, pay_ways(), .Holds)?
+        assert doubts_text(r) == "" && r.word == .Same && r.without_code[0].shown == .Noticed
+    }
+}
+test "a promise about something that is not compared can break unseen" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { more: "\"notCompared\": {\"taken\": \"is not looked at here\"}, ", ..liar("mirror") }, .Some(.Unknown), "P1 speaks of taken, which is not compared. So the code can break this promise unseen.")? }
+}
+test "an earlier proof counts only for the same files, and only a good one" {
+    let stamps = as_map([Reason { name: "pay.mjs", why: "1" }])
+    let good = FollowResult { word: .Same, played: 1, moves: 1, kills: 0, stamps: stamps.clone(), without_code: [Emptied { file: "pay.mjs", shown: .Noticed }], line_out: LineOut { shown: .Noticed, file: "pay.mjs", line: 1, tried: 1 } }
+    assert proof_in(.Some(good.clone()), stamps).is_some() && proof_in(.None, stamps).is_none()
+    assert proof_in(.Some(good.clone()), as_map([Reason { name: "pay.mjs", why: "2" }])).is_none()
+    assert proof_in(.Some(good.clone()), as_map([Reason { name: "pay.mjs", why: "1" }, Reason { name: "tax.mjs", why: "1" }])).is_none()
+    assert proof_in(.Some(FollowResult { line_out: LineOut {}, ..good.clone() }), stamps).is_none() && proof_in(.Some(FollowResult { without_code: [Emptied { file: "pay.mjs", shown: .NotShown }], ..good.clone() }), stamps).is_none()
+}
+test "a driver that always reports the start and that nothing happened" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("all-constant"), .Some(.Differs), "\"record\" was None in every reply")? } }
+test "a driver that gives the answers of the plan and always the same status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("constant"), .Some(.Unknown), "\"record\" was None in every reply although the plan changes it")? } }
+test "a driver that says that it is not written yet" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("not-done"), .Some(.Unknown), "reported an error at \"start\": not implemented")? } }
+test "a driver that does nothing and leaves the answer out" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("skips-steps"), .Some(.Unknown), "did not say what the answer to \"Charges\" was")? } }
+test "a driver that never replies" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("silent") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }
+test "a driver that does the whole step when it should stand still" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("ignores-stop"), .Some(.Unknown), "asked to stand still inside \"Asks:after-write\" and did not say")? } }
+test "a driver that stands still somewhere else" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("says-the-other-stop"), .Some(.Unknown), "asked to stand still inside")? } }
+test "a driver that says that it stands still but has not begun" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("stops-before"), .Some(.Differs), "")? } }
+test "a driver that says that it stands still and goes on in silence" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("goes-on"), .None, "and then went on")? } }
+test "a driver that says that it stands still and then answers" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("goes-on-aloud"), .None, "and then went on")? } }
+test "a driver that ends by itself before it can be killed" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-by-itself"), .Some(.Unknown), "ended by itself at \"Asks:after-write\" (exit 0)")? } }
+test "a driver with a child that outlives the kill" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-a-child"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
+test "a driver with a process that nobody owns and that outlives the kill" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-a-daemon"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (node ")? } }
+test "a driver with an unmarked process that outlives the kill and holds the output" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("leaves-an-orphan"), .Some(.Unknown), "outlived the kill at \"Asks:after-write\" (not known which")? } }
+test "a driver that leaves a note out of the status" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("lacks-a-note"), .Some(.Unknown), "status at \"start\" lacks what the plan has: taken")? } }
+test "a driver that reports something that the plan does not have" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("knows-more"), .Some(.Unknown), "has what the plan does not know: colour")? } }
+test "a driver that says anything" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("random"), .None, "")? } }
+test "a driver that keeps something from way to way" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("forgets-to-start"), .Some(.Unknown), "does not begin where the plan begins: record should be None and is Paid")? } }
+test "a driver that is wrong in another way each time" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("wanders"), .Some(.Unknown), "gave something else the second time: Asks, Charges")? } }
+test "a kill that would only reach a program on this side is not taken for a death" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(liar("mirror docker exec"), .Some(.Unknown), "goes through \"docker\"")? } }
+
+test "when nothing that changes is compared, right answers are not enough" {
+    let why = "\"is not looked at here\""
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { more: "\"notCompared\": {\"record\": $why, \"taken\": $why}, ", ..liar("constant") }, .Some(.Unknown), "Nothing was compared that changes in the plan")? }
+}
+test "what is left out by the settings is named, and then the answer is not SAME" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let r = play_all(tmp.path(), Given { more: "\"notPlayed\": {\"Charges:after-answer\": \"cannot be stopped there yet\"}, ", ..liar("mirror") })?
+        assert r.word == .Unknown && r.played < r.moves
+        let text = follow_text(r, [], .En)
+        assert text.contains("moves were not played: Charges:after-answer (record=Open taken=0)") && text.contains("\nNot tried:\n- Charges:after-answer: cannot be stopped there yet\n")
+    }
+}
+test "names that the plan does not have are refused" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("pay")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let given = Given { more: "\"notPlayed\": {\"Chargse\": \"is written wrongly here\"}, \"notCompared\": {\"token\": \"is not in the plan\"}, ", ..liar("mirror") }
+        let mistakes = try { let _ = play_all(tmp.path(), given)?; "" } catch { BadFollow { mistakes } => std.text.join(mistakes, "\n"), _ => ? }
+        assert mistakes.contains("notCompared.token: the plan has no such fact") && mistakes.contains("notPlayed.Chargse: the plan has no such move")
+    }
+}
+test "a driver that is gone before it is killed: its end is no kill" {
+    provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let tmp = std.r#test.TempDir.with_prefix("lie")?
+        defer std.r#test.TempDir.close(move tmp)?
+        lay_out(tmp.path(), liar("leaves-when-idle"))?
+        // Only the way that is nothing but a death: looking for the family takes longer than the driver stays.
+        let death = [r.clone() for r in pay_ways().routes if r.turns.len() == 1 && r.turns[0].move_.step == pathstorm.plan.DIES]
+        let r = run_exam(tmp.path(), pathstorm.plan.Routes { routes: death, moves: 1, cut: false }, .Holds)?
+        assert r.word == .Unknown && r.kills == 0 && doubts_text(r).contains("The process could not be killed at \"Dies\"")
+    }
+}
+test "a driver that closes its output and stays" { provide { std.sys.Host, Groups, Clones, Interrupt.Never } { must_fail(Given { seconds: 1, ..liar("shuts-up") }, .Some(.Unknown), "no reply to \"start\" within 1 s")? } }
