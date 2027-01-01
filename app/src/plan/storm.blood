@@ -21,8 +21,7 @@ pub fn World.hops(mut w: World, n: Numbers, p: Product, id: u64, acts: Vec<Act>)
 priv struct Cloud { priv walk: Walk, priv place: Vec<u32>, priv alone: Vec<u64> }
 /// The dot of this situation. It was reached from the dot `here` by `act`.
 priv fn Cloud.dot_of(mut c: Cloud, here: u64, hop: Hop) -> u64 {
-    if c.place.len() <= hop.to { c.place.reserve(hop.to + 1 - c.place.len()) }
-    while c.place.len() <= hop.to { c.place.push(0) }
+    for _ in c.place.len()..std.num.max(c.place.len(), hop.to + 1) { c.place.push(0) }
     if c.place[hop.to] == 0 {
         c.walk.list.push(hop.to); c.walk.from.push(here); c.walk.by.push(hop.act); c.walk.far.push(c.walk.far[here] + 1)
         c.place[hop.to] = c.walk.list.len().to_u32()
