@@ -66,6 +66,11 @@ pub fn commands() -> Vec<Command> {
             tool: true
         },
         Command {
+            name: "example", takes: "file-upload|file-upload-large"
+            en: "Write the plan of a real bug, before and after its repair, to look at its storm."
+            tr: "Gerçek bir hatanın planını, onarımdan önceki ve sonraki hâliyle yazar; fırtınasına bakmak için."
+        },
+        Command {
             name: "open", takes: "result"
             flags: [Flag { name: "plain", en: "only text: for a screen reader, or for a browser without JavaScript", tr: "yalnız yazı: ekran okuyucu ya da JavaScript kullanmayan tarayıcı için" }]
             en: "Write a result as one page and show it in the browser. Without a name: the newest one."

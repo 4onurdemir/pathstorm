@@ -36,6 +36,7 @@ pub fn reply_to(args: Vec<str>, at: str, home: str) -> Reply needs { std.sys.Fs,
     if words.command == "mcp" { return .Serve }
     let done = match words.command {
         "pick" => pathstorm.pick.pick(words.word, project, lang),
+        "example" => plan_example(words.word, lang),
         "open" => open_result(words.word, words.has("plain"), project, lang),
         "language" => language(words.word, words.has("this-project"), project, home, lang),
         "doctor" => doctor(project, home, lang),
