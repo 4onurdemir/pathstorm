@@ -4,6 +4,10 @@ namespace pathstorm.holds
 /// `again`: the command that plays all orders again.
 pub fn Report.text(r: Report, s: Settings, l: Lang, again: str) -> str {
     let out: Vec<str> = [r.verdict.text(count_of(r.table), l)]
+    let played: Vec<Tried> = [r.breaking.clone()]
+    played.append_cloned(r.neighbours)
+    let gone = let_go_of(s, played)
+    if !gone.is_empty() { out.push(let_go_question(l)); for x in gone { out.push("- ${x.text(l)}") }; out.push("") }
     out.append_move(r.missed_text(s, l))
     out.push("${say(l, "Must not happen", "Ne olmamalı")}: ${s.must_not_happen}")
     out.append_move(r.notes(l))

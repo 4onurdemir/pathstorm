@@ -85,6 +85,9 @@ priv fn play(project: str, file: str, given: str, only: Option<Vec<str>>, l: Lan
     defer std.sys.Signals.close(move watch) ?? ()
     let report = examine(settings, stamp, project, only, l, watch)?
     let fields = report.fields()
+    let played: Vec<Tried> = [report.breaking.clone()]
+    played.append_cloned(report.neighbours)
+    fields.push(("letGo", list_value([ text_value(x.text(l)) for x in let_go_of(settings, played) ])))
     let record = object_value([
         ("schema", number_value(1)), ("runId", text_value(id)), ("startedAt", text_value(moment(started))), ("finishedAt", text_value(moment(std.sys.Clock.wall()))),
         ("again", text_value(again)), ("settings", settings.kept()), ("result", object_value(fields.clone())),

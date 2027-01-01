@@ -1,0 +1,34 @@
+/// Losses that the author of the test calls right. Whether somebody may lose what they wrote is for the user to say and not for the author,
+/// so these stand in front of everything else, also when all orders hold.
+namespace pathstorm.holds
+
+/// One writer, the moments where its work was really seen to be gone, and why that should be right.
+@derive(Eq)
+pub struct LetGo { pub writer: str, pub what: str, pub at: Vec<str>, pub why: str }
+
+pub fn let_go_of(s: Settings, played: Vec<Tried>) -> Vec<LetGo> {
+    let out: Vec<LetGo> = []
+    for t in played {
+        if t.new.state != .Holds || !(t.new.theirs.clone() ?? "").starts_with("lost") { continue }
+        let why = t.order.may_lose.clone() ?? { continue }
+        let writer = t.order.writer.clone() ?? t.order.id.clone()
+        let at = t.order.at.clone() ?? ""
+        if out.find_index({ x => x.writer == writer && x.why == why }) is .Some(known) {
+            if !out[known].at.contains(at) { out[known].at.push(at) }
+            continue
+        }
+        let what = if s.writers.find({ w => w.id == writer }) is .Some(w) { w.what.clone() } else { "" }
+        out.push(LetGo { writer, what, at: [at], why })
+    }
+    out
+}
+pub fn LetGo.text(x: LetGo, l: Lang) -> str {
+    let who = if x.what.is_empty() { x.writer.clone() } else { "${x.writer} (${x.what})" }
+    let at = std.text.join(x.at, ", ")
+    say(l, "$who loses what it wrote when it comes right after: $at. The author of the test says that this is right: ${x.why}",
+        "$who şunların hemen ardından gelirse yazdığını kaybediyor: $at. Testi yazan bunu doğru buluyor: ${x.why}")
+}
+pub fn let_go_question(l: Lang) -> str {
+    say(l, "Work of somebody else gets lost here. Is that right? That is for you to decide, not for the author of the test:",
+        "Burada başkasının yazdığı kayboluyor. Bu doğru mu? Kararı testi yazan değil, sen verirsin:")
+}

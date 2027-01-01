@@ -62,6 +62,12 @@ test "a loss can be right for one encounter" {
         assert mistakes("{\"mayLose\": {\"retry-job\": \"it is replaced\", \"dies@charged\": \"it is replaced\", \"retry-job@marked\": \"short\"}}")? == "mayLose.retry-job@marked: a reason is needed; mayLose.retry-job: <id of a writer>@<id of a write> is needed; mayLose.dies@charged: <id of a writer>@<id of a write> is needed"
         let r = delivery({ s => s.replace("\"repeats\"", "\"mayLose\": {\"editor-save@charged\": \"the machine has the last word\"}, \"repeats\"") }, [])?
         assert r.code == 0 && r.text.contains("- editor-save@charged yazdığını kaybedebilir: the machine has the last word")
+        // It holds, but the first thing to read is what gets lost, and that somebody else has to decide it.
+        assert r.text.starts_with("TUTTU: 2 karşılaşmadan 2 tanesi ve öteki sıralar denendi\nBurada başkasının yazdığı kayboluyor. Bu doğru mu? Kararı testi yazan değil, sen verirsin:\n- editor-save (somebody writes the page by hand) şunların hemen ardından gelirse yazdığını kaybediyor: charged. Testi yazan bunu doğru buluyor: the machine has the last word\n")
+        assert r.json.contains("\"letGo\":[\"editor-save (somebody writes the page by hand)")
+        // Allowed, but not lost: nothing to decide.
+        let careful = delivery({ s => s.replace("\"new\": \"fixed\"", "\"new\": \"careful\"").replace("\"repeats\"", "\"mayLose\": {\"editor-save@charged\": \"the machine has the last word\"}, \"repeats\"") }, [])?
+        assert careful.code == 0 && !careful.text.contains("Bu doğru mu?") && careful.json.contains("\"letGo\":[]")
     }
 }
 

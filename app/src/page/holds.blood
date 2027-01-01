@@ -17,6 +17,10 @@ fn holds_sheet(whole: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> S
     }
     if !rule.is_empty() && rule != "null" { sheet.lead.push(lang.say("Must not happen: $rule", "Olmaması gereken: $rule")) }
 
+    // Nobody but the reader can say whether these are right, so nothing stands before them.
+    let gone = [ pathstorm.cli.plain(x) for x in pathstorm.cli.list_in(r, "letGo") ]
+    if !gone.is_empty() { sheet.blocks.push(.List { title: pathstorm.holds.let_go_question(if lang == .Tr { .Tr } else { .En }), items: gone }) }
+
     // The whole at a glance, before the single orders.
     encounter_blocks(pathstorm.cli.field_in(r, "encounters"), lang, mut sheet)
     let breaking = pathstorm.cli.field_in(r, "breaking")

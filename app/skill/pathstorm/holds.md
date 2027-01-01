@@ -89,8 +89,9 @@ In this order, short:
 1. The verdict, in words: it held in the orders that were tried; it did not hold; or I do not know.
 2. Old code: what went wrong, once. New code: the same order, what happens now.
 3. How many encounters were tried, and each one that broke, by what the user would see.
-4. **What was not tried**, and what you ruled out and why. Never leave this out, also when all is green.
-5. If it did not hold: the shortest order as numbered steps, and what you did about it.
+4. **What gets lost.** If the result asks "Is that right?", put that question to the user, in plain words, with what the person loses. `mayLose` only says what you think; whether somebody's own writing may disappear is not yours to decide, and it is never a footnote.
+5. **What was not tried**, and what you ruled out and why. Never leave this out, also when all is green.
+6. If it did not hold: the shortest order as numbered steps, and what you did about it.
 
 The last line of `holds` names a command, `pathstorm open <run>`. Run it once, at the end, and give the user the address. The page is filled by the tool; write nothing for it.
 
