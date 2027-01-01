@@ -42,6 +42,19 @@ fn starts(speech: str, needs_: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.E
     std.test.assert_msg(empty.code == UNSURE && empty.json.contains("is not written yet"), "$speech: ${empty.json} ${empty.text}")
 }
 test "what --init node writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("node", "node")? } }
+/// Debian has SQLite for PHP in a package of its own. `php -n` leaves it out there; where it is built in, there is nothing to see.
+fn without_sqlite() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Signals, std.sys.Net, std.sys.Unix, pathstorm.follow.Groups, pathstorm.follow.Clones, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let asked = std.sys.Process.run_status(std.sys.shell_command("php -n -r 'echo extension_loaded(\"pdo_sqlite\") ? \"yes\" : \"no\";'"))?
+    if asked.stdout != "no" { return }
+    let tmp = std.r#test.TempDir.with_prefix("start")?
+    defer std.r#test.TempDir.close(move tmp)?
+    let dir = tmp.path().clone()
+    assert follow_init("$dir/follow.json", "php", .En).code == OK
+    std.sys.write_text("$dir/follow.json", std.sys.Fs.read_text("$dir/follow.json")?.replace("php driver.php", "php -n driver.php"))?
+    let o = follow_in_folder(dir, [])
+    std.test.assert_msg(o.code == UNSURE && o.json.contains("this PHP has no SQLite, which the sample needs"), o.json)
+}
+test "a PHP without SQLite is told in plain words" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { without_sqlite()? } }
 test "what --init php writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("php", "php")? } }
 test "what --init python writes runs, and has a place for each name of another plan" { provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones } { starts("python", "python3")? } }
 

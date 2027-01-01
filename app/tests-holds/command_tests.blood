@@ -66,7 +66,7 @@ test "Ctrl-C ends the test and removes the folders" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("stop-")?
         defer t.close()?
-        with_script(t.path(), "sleep 63.17 & kill -INT $$PPID; sleep 63.17", "")?
+        with_script(t.path(), "sleep 63.17 & kill -INT ${std.sys.Process.pid()}; sleep 63.17", "")?
         let from = std.sys.Clock.now()
         let before = folders_in(std.sys.temp_dir())?
         let r = holds_command(["holds.json"], t.path(), "en")

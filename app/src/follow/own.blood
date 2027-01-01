@@ -43,10 +43,12 @@ fn Own.door(o: Own, path: str) -> str needs { std.sys.Fs } fails { Outside } {
 }
 priv fn is_link(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(s) && s.kind == .Symlink }
 
-fn Own.write(o: Own, path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
+fn Own.write(o: Own, path: str, bytes: Vec<u8>) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
     let real = o.door(path)?
     // Writing through a link writes somewhere else. Writing into a file with a second name writes to both.
     if (try std.sys.Fs.stat(real)) is .Ok(s) && (s.kind == .Symlink || s.nlink > 1) { std.sys.Fs.remove(real)? }
+    if (try std.sys.Fs.write(real, bytes)).is_ok() { return }
+    o.unlock(path)?
     std.sys.Fs.write(real, bytes)?
 }
 fn Own.folder(o: Own, path: str) needs { std.sys.Fs } fails { Outside, std.sys.IoError } {
@@ -118,7 +120,12 @@ fn Own.place_in(o: Own, root: str, name: str) -> str needs { std.sys.Fs } fails 
 fn Own.unlock(o: Own, path: str) needs { std.sys.Fs, std.sys.Process } fails { Outside, std.sys.IoError } {
     let real = o.door(path)?
     if std.os.target() is .Windows || is_link(real) { return }
-    let cmd = std.sys.command("chmod")
-    for a in ["-R", "u+rwX", "--", real.clone()] { std.sys.arg(mut cmd, a) }
-    let _ = std.sys.run_bytes(cmd, 0)?
+    let ways: Vec<(str, str)> = [("chmod", "u+rwX")]
+    // The lock of the Finder keeps the rights as they are, so it goes first.
+    if std.os.target() is .MacOs { ways.insert(0, ("chflags", "nouchg")) ?? () }
+    for (program, how) in ways {
+        let cmd = std.sys.command(program)
+        for a in ["-R", how.clone(), real.clone()] { std.sys.arg(mut cmd, a) }
+        let _ = std.sys.run_bytes(cmd, 0)?
+    }
 }

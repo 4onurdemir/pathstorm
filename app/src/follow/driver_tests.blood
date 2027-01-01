@@ -11,12 +11,11 @@ test "a driver answers, stands still, is really killed, and what it wrote stays"
         errdefer let_go(move d)
         assert d.ask("\"do\":\"start\"", "start", 10)?.encode().contains("\"record\":\"None\"")
         assert d.ask("\"do\":\"step\",\"step\":\"Asks\",\"stop\":\"after-write\"", "Asks", 10)?.encode().contains("\"stopped\":\"after-write\"")
+        // The shell that starts the command may stay in between (dash on Debian) or not.
         let family = d.family()
-        assert family.len() == 1
-        let pid = family[0]
-        assert is_alive(pid)
+        assert family.len() is 1 | 2 && family.all({ p => is_alive(p) })
         let death = Driver.kill(move d, family)
-        assert death.killed && death.outlived.is_empty() && !is_alive(pid)
+        assert death.killed && death.outlived.is_empty() && !family.any({ p => is_alive(p) })
         assert (std.sys.Fs.read_text("${tmp.path()}/state.json") ?? "").contains("\"Open\"")
     }
 }

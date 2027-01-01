@@ -40,12 +40,12 @@ if (mode === 'serves') {
 if (mode === 'shuts-up') process.stdout.destroy()
 if (mode === 'edits-the-plan') appendFileSync('plan.md', '- AC9: something new\n')
 if (process.argv[3] === 'slow') await new Promise((r) => setTimeout(r, 500))
-// Ctrl+C at the tool, in the middle of a question.
-if (mode === 'interrupts') process.kill(process.ppid, 'SIGINT')
+// Ctrl+C at the tool, in the middle of a question. Our parent may be the shell.
+if (mode === 'interrupts') process.kill(Number(process.argv[4]), 'SIGINT')
 if (mode === 'leaves-a-child') spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }).unref()
 // Nobody's child any more: known only by the mark it has inherited, or by the output it still holds open.
 if (mode === 'leaves-a-daemon') spawn('/bin/sh', ['-c', `"${process.execPath}" -e 'setTimeout(() => {}, 20000)' & exit 0`], { detached: true, stdio: 'ignore' })
-if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'sleep 3 & exit 0'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] })
+if (mode === 'leaves-an-orphan') spawn('/bin/sh', ['-c', 'env -i sleep 3 & exit 0'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] })
 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, do: what, step, stop } = JSON.parse(line)

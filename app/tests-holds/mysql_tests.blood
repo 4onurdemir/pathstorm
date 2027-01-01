@@ -134,7 +134,7 @@ test "two requests on a real server: both charge on the old code, the second one
 test "Ctrl-C takes the server with it" {
     provide { std.sys.Host } {
         if find_mysqld() is .None { return }
-        let (done, left) = on_server("kill -INT $$PPID; sleep 30")?
+        let (done, left) = on_server("kill -INT ${std.sys.Process.pid()}; sleep 30")?
         assert done.code == 130 && left.is_empty()
     }
 }

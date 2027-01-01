@@ -44,6 +44,7 @@ $standStill = null;
 // <world
 require getcwd() . '/pay.php';
 $open = function (bool $fresh) use ($tmp, &$db): void {
+    if (!extension_loaded('pdo_sqlite')) throw new Exception('this PHP has no SQLite, which the sample needs: the extension pdo_sqlite is missing (Debian and Ubuntu: apt install php-sqlite3)');
     $db = openShop("$tmp/shop.db");
     if ($fresh) $db->exec("INSERT INTO orders (id) VALUES ('order-1')");
 };

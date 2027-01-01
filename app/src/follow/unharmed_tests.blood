@@ -27,7 +27,7 @@ fn unharmed(code: str, prepare: str) -> Option<FollowResult> needs { std.sys.Fs,
     let here = std.sys.Fs.resolve(tmp.path())?
     let r = played_with(here, Given { code: code.replace("HERE", here), broken: "" }, prepare.replace("HERE", here))?
     // Or this test could not take its own folder away.
-    let _ = shell(here, "chmod -R u+rwX p real")?
+    let _ = shell(here, "chflags -R nouchg p real 2>/dev/null; chmod -R u+rwX p real")?
     r
 }
 /// The same, and the exam still shows that it needs the code.
@@ -56,7 +56,11 @@ test "unharmed: the code is named in other letters, large for small" { provide {
 } }
 test "unharmed: with the wrong code and what is carried into it, over links and absolute paths" {
     provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
+        let litter = "echo \"import { writeFileSync } from 'node:fs'; writeFileSync('WHERE/new.txt', 'x')\" >> p/code-broken/code/pay.mjs"
         let cases: Vec<(str, str)> = [
+            // The wrong code itself writes over a link, or over one that is carried along.
+            ("{\"code\": \"code-broken\", \"carry\": [\"driver.mjs\"]}", "ln -s HERE/real p/code-broken/storage && ${litter.replace("WHERE", "storage")}"),
+            ("{\"code\": \"code-broken\", \"carry\": [\"driver.mjs\", \"storage\"]}", "mkdir p/storage && ln -s HERE/real p/storage/in && ${litter.replace("WHERE", "storage/in")}"),
             ("{\"code\": \"code-broken\", \"carry\": [\"HERE/p/driver.mjs\"]}", ":"),
             ("{\"code\": \"HERE/p/code-broken\", \"carry\": [\"driver.mjs\"]}", ":"),
             ("{\"code\": \"code-broken\", \"carry\": [\"driver.mjs\", \"tools/deep/x.txt\"]}", "mkdir -p p/tools/deep && echo 1 > p/tools/deep/x.txt && ln -s HERE/real p/code-broken/tools"),
@@ -67,7 +71,9 @@ test "unharmed: with the wrong code and what is carried into it, over links and 
             let tmp = std.r#test.TempDir.with_prefix("own")?
             defer std.r#test.TempDir.close(move tmp)?
             let here = std.sys.Fs.resolve(tmp.path())?
-            let _ = played_with(here, Given { broken: broken.replace("HERE", here) }, prepare.replace("HERE", here))?
+            let r = played_with(here, Given { broken: broken.replace("HERE", here) }, prepare.replace("HERE", here))?
+            // And the wrong code is told apart, whatever its links lead to.
+            std.test.assert_msg(r is .Some(x) && x.word == .Same && x.can_turn_red == .Some(true), "$prepare: ${if r is .Some(x) { follow_text(x, [], .En) } else { "refused" }}")
         }
     }
 }
@@ -80,7 +86,7 @@ test "unharmed: Ctrl+C in the very moment in which the code is empty" {
             std.sys.Fs.make_dir_all("$here/real")?
             // The driver of the shop, which presses Ctrl+C as soon as it finds its code empty.
             lay_out("$here/p", Given { code: code.replace("HERE", here), broken: "" })?
-            change("$here/p/driver.mjs", "// From the folder", "if (!readFileSync(resolve('code/pay.mjs'), 'utf8').trim()) { process.kill(process.ppid, 'SIGINT'); await new Promise((r) => setTimeout(r, 5000)) }\n// From the folder")?
+            change("$here/p/driver.mjs", "// From the folder", "if (!readFileSync(resolve('code/pay.mjs'), 'utf8').trim()) { process.kill(${std.sys.Process.pid()}, 'SIGINT'); await new Promise((r) => setTimeout(r, 5000)) }\n// From the folder")?
             let _ = shell(here, prepare.replace("HERE", here))?
             let before = belongings(here)?
             let file = "$here/p/follow.json"
@@ -148,6 +154,8 @@ test "unharmed: folders in which nothing may be written" {
     provide { std.sys.Host, Groups, Clones, Interrupt.Never } {
         let before = works()
         assert_proved(unharmed("code/pay.mjs", "mkdir -p p/locked/in && echo 1 > p/locked/in/x && chmod 555 p/locked/in p/locked p/code && chmod 444 p/code/pay.mjs")?)
+        // The lock of the Finder.
+        if std.os.target() is .MacOs { assert_proved(unharmed("code/pay.mjs", "mkdir p/locked && echo 1 > p/locked/x && chflags uchg p/locked/x p/code/pay.mjs")?) }
         assert works() == before
     }
 }

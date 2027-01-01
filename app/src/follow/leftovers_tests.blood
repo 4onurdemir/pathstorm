@@ -16,8 +16,8 @@ test "a driver with a server of its own leaves no process, no port and no folder
         let ports = std.sys.Fs.read_text("$dir/ports")?.trim().lines()
         assert ports.len() > 5
         // `serves` answers its own call before it writes the number, so a refusal below means: gone.
-        let asked = shell("/", "for p in ${std.text.join(ports, " ")}; do nc -z 127.0.0.1 $$p && echo open $$p; done; true")?
-        assert asked == ""
+        let asked = shell("/", "node -e \"for (const p of process.argv.slice(1)) require('net').connect(p, '127.0.0.1').on('connect', () => { console.log('open', p); process.exit() }).on('error', () => console.log('shut'))\" ${std.text.join(ports, " ")}")?
+        assert asked.trim().lines().len() == ports.len() && !asked.contains("open")
         assert processes(dir)? == "" && works().is_empty()
         assert std.sys.Fs.read_text("$dir/seen")?.contains("follow-")
     }
@@ -28,7 +28,7 @@ test "Ctrl+C ends the exam with nothing left" {
         let tmp = std.r#test.TempDir.with_prefix("left")?
         defer std.r#test.TempDir.close(move tmp)?
         let dir = tmp.path().clone()
-        lay_out(dir, Given { seconds: 60, ..liar("interrupts $dir") })?
+        lay_out(dir, Given { seconds: 60, ..liar("interrupts $dir ${std.sys.Process.pid()}") })?
         let file = "$dir/follow.json"
         let began = std.sys.Clock.now()
         let how = try { let r = provide { Progress.None } { follow(pay_plan(), plan_result(.Holds), pay_ways(), read_follow(file)?, file, Wish {})? }; word_text(r.word, .En) } catch { Interrupted {} => "interrupted", _ => ? }

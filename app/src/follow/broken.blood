@@ -4,7 +4,7 @@ namespace pathstorm.follow
 priv fn bad_broken(en: str, tr: str) -> BadFollow { BadFollow { mistakes: [both_ways("broken.$en", "broken.$tr")] } }
 
 /// Returns the folder with the wrong code and what is carried over it.
-priv fn place_broken(own: Own, root: str, broken: Broken) -> str needs { std.sys.Fs, std.sys.Process } fails { BadFollow, Outside, std.sys.IoError } {
+priv fn place_broken(own: Own, root: str, broken: Broken) -> str needs { std.sys.Fs, std.sys.Process, Clones } fails { BadFollow, Outside, std.sys.IoError } {
     let folder = below(root, broken.code)
     let target = own.path("broken")
     if is_dir(folder) {
@@ -12,7 +12,11 @@ priv fn place_broken(own: Own, root: str, broken: Broken) -> str needs { std.sys
         if from == std.sys.Fs.resolve(root)? { fail bad_broken("code: this is the project itself", "code: bu, projenin kendisi") }
         if is_within(from, own.place) { fail bad_broken("code: the temporary folder lies inside the code it should copy", "code: geçici klasör, kopyalanacak kodun içinde") }
         own.copy_in(from, target)?
-    } else { unpack(own, root, broken.code, target)? }
+        close_links(own, from, target, [e.name.clone() for e in std.sys.Fs.list(target)?])?
+    } else {
+        unpack(own, root, broken.code, target)?
+        close_links(own, root, target, [e.name.clone() for e in std.sys.Fs.list(target)?])?
+    }
     for c in broken.carry {
         let to = "$target/$c"
         try {
@@ -20,12 +24,21 @@ priv fn place_broken(own: Own, root: str, broken: Broken) -> str needs { std.sys
             if up != target { own.folder(up)? }
             own.remove(to)?
             own.copy_in(std.sys.Fs.resolve(below(root, c))?, to)?
+            close_links(own, root, target, [c.clone()])?
         } catch {
             Outside { .. } => fail bad_broken("carry: in the wrong code $c goes through a link out of the copy", "carry: hatalı kodda $c yolu bir bağ üzerinden kopyanın dışına çıkıyor")
             _ => ?
         }
     }
     target
+}
+/// The wrong code runs as well, and what it writes over a link would land in the place of the user.
+priv fn close_links(own: Own, home: str, target: str, names: Vec<str>) needs { std.sys.Fs, std.sys.Process, Clones } fails { BadFollow, Outside, std.sys.IoError } {
+    let room = Room { files: MOST_FILES, bytes: MOST_BYTES }
+    try { own.shut_in(std.sys.Fs.resolve(home)?, std.sys.Fs.resolve(target)?, names, mut room)? } catch {
+        TooMuch { link, files, megabytes } => { let why = Doubt.TooMuchToCopy { link, files, megabytes }.say(); fail bad_broken("code: ${why.en}", "code: ${why.tr}") }
+        _ => ?
+    }
 }
 /// A commit is unpacked, not checked out: no branch, index or list of worktrees of the user changes.
 priv fn unpack(own: Own, root: str, commit: str, target: str) needs { std.sys.Fs, std.sys.Process } fails { BadFollow, Outside, std.sys.IoError } {
