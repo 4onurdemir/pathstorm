@@ -53,6 +53,15 @@ test "holds: old code beside new code, also from the records of 0.4.0" {
     }
 }
 
+test "holds: whoever came in between and lost its work, was not looked at, or may lose it" {
+    provide { std.sys.Host } {
+        assert in_order(made("holds-lost", .En), ["DID NOT HOLD", "the other one&#39;s work", "kept: the page is translated", "editor lost what it wrote", "theirs lost the page says", "Neighbouring orders", "editor lost what it wrote; the old code: editor lost what it wrote"])
+        assert in_order(made("holds-lost", .Tr), ["TUTMADI", "editor yazdığını kaybetti"])
+        assert in_order(made("holds-silent", .En), ["UNKNOWN", "the test does not say whether the work of job, who came in between, was still there at the end", "Taken for granted", "editor may lose what it writes in &quot;editor-may&quot;, because the machine has the last word here"])
+        assert made("holds-silent", .Tr).contains("araya giren job işinin sonunda yerinde durup durmadığını test söylemiyor")
+    }
+}
+
 const EVIL: str = "</style></title><script>alert(1)</script><img src=x onerror='alert(2)'>\"&\u{0}"
 
 test "nothing from a result can become part of the page" {

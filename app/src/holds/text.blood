@@ -51,11 +51,24 @@ fn Report.notes(r: Report, l: Lang) -> Vec<str> {
     let out: Vec<str> = []
     let before = r.neighbours.filter { t => t.new.state == .StuckBefore }
     let bad = r.neighbours.filter { t => is_bad(t.new.state) }
-    let was = bad.filter { t => t.old is .Some(o) && (o.state == .Broken || o.state == t.new.state) }
+    let was = bad.filter { t => t.old is .Some(o) && is_bad(o.state) && rank(o.state) <= rank(t.new.state) }
     let fresh = bad.filter { t => t.old is .Some(o) && o.state == .Holds }
     if !before.is_empty() { out.push(say(l, "NOTE: the rule holds, but work is still left with nobody in: ${ids_of(before)}. The old code did the same, so this is not counted against the fix.", "DİKKAT: kural tutuyor ama şu sırada iş hâlâ ortada kalıyor: ${ids_of(before)}. Eski kod da aynısını yapıyordu, bu yüzden düzeltmenin aleyhine sayılmadı.")) }
+    let played: Vec<Tried> = [r.breaking.clone()]
+    played.append_cloned(bad)
+    let lost = played.filter { t => t.new.state == .Lost }
+    for w in writers_of(lost) {
+        let ids = ids_of(lost.filter { t => t.order.writer == .Some(w.clone()) })
+        out.push(say(l, "The rule holds, but $w lost what it wrote: $ids", "Kural tutuyor ama $w yazdığını kaybetti: $ids"))
+    }
     if !was.is_empty() { out.push(say(l, "Went wrong on the old code too, and the fix does not close it: ${ids_of(was)}", "Eski kodda da bozuktu, düzeltme bunu kapatmıyor: ${ids_of(was)}")) }
     if !fresh.is_empty() { out.push(say(l, "Held on the old code, and goes wrong since the fix: ${ids_of(fresh)}", "Eski kodda sorunsuzdu, düzeltmeyle bozuldu: ${ids_of(fresh)}")) }
+    out
+}
+/// Everybody who came in between in one of these, once.
+priv fn writers_of(all: Vec<Tried>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in all { if t.order.writer is .Some(w) && !out.contains(w) { out.push(w.clone()) } }
     out
 }
 priv fn shortest_text(t: Tried, l: Lang, again: str, reported: bool) -> Vec<str> {
@@ -89,13 +102,20 @@ fn Gap.text(g: Gap, s: Settings, l: Lang) -> str {
     "${s.what_text(g.what, l)}: ${std.text.join(parts, "; ")}"
 }
 fn Report.ruled_out(r: Report, s: Settings, l: Lang) -> Vec<str> {
-    if s.not_possible.is_empty() { return [] }
+    let orders: Vec<Order> = [s.breaking.clone()]
+    orders.append_cloned(s.neighbours)
+    let may_lose = orders.filter { o => o.may_lose.is_some() }
+    if s.not_possible.is_empty() && s.not_writers.is_empty() && may_lose.is_empty() { return [] }
     let out: Vec<str> = [say(l, "Ruled out by the author of the test; this tool did not check it:", "Testi yazan \"olamaz\" dedi; araç bunu denetlemedi:")]
     for b in s.not_possible {
         let again = if reason_in(r.doubts, b.name) is .Some(at) { say(l, " (LOOK AGAIN: $at seems to speak of it)", " (YENİDEN BAK: $at bundan söz ediyor gibi)") } else { "" }
         out.push("- ${s.what_text(b.name, l)}: ${b.why}$again")
     }
     for b in s.not_writers { out.push("- ${b.name}: ${b.why}") }
+    for o in may_lose {
+        let why = o.may_lose.clone() ?? ""
+        out.push(say(l, "- ${o.id}: whoever comes in between may lose what it wrote: $why", "- ${o.id}: araya giren, yazdığını kaybedebilir: $why"))
+    }
     out.push("")
     out
 }

@@ -30,6 +30,12 @@ test "a path that nobody spoke of is found, one with a reason is not" {
         std.sys.write_text("$at/src/reports/list.mjs", "charge.update()\n")?
         let s = shop_settings("{\"notWriters\": {\"./src/reports\": \"only reads\"}}")?.0
         assert maybe_writers(s, at) == ["src/refund.mjs:3"]
+        // The same function beside the one that was spoken of, in the same file.
+        let pay = "export function pay() {\n  charge.save()\n  a()\n  b()\n}\n"
+        std.sys.write_text("$at/src/pay.mjs", "${pay}export function byAdmin() {\n  charge.save({ now: 1 })\n}\n")?
+        assert maybe_writers(s, at) == ["src/pay.mjs:7", "src/refund.mjs:3"]
+        assert maybe_writers(shop_settings("{\"notWriters\": {\"./src/reports\": \"only reads\", \"src/pay.mjs:6\": \"only used by the seeder\"}}")?.0, at) == ["src/refund.mjs:3"]
+        std.sys.write_text("$at/src/pay.mjs", pay)?
         let git = std.sys.command("git")
         git.args = ["-C", at.clone(), "init", "-q"]
         let _ = std.sys.Process.run(git)?

@@ -6,7 +6,7 @@ pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lan
         NoResult.Unreadable(path) => { return Outcome { code: BROKEN, text: NoResult.Unreadable(path).text(lang) } },
         n => { return Outcome { code: USAGE, text: n.text(lang) } },
     }
-    let stored = of_today(move found)
+    let stored = holds_today(of_today(move found), project)
     let .Some(sheet) = pathstorm.page.sheet_of(stored, lang) else {
         return Outcome { code: BROKEN, text: lang.say("${stored.id} was made by another version. Run it again.", "${stored.id} başka bir sürümün sonucu. Yeniden çalıştır.") }
     }

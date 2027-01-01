@@ -4,7 +4,7 @@ The driver lets the tool play the steps of the plan on the real code. The tool c
 
 ```sh
 pathstorm follow --init node      # or php, python: driver and follow.json
-pathstorm follow follow.json --only r1
+pathstorm follow follow.json --only rc7c803f664   # one way; its name stands in the result
 pathstorm follow follow.json
 ```
 

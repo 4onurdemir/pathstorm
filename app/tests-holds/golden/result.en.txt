@@ -45,6 +45,9 @@ Not tried:
 
 Ruled out by the author of the test; this tool did not check it:
 - exhausted (the tries are used up): nothing counts the tries
+- overlap: whoever comes in between may lose what it wrote: this old test does not look
+- job: whoever comes in between may lose what it wrote: this old test does not look
+- empty: whoever comes in between may lose what it wrote: this old test does not look
 
 This speaks only of the orders above, on this computer. The lines of evidence are written by the test, so read the test too. It does not say that the code is correct.
 Next: repair the code for this order, keep the order in the test, and run all orders again.

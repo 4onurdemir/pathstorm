@@ -19,6 +19,9 @@ pub struct Command {
     pub only_reads: bool = false
 }
 
+/// In the folder of the guide that `tools/install.sh` puts beside the agent.
+const HOLDS_GUIDE: str = "orders.md, beside the SKILL.md of pathstorm"
+
 pub fn commands() -> Vec<Command> {
     [
         Command {
@@ -59,6 +62,7 @@ pub fn commands() -> Vec<Command> {
             ]
             en: "Did the fix hold? Runs your test on the old and the new code: the order that broke it, then its neighbours."
             tr: "Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra komşu sıralar."
+            more_en: pathstorm.holds.holds_help(HOLDS_GUIDE), more_tr: pathstorm.holds.holds_help(HOLDS_GUIDE)
             tool: true
         },
         Command {

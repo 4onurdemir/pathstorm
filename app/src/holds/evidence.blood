@@ -15,19 +15,22 @@ left old-code|by-hand <what>   a record as the old version leaves it, before any
 end <name> <answer>        the call came back
 rule holds|broken <what you read>        once, at the end, read from the stored data
 work finished|refused|handed-over|stuck <who has it now>   did the work get done, or is somebody told?
+theirs kept|refused|lost <what you read>   second-writer: is what the other one wrote still there at the end? refused: it was turned away and told so
 """
 
 /// What a run is worth, and what all runs of an order together are worth.
 @derive(Copy, Eq)
-pub enum State { Holds, Broken, Stuck, Empty, OtherReason, Hung, NoVerdict, Unstable, AlwaysBroken, NoControl, StuckBefore, NotRun }
+pub enum State { Holds, Broken, Lost, Stuck, Empty, OtherReason, Hung, NoVerdict, Unstable, AlwaysBroken, NoControl, StuckBefore, NotRun }
 /// Did the test say whether the rule holds? Anything else cannot count.
-pub fn State.is_answer(s: State) -> bool { s is .Holds | .Broken | .Stuck }
+pub fn State.is_answer(s: State) -> bool { s is .Holds | .Broken | .Lost | .Stuck }
 
 pub struct Run {
     pub state: State
     pub why: Option<Why>
     pub seen: Option<str>
     pub work: Option<str>
+    /// What became of the work of whoever came in between.
+    pub theirs: Option<str>
     /// The rule broke, perhaps in a run that does not count. Never hidden.
     pub broken_seen: bool
     pub lines: Vec<str>
@@ -35,7 +38,7 @@ pub struct Run {
 }
 
 @derive(Copy, Eq)
-priv enum Verb { Begin, At, Killed, Expired, Waited, Arrived, Exhausted, End, Left, Rule, Work }
+priv enum Verb { Begin, At, Killed, Expired, Waited, Arrived, Exhausted, End, Left, Rule, Work, Theirs }
 /// `rest`: the third word and all behind it.
 priv struct Event { verb: Verb, name: str, rest: str }
 /// The place of an event that never comes.
@@ -44,7 +47,7 @@ const NEVER: u64 = std.u64.MAX
 priv fn verb_of(word: str) -> Option<Verb> {
     match word {
         "begin" => .Some(.Begin), "at" => .Some(.At), "killed" => .Some(.Killed), "expired" => .Some(.Expired), "waited" => .Some(.Waited), "arrived" => .Some(.Arrived),
-        "exhausted" => .Some(.Exhausted), "end" => .Some(.End), "left" => .Some(.Left), "rule" => .Some(.Rule), "work" => .Some(.Work), _ => .None,
+        "exhausted" => .Some(.Exhausted), "end" => .Some(.End), "left" => .Some(.Left), "rule" => .Some(.Rule), "work" => .Some(.Work), "theirs" => .Some(.Theirs), _ => .None,
     }
 }
 priv fn event_of(line: str) -> Option<Event> {
@@ -54,6 +57,7 @@ priv fn event_of(line: str) -> Option<Event> {
     let fits = match verb {
         .Rule => name is "holds" | "broken",
         .Work => name is "finished" | "refused" | "handed-over" | "stuck",
+        .Theirs => name is "kept" | "refused" | "lost",
         .Left => name is "old-code" | "by-hand",
         _ => !name.is_empty(),
     }
@@ -166,12 +170,11 @@ priv fn exhausted(all: Vec<Event>, begins: Vec<u64>, attempts: u64) -> Option<Wh
 pub fn judge(o: Order, ran: Finished, raw: Vec<str>, calm: bool) -> Run {
     let (all, bad) = events_of(raw)
     let rules = places_of(all, .Rule)
-    let work = all.find_index({ e => e.verb == .Work })
     let (state, why) = verdict_of(o, ran, raw, calm, all, bad)
     Run {
         state, why,
         seen: if rules.is_empty() { .None } else { .Some(all[rules[0]].rest.clone()) },
-        work: if work is .Some(w) { .Some("${all[w].name}: ${all[w].rest}") } else { .None },
+        work: said_about(all, .Work), theirs: if calm { .None } else { said_about(all, .Theirs) },
         broken_seen: rules.any({ r => all[r].name == "broken" }), lines: raw.clone(), output: ran.text.clone(),
     }
 }
@@ -184,12 +187,29 @@ priv fn verdict_of(o: Order, ran: Finished, raw: Vec<str>, calm: bool, all: Vec<
     if lacks is .Some(_) { return (.Empty, lacks) }
     if rules.len() != 1 { return (.NoVerdict, .Some(if rules.is_empty() { .NoRule } else { .ManyRules })) }
     let rule = rules[0]
-    for i in rule + 1..all.len() { if all[i].verb != .Work { return (.NoVerdict, .Some(.RuleTooEarly)) } }
+    let looked = all.find_index({ e => e.verb is .Rule | .Theirs }) ?? rule
+    for i in looked..all.len() { if !(all[i].verb is .Rule | .Work | .Theirs) { return (.NoVerdict, .Some(.RuleTooEarly)) } }
     if all[rule].name == "broken" { return if ran.is_green() { (.NoVerdict, .Some(.BrokenButGreen)) } else { (.Broken, .None) } }
+    // In the control run nobody else came, so nobody can have lost anything.
+    if !calm && theirs_of(o, all) is .Some(t) { return t }
     let work = places_of(all, .Work)
     if work.is_empty() { return (.NoVerdict, .Some(.NoWork)) }
     if all[work[0]].name == "stuck" { return (.Stuck, .None) }
     if ran.is_green() { (.Holds, .None) } else { (.OtherReason, .Some(.HoldsButRed(ran.exit_text()))) }
+}
+/// The other one's work, if it got lost or nobody looked. A second writer writes the same data for a reason of its own, and a rule about money or doubles
+/// does not see that its text is gone. The other kinds need no such line: there the same work comes again, or nothing is written.
+priv fn theirs_of(o: Order, all: Vec<Event>) -> Option<(State, Option<Why>)> {
+    if o.may_lose is .Some(_) { return .None }
+    let said = places_of(all, .Theirs)
+    let who = if o.kind == .SecondWriter { o.writer.clone() ?? "" } else { "" }
+    if said.any({ i => all[i].name == "lost" }) { return .Some((.Lost, .Some(.TheirsLost(who)))) }
+    if o.kind == .SecondWriter && said.is_empty() { .Some((.NoVerdict, .Some(.NoTheirs(who)))) } else { .None }
+}
+/// "finished: the order is paid", from the first line of this kind.
+priv fn said_about(all: Vec<Event>, verb: Verb) -> Option<str> {
+    let i = all.find_index({ e => e.verb == verb })?
+    .Some("${all[i].name}: ${all[i].rest}")
 }
 /// `.None` when the control run was undisturbed and came to its end.
 priv fn not_calm(o: Order, all: Vec<Event>) -> Option<Why> {

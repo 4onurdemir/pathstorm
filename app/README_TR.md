@@ -27,8 +27,10 @@ Derlemek için Blood 0.0.28 gerekir; çıkan program tek dosyadır ve hiçbir ş
 
 ```sh
 blood test && blood build --release -o pathstorm
-tools/install.sh pathstorm          # ne yapacağını gösterir; --undo geri alır
+tools/install.sh ./pathstorm        # ne yapacağını gösterir, önce sorar
 ```
+
+Program `~/.local/bin/pathstorm` yerine, yönerge `~/.claude/skills/pathstorm` klasörüne konur. Orada önceden ne varsa saklanır; `tools/install.sh --undo`, yarıda kalmış bir kurulumdan sonra da onu geri getirir. Ajanının ayarlarına dokunmaz: yazdığı son satır, programı Claude Code'a araç olarak ekleyen tek komuttur.
 
 ## Söz vermediği şeyler
 

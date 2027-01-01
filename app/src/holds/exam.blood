@@ -6,9 +6,13 @@ const OURS: [str; 6] = ["PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE"
     // A test runner inside a test runner of Node would report to the outer one.
     "NODE_TEST_CONTEXT"]
 
-/// Plays all orders, or those in `only`, and removes everything it made, however it ends.
-pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
+/// Plays all orders, or those in `only`, and removes everything it made, however it ends. `settings`: the stamp of the settings file when it was read.
+pub fn examine(s: Settings, settings: Stamp, folder: str, only: Option<Vec<str>>, lang: Lang, watch: std.sys.SignalWatcher) -> Report needs { World } fails { BadSettings, Stopped, Trouble, std.sys.IoError } {
     let root = std.sys.Fs.resolve(folder)?
+    let files = files_of_result(s, root, anchor(root, settings.file))
+    let stamps = stamps_of(root, files)
+    stamps[0] = settings.clone()
+    let around = if anchor(root, s.new) == root || anchor(root, s.old) == root { stamps_of(root, code_around(root, files)) } else { [] }
     let work = new_work_folder()?
     defer remove_folder(work)
     let new = place(root, s.new, s.carry, work, "new")?
@@ -28,7 +32,11 @@ pub fn examine(s: Settings, folder: str, only: Option<Vec<str>>, lang: Lang, wat
     let first = ids.contains(s.breaking.id)
     let breaking = Tried { order: s.breaking.clone(), old: .Some(if first { x.side(s.breaking, .Old, watch)? } else { nothing() }), new: if first { x.side(s.breaking, .New, watch)? } else { nothing() } }
     let tried = x.neighbours([ o.clone() for o in s.neighbours if ids.contains(o.id) ], watch)?
-    let report = weigh(s, breaking, tried, maybe_writers(s, x.new), only.is_some())
+    let maybe = maybe_writers(s, x.new)
+    let changed = changed_since(root, stamps)
+    changed.append_move(changed_since(root, around))
+    let report = weigh(s, breaking, tried, maybe, changed, only.is_some())
+    report.files = stamps
     report.doubts = doubts_of(s, x.new)
     report
 }
@@ -65,9 +73,9 @@ fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.
 /// What an order is worth on one code. What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time.
 fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
     let side = x.alone(order, code, false, watch)?
-    if side.state is .Broken | .Stuck {
+    if is_bad(side.state) {
         let c = x.alone(order, code, true, watch)?
-        let fine = c.state == .Holds || (side.state == .Broken && c.state == .Stuck)
+        let fine = c.state == .Holds || (side.state != .Stuck && c.state == .Stuck)
         if !fine { side.why = c.why.clone(); side.state = if c.state == side.state { .AlwaysBroken } else { .NoControl } }
         side.calm = .Some(Calm { state: c.state, why: c.why, seen: c.seen })
     }
@@ -83,7 +91,7 @@ fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) 
     let out: Vec<Tried> = []
     for i in 0..list.len() {
         let new = if early[i].state == .Holds { early[i].clone() } else { x.side(list[i], .New, watch)? }
-        let old: Option<Side> = if new.state is .Broken | .Stuck { .Some(x.side(list[i], .Old, watch)?) } else { .None }
+        let old: Option<Side> = if is_bad(new.state) { .Some(x.side(list[i], .Old, watch)?) } else { .None }
         if new.state == .Stuck && old is .Some(o) && o.state == .Stuck { new.state = .StuckBefore }
         out.push(Tried { order: list[i].clone(), new, old })
     }

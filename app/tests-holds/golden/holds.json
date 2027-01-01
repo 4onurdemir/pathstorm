@@ -14,13 +14,13 @@
     {"id": "checkout", "at": "src/pay.mjs:1", "what": "button"},
     {"id": "retry-job", "at": "src/pay.mjs:1", "what": "job"}
   ],
-  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout"},
+  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout", "mayLose": "this old test does not look"},
   "neighbours": [
-    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
+    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job", "mayLose": "this old test does not look"},
     {"id": "dies-charged", "steps": ["The money is taken, then it dies", "It starts again"], "kind": "dies", "at": "charged"},
     {"id": "dies-marked", "steps": ["x"], "kind": "dies", "at": "marked"},
     {"id": "twice", "steps": ["x"], "kind": "twice"},
-    {"id": "empty", "steps": ["x"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
+    {"id": "empty", "steps": ["x"], "kind": "second-writer", "at": "charged", "writer": "retry-job", "mayLose": "this old test does not look"},
     {"id": "flaky", "steps": ["x"], "kind": "twice"},
     {"id": "always-red", "steps": ["x"], "kind": "twice"},
     {"id": "exception", "steps": ["x"], "kind": "dies", "at": "charged"}

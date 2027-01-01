@@ -52,7 +52,9 @@ pub fn Settings.places(s: Settings) -> Vec<Place> {
 /// Names all mistakes at once.
 pub fn read_settings(file: str) -> Settings needs { std.sys.Fs } fails { BadSettings } {
     if !is_there(file) { fail BadSettings { message: "$file does not exist" } }
-    let text = read_lossy(file) ?? ""
+    // Some editors put a mark in front of everything.
+    let whole = read_lossy(file) ?? ""
+    let text = std.text.strip_prefix(whole, "\u{FEFF}") ?? whole
     let all = try { std.json.Value.parse(text)? } catch { bad => { fail BadSettings { message: "$file is not valid JSON: ${bad.format_in(std.bytes.of_str(text))}" } } }
     if !all.is_object() { fail BadSettings { message: "$file: an object is needed" } }
     let (settings, bad) = settings_of(all)

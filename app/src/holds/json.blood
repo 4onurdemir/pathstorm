@@ -27,6 +27,7 @@ priv fn side_value(s: Side) -> std.json.Value {
     if s.calm is .None { if s.why is .Some(w) { o.push(("why", texts_value(w.key()))) } }
     if s.seen is .Some(x) { o.push(("seen", text_value(x))) }
     if s.work is .Some(x) { o.push(("work", text_value(x))) }
+    if s.theirs is .Some(x) { o.push(("theirs", text_value(x))) }
     o.push(("brokenSeen", .Bool { value: s.broken_seen }))
     o.push(("lines", texts_value(s.lines)))
     o.push(("output", text_value(s.output)))
@@ -51,7 +52,7 @@ priv fn reason_value(r: Reason) -> std.json.Value {
         .Important(what) => [text_value(what)],
         .Few { did, of } => [number_value(did), number_value(of)],
         .Unclear { id, .. } => [text_value(id)],
-        .Writers(lines) => [text_value(lines)],
+        .Writers(lines) | .Changed(lines) => [text_value(lines)],
     }
     let o: Vec<(str, std.json.Value)> = [("key", text_value(r.key())), ("parts", list_value(move parts))]
     if r is .OldNotRed(side) { o.push(("why", side_value(side))) }
@@ -77,6 +78,7 @@ pub fn Report.fields(r: Report) -> Vec<(str, std.json.Value)> {
     ]
     if r.shortest is .Some(t) { o.push(("shortest", tried_value(t))) }
     o.push(("doubts", reasons_value(r.doubts)))
+    o.push(("files", object_value([ (f.file.clone(), text_value(f.sha)) for f in r.files ])))
     o
 }
 

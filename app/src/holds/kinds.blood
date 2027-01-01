@@ -48,6 +48,8 @@ pub struct Order {
     /// exhausted: how many tries the code allows.
     pub attempts: u64
     pub hold: Option<Hold>
+    /// Why it is right that whoever comes in between loses what it wrote: it cancels, or it is replaced.
+    pub may_lose: Option<str>
     /// As it stands in the settings file; results repeat it word for word.
     pub written: std.json.Value
 }

@@ -18,12 +18,28 @@ const main = join(import.meta.dirname, '../../src/cli/main.ts')
 const programs = { ts: [process.execPath, '--disable-warning=ExperimentalWarning', main, 'holds'], blood: [door] }
 /** Where the two are meant to differ, and why. Each takes the difference out of both sides. */
 const MEANT = [
+  // 0.5 asks after the work of every second writer. The old tests do not speak of it, so here each of these orders has a reason (`withReason`).
+  [/,"mayLose":"[^"]*"/g, ''], [/\n- [\w.-]+: (whoever comes in between may lose what it wrote|araya giren, yazdığını kaybedebilir): [^\n]*/g, ''],
+  [/(Ruled out by the author|Testi yazan "olamaz")[^\n]*\n\n/g, ''],
+  // The tests that --init writes do speak of it.
+  [/,"theirs":"[^"]*"/g, ''], [/,"theirs [^"]*"/g, ''], [/; theirs [^;\n]*/g, ''], [/\n +theirs [^\n]*/g, ''],
+  // 0.5 keeps a stamp of every file a result stands on, and takes the verdict away when one of them changes.
+  [/,"files":\{("[^"]*":"([0-9a-f]{64}|gone)",?)*\}/g, ''],
   // The reason comes from the JSON reader of the language; the file and the exit code are the same.
   [/(is not valid JSON: ).*?(?="\}|$)/gs, '$1<reader>'],
   // `--help` belongs to the command line, which adds it behind this message.
   [/(: too many words)(\\n|\n)[\s\S]*?(?="\}|$)/g, '$1'],
 ]
 
+const REASON = 'the tests of 0.4.0 do not look'
+/** The settings for 0.5: a reason for each second writer. What is no order stays as it is, so that the mistakes stay the same. */
+function withReason(text) {
+  try {
+    const s = JSON.parse(text), orders = [s.breaking, ...(Array.isArray(s.neighbours) ? s.neighbours : [])]
+    for (const o of orders) if (o && typeof o === 'object' && !Array.isArray(o) && o.kind === 'second-writer') o.mayLose ??= REASON
+    return JSON.stringify(s)
+  } catch { return text }
+}
 const run = (words, cwd, env) => new Promise((done) => {
   execFile(words[0], words.slice(1), { cwd, env, maxBuffer: 1 << 28 }, (e, stdout, stderr) => done({ code: e ? e.code ?? e.signal : 0, stdout, stderr }))
 })
@@ -39,7 +55,8 @@ async function given(program, scenario, modes) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'compare-'))), out = {}
   try {
     scenario.make(dir)
-    const cwd = scenario.below ? join(dir, scenario.below) : dir
+    const cwd = scenario.below ? join(dir, scenario.below) : dir, file = scenario.words[0] && join(cwd, scenario.words[0])
+    if (program === 'blood' && file?.endsWith('.json') && existsSync(file)) writeFileSync(file, withReason(readFileSync(file, 'utf8')))
     for (const [mode, lang, flags] of modes) {
       const r = await run([...programs[program], ...scenario.words, ...flags], cwd, { ...process.env, ...scenario.env, HOME: dir, PATHSTORM_LANG: lang })
       out[`${mode} exit`] = String(r.code); out[mode] = plain(r.stdout, dir)
@@ -50,7 +67,7 @@ async function given(program, scenario, modes) {
       const text = readFileSync(join(dir, '.pathstorm/holds', `${id}.json`), 'utf8'), record = loadHolds(join(dir, '.pathstorm'), id), n = Object.keys(out).length
       out[`record ${n}`] = plain(text, dir); out[`doors ${n}`] = record ? plain(JSON.stringify(doorsOf(record)), dir) : 'not readable'
     }
-    if (scenario.files) for (const f of tree(dir)) out[`file ${f.slice(dir.length)}`] = plain(readFileSync(f, 'utf8'), dir)
+    if (scenario.files) for (const f of tree(dir)) out[`file ${f.slice(dir.length)}`] = plain(readFileSync(f, 'utf8'), dir).split('\n').filter((l) => l.trim() && !/\bbetween\b|'between'|turned away|"theirs /.test(l)).join('\n')
   } finally { rmSync(dir, { recursive: true, force: true }) }
   return out
 }
@@ -94,8 +111,10 @@ await Promise.all(Array.from({ length: Number(process.env.COMPARE_JOBS ?? 2) }, 
 }))
 // The part of the help that an agent copies from.
 if (part === '' || part === 'help') {
-  const { COMMANDS } = await import('../../src/cli/registry.ts'), text = (s) => s.trim().replace(/(How to write the test: ).*$/, '$1<GUIDE>')
-  if (text(COMMANDS.holds.more) === text((await run([door, '--help'], tmpdir(), process.env)).stdout)) same++; else { different.push('help'); console.log('DIFFERENT help') }
+  // 0.5 says more; what 0.4.0 promised about the test is still there, line by line.
+  const { COMMANDS } = await import('../../src/cli/registry.ts'), now = (await run([door, '--help'], tmpdir(), process.env)).stdout.split('\n')
+  const gone = COMMANDS.holds.more.split('\n\n').slice(1, -1).join('\n').split('\n').filter((l) => !now.includes(l))
+  if (!gone.length) same++; else { different.push('help'); console.log('DIFFERENT help', gone) }
 }
 console.log(`${same} of ${same + different.length} scenarios the same (${values} texts compared)${different.length ? `; different: ${different.join(' | ')}` : ''}`)
 process.exitCode = different.length ? 1 : 0

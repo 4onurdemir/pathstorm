@@ -5,7 +5,7 @@ namespace pathstorm.holds
 pub enum Verdict { Held, NotHeld, Unknown }
 
 /// Why the answer is not "held".
-pub enum Reason { OldNotRed(Side), NewNotGreen(Side), Sample, Only, Important(str), Few { did: u64, of: u64 }, NoNeighbour, Unclear { id: str, side: Side }, Writers(str) }
+pub enum Reason { OldNotRed(Side), NewNotGreen(Side), Sample, Only, Important(str), Few { did: u64, of: u64 }, NoNeighbour, Unclear { id: str, side: Side }, Writers(str), Changed(str) }
 /// A kind, or a kind at one place, that nobody tried. `points`: only at these writes.
 pub struct Gap { pub what: str, pub reason: Option<str>, pub failed: Option<Tried>, pub points: Vec<str> }
 
@@ -19,24 +19,28 @@ pub struct Report {
     pub maybe_writers: Vec<str>
     /// Kinds that were ruled out although the code has a word for them.
     pub doubts: Vec<Because>
+    /// What this result was made from.
+    pub files: Vec<Stamp>
     /// The shortest order that breaks the new code.
     pub shortest: Option<Tried>
 }
 
-priv fn counted(s: State) -> bool { s is .Holds | .Broken | .Stuck | .StuckBefore }
-priv fn is_bad(s: State) -> bool { s is .Broken | .Stuck }
+priv fn counted(s: State) -> bool { s is .Holds | .Broken | .Lost | .Stuck | .StuckBefore }
+priv fn is_bad(s: State) -> bool { s is .Broken | .Lost | .Stuck }
 /// Must be tried or ruled out; of the other kinds half is enough.
 priv fn is_important(what: str) -> bool { what.starts_with("dies:") || what.starts_with("second-writer:") || what == "twice" }
-/// A broken rule comes before stuck work, then the order with fewer steps, then the one with fewer events.
+/// A broken rule comes before lost work, and that before stuck work.
+priv fn rank(s: State) -> u64 { match s { .Broken => 0, .Lost => 1, _ => 2 } }
+/// Then the order with fewer steps, then the one with fewer events.
 priv fn shorter(a: Tried, b: Tried) -> Ordering {
-    let later = a.new.state == .Stuck
-    if later != (b.new.state == .Stuck) { return if later { .Greater } else { .Less } }
+    let by = rank(a.new.state).cmp(rank(b.new.state))
+    if by != .Equal { return by }
     let by = a.order.steps.len().cmp(b.order.steps.len())
     if by != .Equal { by } else { a.new.lines.len().cmp(b.new.lines.len()) }
 }
 
-/// `partial`: only some of the orders were played.
-pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, partial: bool) -> Report {
+/// `changed`: files that are not what they were at the start; then nothing that was seen is a verdict. `partial`: only some of the orders were played.
+pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, changed: Vec<str>, partial: bool) -> Report {
     let played: Vec<Tried> = [breaking.clone()]
     played.append_cloned(tried)
     let good = [ t.clone() for t in played if counted(t.new.state) ]
@@ -44,8 +48,9 @@ pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, p
     bad.sort_by { a, b => shorter(a, b) }
     let done = [ t.order.covers() for t in good ]
     let reasons: Vec<Reason> = []
+    if !changed.is_empty() { reasons.push(.Changed(first_ten(changed))) }
     let old = breaking.old.clone() ?? nothing()
-    if old.state != .Broken { reasons.push(.OldNotRed(old)) }
+    if !(old.state is .Broken | .Lost) { reasons.push(.OldNotRed(old)) }
     if !counted(breaking.new.state) { reasons.push(.NewNotGreen(breaking.new.clone())) }
     if s.sample { reasons.push(.Sample) }
     if partial { reasons.push(.Only) }
@@ -69,8 +74,8 @@ pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, p
     if !maybe.is_empty() { reasons.push(.Writers(first_ten(maybe))) }
     gaps.append_move(missed_points(s, good))
     Report {
-        verdict: if !bad.is_empty() { .NotHeld } else if !reasons.is_empty() { .Unknown } else { .Held },
-        breaking: breaking.clone(), neighbours: tried.clone(), reasons, gaps, maybe_writers: maybe.clone(), doubts: [], shortest: bad.get_cloned(0),
+        verdict: if !changed.is_empty() { .Unknown } else if !bad.is_empty() { .NotHeld } else if !reasons.is_empty() { .Unknown } else { .Held },
+        breaking: breaking.clone(), neighbours: tried.clone(), reasons, gaps, maybe_writers: maybe.clone(), doubts: [], files: [], shortest: bad.get_cloned(0),
     }
 }
 priv fn first_ten(all: Vec<str>) -> str {
