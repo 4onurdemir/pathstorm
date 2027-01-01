@@ -7,11 +7,11 @@
 
 **Kod yokken planı sınar. Kod yazılınca gerçek kodun planın dediğini yapıp yapmadığına bakar.**
 
-*Deneme sürümü 0.5, [Blood](https://github.com/anomalyco/blood) ile yazıldı. [English](../README.md)*
+*Deneme sürümü 0.6, [Blood](https://github.com/anomalyco/blood) ile yazıldı. [English](../README.md)*
 
 Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code gibi bir kodlama ajanıyla geliştirenler için. Konusu sıranın önemli olduğu işler: ödeme, kredi, kuyruk, yeniden deneme, iptal, eşitleme. Bu işlerde bir şey iki kez gelebilir, yarıda kalabilir, üst üste binebilir ya da geç gelebilir.
 
-![Bir anı unutmuş plan: size sorulan soru ve oraya götüren adımlar](assets/plan-tr.jpg)
+![Bir anı unutmuş plan: size sorulan soru, oraya götüren adımlar, bütün durumların fırtınasında o yol ve planın her cümlesi için bir kapı](assets/plan-tr.jpg)
 
 ## Ne yapar?
 
@@ -23,6 +23,10 @@ Pathstorm, yazılımını Claude Code, Codex, Cursor, Gemini CLI ya da Qwen Code
 | Hepsinden önce | `pick` | Hangisi uygun, ya da "hiçbiri, çünkü ..." |
 
 Bunları siz yazmazsınız. Ajanınızdan eskisi gibi istersiniz, iş gerektirince aracı o açar. `pathstorm open` sonucu tek sayfada gösterir. Bilgisayarınızdan dışarı bir şey çıkmaz.
+
+O sayfadaki **fırtına** sizin planınızdır: her nokta planın düşebileceği gerçek bir durumdur. Dışarı doğru daha çok adım atılmıştır, yüksek ve parlak yerlerde daha çok durum vardır. Bir sözü bozan yollar yanar, onları adım adım oynatabilirsiniz.
+
+![Kod planın dediğinden başka bir şey yaptı: iki değer yan yana ve ayrıldıkları adım](assets/follow-tr.jpg)
 
 ## Çilingir ve bekçi
 
@@ -61,7 +65,7 @@ Sonra `pay.mjs` içinde bir satırı ters çevirip `follow`u yeniden çalıştı
 
 - [Ajanınızın okuduğu yönerge](../app/skill/pathstorm/SKILL.md) (İngilizce)
 - [Kaynaktan derleme](../app/README_TR.md)
-- [Eski araç (0.4)](older-README_TR.md), büyük tasarımların haritaları için
+- [Eski araç (0.4)](older-README_TR.md), ayrı haritalarıyla
 - [Gizlilik](privacy.md) · [Güvenlik](../SECURITY.md) · [Değişiklikler](../CHANGELOG.md)
 
 ## Teşekkür

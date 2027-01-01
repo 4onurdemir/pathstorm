@@ -1,0 +1,72 @@
+/// The page with doors: one HTML file with its style, its fonts, its script and one result. It asks the network for nothing, and a policy in the page
+/// forbids it, too. `ui/src/result` draws it; made.blood is made from there. The words for reasons and gaps are the same as on the plain page.
+namespace pathstorm.page
+
+/// JSON that can stand inside a script of a page: nothing in it can end that script or begin a comment.
+pub fn for_page(json: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(json.len() + 64)
+    let all = std.bytes.of_str(json)
+    let i: u64 = 0
+    while i < all.len() {
+        let b = all[i]
+        // U+2028 and U+2029 end a line for some readers of scripts.
+        if b == 0xe2 && i + 2 < all.len() && all[i + 1] == 0x80 && (all[i + 2] == 0xa8 || all[i + 2] == 0xa9) {
+            out.push_str(if all[i + 2] == 0xa8 { "\\u2028" } else { "\\u2029" })
+            i += 3
+            continue
+        }
+        match b { 60 => out.push_str("\\u003c"), 62 => out.push_str("\\u003e"), 38 => out.push_str("\\u0026"), _ => out.push_byte(b) }
+        i += 1
+    }
+    out.to_str() ?? "null"
+}
+
+/// What `ui/src/result/data.ts` reads. `sheet`: the same result in words.
+fn screen_data(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
+    let out = pathstorm.cli.Writing.new()
+    out.text("kind", sheet.kind)
+    out.text("lang", sheet.lang.say("en", "tr"))
+    out.text("id", s.id)
+    // A record of `holds` has no name of its own, and its number tells nobody anything.
+    out.text("name", if sheet.kind == "holds" { "" } else { sheet.name })
+    out.text("at", s.at)
+    out.text("said", sheet.said)
+    out.texts("reasons", reasons_in(s, sheet.lang))
+    out.texts("untried", sheet.untried)
+    out.texts("assumed", sheet.assumed)
+    out.text("limits", sheet.limits)
+    out.raw("data", s.result.encode())
+    out.done()
+}
+/// What the tab of the browser says: a record of `holds` is known by what must not happen.
+fn about(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
+    let settings = pathstorm.cli.field_in(s.result, "settings")
+    let rule = pathstorm.cli.text_in(if settings.is_object() { settings } else { s.result.clone() }, "mustNotHappen")
+    if s.kind == "holds" && !rule.is_empty() { rule } else { sheet.name.clone() }
+}
+/// Why it is not known, or what is open beside the verdict.
+fn reasons_in(s: pathstorm.cli.Stored, lang: pathstorm.plan.Lang) -> Vec<str> {
+    if s.kind != "holds" { return sentences_in(s.result, "doubts", lang) }
+    let inner = if pathstorm.cli.field_in(s.result, "settings").is_object() { pathstorm.cli.field_in(s.result, "result") } else { s.result.clone() }
+    [reason_text(x, lang) for x in pathstorm.cli.list_in(inner, "reasons")]
+}
+
+pub fn screen(s: pathstorm.cli.Stored, sheet: Sheet) -> str {
+    let lang = sheet.lang
+    let plain = "pathstorm open --plain ${s.id}"
+    let out = "<!DOCTYPE html>\n<html lang=\"${lang.say("en", "tr")}\" class=\"held-page\" translate=\"no\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n"
+    out.push("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'sha256-$SCREEN_SCRIPT_SHA'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'\">\n")
+    out.push("<title>${escaped(sheet.word)}: ${escaped(about(s, sheet))}</title>\n")
+    out.push("<link rel=\"icon\" type=\"image/png\" sizes=\"128x128\" href=\"$SCREEN_ICON_PNG\">\n<link rel=\"icon\" type=\"image/svg+xml\" sizes=\"any\" href=\"$SCREEN_ICON_SVG\">\n")
+    out.push("<!-- Holds preact (MIT, (c) 2015-present Jason Miller) and the fonts Sofia Sans and Spline Sans Mono (SIL Open Font License 1.1). -->\n")
+    out.push("<style>")
+    out.push(SCREEN_STYLE)
+    out.push("</style>\n</head>\n<body>\n<div id=\"app\"></div>\n")
+    out.push("<noscript><main class=\"sheet alone\"><h1>${escaped(sheet.word)}</h1><p>${escaped(sheet.said)}</p><p>${escaped(lang.say("The doors need JavaScript. The same result as plain text: $plain", "Kapılar için JavaScript gerekli. Aynı sonuç düz yazıyla: $plain"))}</p></main></noscript>\n")
+    out.push("<script type=\"application/json\" id=\"result\">")
+    out.push(for_page(screen_data(s, sheet)))
+    out.push("</script>\n<script>")
+    out.push(SCREEN_SCRIPT)
+    out.push("</script>\n</body>\n</html>\n")
+    out
+}

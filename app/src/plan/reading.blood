@@ -2,9 +2,9 @@
 /// a person who reads both can.
 namespace pathstorm.plan
 
-/// What the data says for this sentence of the plan.
+/// What the data says for this sentence of the plan. `steps`: the names of the steps that it speaks of.
 @derive(Eq, std.Json)
-pub struct Reading { pub number: str, pub line: u64, pub says: Vec<Sentence> }
+pub struct Reading { pub number: str, pub line: u64, pub says: Vec<Sentence>, @std.Json(omit_empty) pub steps: Vec<str> = [] }
 
 pub struct Reader { priv plan: PlanFile, priv lang: Lang }
 priv fn Reader.say(r: Reader, en: str, tr: str) -> str { if r.lang == .En { en.clone() } else { tr.clone() } }
@@ -49,20 +49,25 @@ pub fn Reader.promise(r: Reader, p: PromiseLine) -> str {
 }
 priv fn Reader.case(r: Reader, c: Case) -> str { r.say("\"${r.name(c.step)}\", tried alone: ${r.response(c.response)}", "\"${r.name(c.step)}\", tek başına denendi: ${r.response(c.response)}") }
 
-priv fn add(mut all: Vec<Reading>, s: Source, says: Sentence) {
-    for r in mut all { if r.number == s.number && r.line == s.line { r.says.push(says.clone()); return } }
-    all.push(Reading { number: s.number.clone(), line: s.line, says: [says.clone()] })
+priv fn add(mut all: Vec<Reading>, s: Source, says: Sentence, steps: Vec<str>) {
+    for r in mut all {
+        if r.number != s.number || r.line != s.line { continue }
+        r.says.push(says.clone())
+        for step in steps { if !r.steps.contains(step) { r.steps.push(step.clone()) } }
+        return
+    }
+    all.push(Reading { number: s.number.clone(), line: s.line, says: [says.clone()], steps: steps.clone() })
 }
 /// All of the data, in the order of the plan.
 pub fn PlanFile.readings(p: PlanFile) -> Vec<Reading> {
     let en = Reader { plan: p.clone(), lang: .En }
     let tr = Reader { plan: p.clone(), lang: .Tr }
     let all: Vec<Reading> = []
-    for e in p.others { add(mut all, e.source, both(en.entry(e, true), tr.entry(e, true))) }
-    for f in p.flows { for e in f.entries { add(mut all, e.source, both(en.entry(e, false), tr.entry(e, false))) } }
-    for c in p.cases { add(mut all, c.source, both(en.case(c), tr.case(c))) }
-    for x in p.promises { add(mut all, x.source, both(en.promise(x), tr.promise(x))) }
-    for n in p.lines { add(mut all, n.source, both(en.note_line(n), tr.note_line(n))) }
+    for e in p.others { add(mut all, e.source, both(en.entry(e, true), tr.entry(e, true)), [e.step.clone()]) }
+    for f in p.flows { for e in f.entries { add(mut all, e.source, both(en.entry(e, false), tr.entry(e, false)), [e.step.clone()]) } }
+    for c in p.cases { add(mut all, c.source, both(en.case(c), tr.case(c)), [c.step.clone()]) }
+    for x in p.promises { add(mut all, x.source, both(en.promise(x), tr.promise(x)), []) }
+    for n in p.lines { add(mut all, n.source, both(en.note_line(n), tr.note_line(n)), []) }
     all.sort_by { a, b => a.line.cmp(b.line) }
     all
 }

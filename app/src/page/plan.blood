@@ -19,6 +19,9 @@ pub struct PlanShown {
     /// What the data says for each sentence.
     @std.Json(omit_empty)
     pub tried: Vec<pathstorm.plan.Reading> = []
+    /// Numbered sentences of the plan that nothing in the data comes from.
+    @std.Json(omit_empty)
+    pub untried: Vec<Said> = []
     @std.Json(flatten)
     pub result: pathstorm.plan.PlanResult
 }

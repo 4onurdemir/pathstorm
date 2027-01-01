@@ -2,7 +2,7 @@
 namespace pathstorm.cli
 
 /// Writes the small example, and the same with the worker writing first if it is `broken`. Then it is tried and kept, as the command does it.
-fn try_and_keep(p: Project, broken: bool) -> (str, pathstorm.plan.Storm) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+fn try_and_keep(p: Project, broken: bool) -> (str, pathstorm.plan.Storm) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let file = "${p.root}/plan.json"
     if !there(file) { let _ = plan_init(file, .En) }
     let now = std.sys.Fs.read_text(file)?

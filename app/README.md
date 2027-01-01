@@ -1,4 +1,4 @@
-# Pathstorm 0.5 (trial, written in Blood)
+# Pathstorm 0.6 (trial, written in Blood)
 
 Checks the plan before there is code, then checks that the real code does what the plan says, and checks whether a fix really held.
 
@@ -10,7 +10,7 @@ Checks the plan before there is code, then checks that the real code does what t
 | No code yet | `pathstorm plan plan.json` | Where the plan breaks its own promises, where it is silent, where it contradicts itself |
 | The code is written | `pathstorm follow follow.json` | "The plan says / the code did", step by step, on the real code, with real deaths of the process |
 | A bug was repaired | `pathstorm holds holds.json` | The order that broke it on the old and the new code, then the orders beside it |
-| To look at it | `pathstorm open` | One page, one file, nothing leaves the computer |
+| To look at it | `pathstorm open` | The verdict, every step with a play button, and a door for everything that was tried. One file, nothing leaves the computer. `--plain`: only text |
 
 You do not type these yourself. Your coding agent does; the guide is in [skill/pathstorm](skill/pathstorm/SKILL.md).
 
@@ -31,6 +31,8 @@ Needs Blood 0.0.28 to build; the finished program is one file and needs nothing.
 blood test && blood build --release -o pathstorm
 tools/install.sh ./pathstorm        # shows what it does and asks first
 ```
+
+The page of `open` is drawn by `../ui/src/result` and lies ready in `src/page/made.blood`, so building the program needs no Node. After a change there: `npm ci --prefix ../ui && npm run result --prefix ../ui`. A test fails as long as the two do not fit.
 
 The program goes to `~/.local/bin/pathstorm`, the guide to `~/.claude/skills/pathstorm`. What was there before is kept, and `tools/install.sh --undo` brings it back, also after an installation that was interrupted. The settings of your agent are not touched: the last line it prints is the one command that offers the program to Claude Code as tools.
 

@@ -67,6 +67,7 @@ pub fn commands() -> Vec<Command> {
         },
         Command {
             name: "open", takes: "result"
+            flags: [Flag { name: "plain", en: "only text: for a screen reader, or for a browser without JavaScript", tr: "yalnız yazı: ekran okuyucu ya da JavaScript kullanmayan tarayıcı için" }]
             en: "Write a result as one page and show it in the browser. Without a name: the newest one."
             tr: "Bir sonucu tek sayfa olarak yazar ve tarayıcıda gösterir. Ad yazılmazsa en yenisini."
             more_en: "result: the name that plan, follow or holds printed, or a file with the output of --json.\nWith PATHSTORM_NO_WINDOW set it only prints where the page is."

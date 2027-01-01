@@ -10,6 +10,22 @@ fn made(name: str, lang: pathstorm.plan.Lang) -> str needs { std.sys.Fs } {
     } catch { n => n.text(.En) }
 }
 
+fn from_here(path: str) -> str needs { std.sys.Fs } { if pathstorm.cli.there("../$path") { "../$path" } else { path.clone() } }
+
+/// The page with doors, of a record as it was kept.
+fn drawn(name: str, lang: pathstorm.plan.Lang) -> str needs { std.sys.Fs } {
+    try {
+        let stored = pathstorm.cli.load_result(pathstorm.cli.Project { root: "/nobody" }, .Some(from_here("app/tests/page/$name.json")))?
+        if sheet_of(stored, lang) is .Some(sheet) { screen(stored, sheet) } else { "no sheet" }
+    } catch { n => n.text(.En) }
+}
+/// What the script of this page reads.
+fn data_of(html: str) -> std.json.Value {
+    let parts = html.split("<script type=\"application/json\" id=\"result\">")
+    if parts.len() != 2 { return .Null }
+    std.json.Value.parse(parts[1].split("</script>")[0]) ?? .Null
+}
+
 /// These stand in the page in this order.
 fn in_order(html: str, parts: Vec<str>) -> bool {
     let at: u64 = 0
@@ -168,4 +184,67 @@ test "a page tells the steps in the words that people use, with the names of the
     // `follow` brings the same words, if it has them.
     let r = std.json.Value.parse("{\"word\":\"DIFFERS\",\"played\":1,\"moves\":1,\"words\":[{\"name\":\"Pay\",\"words\":\"Müşteri öder\"},{\"name\":\"order\",\"words\":\"sipariş\"},{\"name\":\"Open\",\"words\":\"açık\"}],\"differences\":[{\"moves\":[{\"step\":\"Pay\"}],\"what\":\"order\",\"expected\":\"Paid\",\"got\":\"Open\"}]}")?
     assert in_order(page(follow_sheet(r, "p", .Tr)), ["sipariş", "Paid", "açık", "<b>Müşteri öder</b>", "<p class=\"raw\">Pay</p>"])
+}
+
+// ---------- The page with doors
+
+test "the page with doors brings its result, its own words for it, and everything it is made of" {
+    provide { std.sys.Host } {
+        for (name, kind, verdict) in [("holds-table", "holds", "TUTMADI"), ("holds-not-held", "holds", "TUTMADI"), ("holds-unknown", "holds", "BİLMİYORUM"), ("plan-breaks", "plan", "BOZULUYOR"), ("follow-differs", "follow", "AYRILIYOR")] {
+            let html = drawn(name, .Tr)
+            let data = data_of(html)
+            assert html.starts_with("<!DOCTYPE html>\n<html lang=\"tr\"") && html.ends_with("</html>\n") && html.contains("<title>$verdict: ")
+            assert "$name ${pathstorm.cli.text_in(data, "kind")} ${pathstorm.cli.text_in(data, "lang")}" == "$name $kind tr"
+            assert pathstorm.cli.field_in(data, "data").is_object() && pathstorm.cli.text_in(data, "limits").contains("söylemez") || kind == "plan"
+            // Without JavaScript the reader is told the verdict and the way to the plain page.
+            assert in_order(html, ["<noscript>", verdict.clone(), "pathstorm open --plain $name", "</noscript>"])
+        }
+        // A reason is a sentence already, a gap of the plain page as well.
+        let data = data_of(drawn("holds-unknown", .Tr))
+        assert pathstorm.cli.list_in(data, "reasons").any({ x => pathstorm.cli.plain(x).contains("--init komutunun yazdığı örnek") })
+    }
+}
+
+test "the page with doors asks the network for nothing, and no script but its own runs in it" {
+    provide { std.sys.Host } {
+        let html = drawn("holds-table", .En)
+        assert html.contains("content=\"default-src 'none'; script-src 'sha256-$SCREEN_SCRIPT_SHA'; style-src 'unsafe-inline'; font-src data:; img-src data:;")
+        assert std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(SCREEN_SCRIPT)), .Standard) == SCREEN_SCRIPT_SHA
+        assert html.split("<script").len() == 3 && !html.contains("src=\"") && !html.contains("@import") && !html.contains("<iframe")
+        // Addresses stand only in the pictures and the marks of SVG, which nobody fetches.
+        for part in html.split("url(")[1..] { assert part.starts_with("data:") }
+        for call in ["fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "import("] { assert !SCREEN_SCRIPT.contains(call) }
+    }
+}
+
+test "nothing in a result can end the script it stands in" {
+    let evil = "</script><script>alert(1)</script><!-- <script> ]]> & \u{2028}x\u{2029} ğ \" \\"
+    let raw = std.json.encode(evil)
+    let safe = for_page("{\"x\":$raw}")
+    for part in ["<", ">", "&", "\u{2028}", "\u{2029}"] { assert !safe.contains(part) }
+    assert pathstorm.cli.text_in(std.json.Value.parse(safe)?, "x") == evil
+    let stored = pathstorm.cli.Stored { id: evil.clone(), kind: "holds", file: "", at: evil.clone(), code: 0, result: std.json.Value.parse("{\"verdict\":$raw,\"mustNotHappen\":$raw,\"reasons\":[$raw],\"breaking\":{\"order\":{\"steps\":[$raw]}}}")? }
+    let .Some(sheet) = sheet_of(stored, .En) else { assert false; return }
+    let html = screen(stored, sheet)
+    assert html.split("<script").len() == 3 && html.split("</script").len() == 3 && !html.contains("alert(1)<")
+    assert html.split("</title>").len() == 2 && html.split("</noscript>").len() == 2
+    let data = data_of(html)
+    assert pathstorm.cli.text_in(data, "at") == evil && pathstorm.cli.text_in(pathstorm.cli.field_in(data, "data"), "mustNotHappen") == evil
+}
+
+test "the page in the program is made from the files of today" {
+    provide { std.sys.Host } {
+        let n: u64 = 0
+        for line in std.sys.Fs.read_text(from_here("app/src/page/made.blood"))?.lines() {
+            let parts = line.split(" ")
+            if parts.len() != 3 || parts[0] != "//" { continue }
+            let path = from_here(parts[2])
+            let bytes = std.sys.Fs.read(path)?
+            // Line ends can differ from one checkout to the next.
+            let same = if path.ends_with(".woff2") || path.ends_with(".png") { std.enc.hex_32(std.crypto.sha256(bytes)) } else { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(std.sys.Fs.read_text(path)?.replace("\r\n", "\n")))) }
+            std.test.assert_msg(same[0..16] == parts[1], "${parts[2]} has changed; run: npm run result --prefix ui")
+            n += 1
+        }
+        assert n > 20
+    }
 }

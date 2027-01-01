@@ -1,0 +1,18 @@
+/// The storm of a plan with ways in it that came from somewhere else: `follow` shows there where the real code left the plan.
+namespace pathstorm.plan
+
+/// The dots of each way, from the start on. A way that the plan does not go to its end stops where it does.
+pub fn storm_with(plan: PlanFile, limit: u64, ways: Vec<Vec<Move>>) -> (Storm, Vec<Vec<u64>>) {
+    let n = Numbers.of(plan)
+    let w = World.of(n)
+    let p = Product.right(n)
+    let walk = w.walk(n, p, limit, true)
+    let known = [(act, move_of(n, act)) for act in p.acts(n)]
+    let hops: Vec<Vec<Hop>> = []
+    for way in ways {
+        let acts: Vec<Act> = []
+        for m in way { let .Some(k) = known.find({ k => k.1 == m }) else { break }; acts.push(k.0) }
+        hops.push(w.hops(n, p, w.start, acts))
+    }
+    w.storm(n, p, walk, hops)
+}

@@ -129,7 +129,11 @@ export class StormView {
     return side === 'before' ? { x: 0, y: 0, w, h: cut } : { x: 0, y: cut, w, h: h - cut }
   }
   /** Room for the step label. Sized for the longest label so the camera stays put between steps. */
-  private stripHeight() { return matchMedia('(max-width: 900px)').matches ? 80 : 196 }
+  private stripHeight() {
+    // A plate that shares its height with something else says itself how much it can spare.
+    const own = parseFloat(getComputedStyle(this.host).getPropertyValue('--strip'))
+    return own || (matchMedia('(max-width: 900px)').matches ? 80 : 196)
+  }
   private strip(): number | null {
     const { w, h } = this.size
     if (w >= NARROW) return null

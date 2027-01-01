@@ -45,6 +45,16 @@ pub struct BadFollow { pub mistakes: Vec<pathstorm.plan.Sentence> }
 
 @derive(Copy, Eq, std.Json) @std.Json(rename_all: "UPPERCASE")
 pub enum FollowWord { Same, Differs, Unknown }
+/// A fact or a note that gets another value.
+@derive(Eq, std.Json)
+pub struct Becomes { pub name: str, pub from: pathstorm.plan.Value, pub to: pathstorm.plan.Value }
+/// What the plan says of one move on the way to a difference. `answer`: only if there is one to hear.
+@derive(Eq, std.Json)
+pub struct Planned { @std.Json(omit_empty) pub answer: Option<pathstorm.plan.Answer> = .None, pub next: Vec<Becomes>, pub sources: Vec<pathstorm.plan.Source> }
+/// How the moves of one kind went that come from one sentence of the plan. Without a number: the plan has no sentence for them, as for a death
+/// between two steps. `played` counts those with a difference, too; `parted`: only those, also the ones that were not seen a second time.
+@derive(Eq, std.Json)
+pub struct Tally { pub number: str, pub line: u64, pub move_: pathstorm.plan.Move, pub moves: u64, pub played: u64, pub parted: u64 }
 @derive(Eq, std.Json)
 pub struct Difference {
     pub route: str
@@ -57,6 +67,12 @@ pub struct Difference {
     pub got: std.json.Value
     /// Where the plan says what was expected.
     pub sources: Vec<pathstorm.plan.Source>
+    /// One for each of `moves`. For the page, and only with the differences that are told.
+    @std.Json(omit_empty)
+    pub way: Vec<Planned> = []
+    /// The dots of the storm on this way, from the start on.
+    @std.Json(rename: "onStorm", omit_empty)
+    pub on_storm: Vec<u64> = []
 }
 /// What the exam says when something is taken away from the code in a copy of the project.
 @derive(Copy, Eq, std.Json)
@@ -101,6 +117,9 @@ pub struct FollowResult {
     /// Files in PATHSTORM_TMP that had another content when the driver gave its first answer after a death. The driver may not repair anything;
     /// whether the code did it or the driver, a person has to look.
     pub woke_and_wrote: Vec<str> = []
+    /// For the page: every move of the plan, by sentence and kind.
+    @std.Json(omit_empty)
+    pub tally: Vec<Tally> = []
     /// Only these routes were asked for.
     pub only: Vec<str> = []
     /// The folder of the project, from the folder of the settings. The names in `stamps` start there.

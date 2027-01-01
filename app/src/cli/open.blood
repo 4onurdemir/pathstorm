@@ -1,16 +1,15 @@
-/// `pathstorm open [result]`: one HTML file beside the result, shown in the browser.
+/// `pathstorm open [result]`: one HTML file beside the result, shown in the browser. `plain`: only text, without a script.
 namespace pathstorm.cli
 
-pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn open_result(name: Option<str>, plain: bool, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let found = try { load_result(project, name)? } catch {
         NoResult.Unreadable(path) => { return Outcome { code: BROKEN, text: NoResult.Unreadable(path).text(lang) } },
         n => { return Outcome { code: USAGE, text: n.text(lang) } },
     }
     let stored = holds_today(of_today(move found), project)
-    let .Some(sheet) = pathstorm.page.sheet_of(stored, lang) else {
+    let .Some(html) = page_of(stored, plain, lang) else {
         return Outcome { code: BROKEN, text: lang.say("${stored.id} was made by another version. Run it again.", "${stored.id} başka bir sürümün sonucu. Yeniden çalıştır.") }
     }
-    let html = pathstorm.page.page(sheet)
     let dir = results_dir(project)
     let path = std.path.join(dir, "${stored.id}.html")
     try {
@@ -29,6 +28,12 @@ pub fn open_result(name: Option<str>, project: Project, lang: pathstorm.plan.Lan
     let text = lang.say("Page: $path", "Sayfa: $path")
     if !shown && !quiet { text.push(lang.say("\nThe browser could not be started. Open this file yourself.", "\nTarayıcı açılamadı. Bu dosyayı kendin aç.")) }
     Outcome { code: OK, text, json: json.done() }
+}
+
+/// `.None`: another version made this result.
+fn page_of(stored: Stored, plain: bool, lang: pathstorm.plan.Lang) -> Option<str> {
+    let sheet = pathstorm.page.sheet_of(stored, lang)?
+    .Some(if plain { pathstorm.page.page(sheet) } else { pathstorm.page.screen(stored, sheet) })
 }
 
 /// Asks the system to show the file with whatever it uses for pages.

@@ -1,29 +1,15 @@
 /** "Did the fix hold?" The verdict, one order played on the old and the new code, and a door for every order. Written from the runs alone. */
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { doorsOf, eventOf, pairUp, type Door, type DoorState } from '../../../src/holds/doors.ts'
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks'
+import { doorsOf, type Door, type DoorState } from '../../../src/holds/doors.ts'
 import { covers } from '../../../src/holds/kinds.ts'
-import type { Reason, Side } from '../../../src/holds/run.ts'
+import type { Reason } from '../../../src/holds/run.ts'
 import type { HoldsRecord } from '../../../src/holds/store.ts'
 import { holdsWords, whyText } from '../../../src/holds/words.ts'
 import { heldWords, type HoldsMessages } from '../i18n/holds.ts'
 import { useT } from '../i18n/index.ts'
-import { usePlay } from '../play.ts'
-import { Left, Right } from '../Icons.tsx'
+import { DoorSign, Stage } from '../order.tsx'
 
 const BAD = (d: Door) => d.state === 'broken' || d.state === 'stuck'
-
-/** A door says its state by its shape: shut, open, drawn in dashes, or boarded up. The words stand beside it. */
-export function DoorSign({ state, big }: { state: DoorState; big?: boolean }) {
-  const open = state === 'broken' || state === 'stuck' || state === 'stuck-before', dashed = state === 'not-tried' || state === 'not-counted'
-  return <svg class={`door-sign ds-${state}`} viewBox="0 0 40 56" width={big ? 60 : 30} height={big ? 84 : 42} aria-hidden="true">
-    <path class="frame" d="M4 54V3h32v51" stroke-dasharray={dashed ? '4 3.4' : undefined} /><path class="floor" d="M0 54h40" />
-    {state === 'held' && <><rect class="leaf" x="7.5" y="6.5" width="25" height="47" /><circle class="knob" cx="28" cy="31" r="1.9" /></>}
-    {open && <><path class="light" d="M7.5 6.5h25V54h-25z" /><path class="leaf" d="M7.5 6.5 20 12v45L7.5 53.5z" />
-      {state === 'broken' ? <path class="bolt" d="m28.4 20-6 11h4l-2 9 7.2-12.4h-4.2z" /> : <path class="bolt" d="M23.5 23h7v2.2l-2.6 4.3 2.6 4.3V36h-7v-2.2l2.6-4.3-2.6-4.3z" />}</>}
-    {dashed && <text x="20" y="35" text-anchor="middle">?</text>}
-    {state === 'ruled-out' && <path class="plank" d="M5 17 35 27M5 41 35 31" />}
-  </svg>
-}
 
 function titles(doors: Door[], t: HoldsMessages): Map<string, string> {
   const plain = (d: Door) => d.kind === 'dies' && d.at ? t.diesAt(d.at.what) : d.kind === 'second-writer' && d.writer ? t.between(d.writer.what) : t.kind[d.kind]
@@ -76,7 +62,7 @@ export function Held({ h, arg, at, href, quietly }: { h: HoldsRecord; arg?: stri
         {r.reasons.length > 0 && (r.verdict === 'unknown' ? <section><h2>{t.missing}</h2><ul>{r.reasons.map((x, i) => <li key={i}>{about(x)}</li>)}</ul></section>
           : <details><summary>{t.also} ({r.reasons.length})</summary><ul>{r.reasons.map((x, i) => <li key={i}>{about(x)}</li>)}</ul></details>)}
       </header>
-      {door && <section class="stage" ref={stage} tabIndex={-1} aria-label={named.get(door.id)}><Stage key={door.id} {...{ h, door, t, w, at }} title={named.get(door.id)!} onStep={(n) => quietly(`door/${encodeURIComponent(door.id)}/${n}`)} /></section>}
+      {door && <section class="stage" ref={stage} tabIndex={-1} aria-label={named.get(door.id)}><Stage key={door.id} {...{ door, t, at }} settings={s} again={h.again} says={t.state[door.state]} why={door.new?.why ? whyText(w, door.new.why) : ''} title={named.get(door.id)!} onStep={(n) => quietly(`door/${encodeURIComponent(door.id)}/${n}`)} /></section>}
       <p class="quiet claim">{t.claim}</p>
     </main>
     <aside class="plate guard-plate" aria-label={t.doors}>
@@ -86,47 +72,4 @@ export function Held({ h, arg, at, href, quietly }: { h: HoldsRecord; arg?: stri
       {out.length > 0 && <><h3>{t.out} <b>{out.length}</b></h3><p>{t.outNote}</p>{list(out)}</>}
     </aside>
   </div>
-}
-
-const source = (x: string, t: HoldsMessages) => (x === '.' ? t.files : x)
-function Stage({ h, door, title, t, w, at, onStep }: { h: HoldsRecord; door: Door; title: string; t: HoldsMessages; w: (typeof holdsWords)['en']; at?: number; onStep: (n: number) => void }) {
-  const { settings: s } = h, two = !!door.old && door.old.lines.length > 0
-  const rows = useMemo(() => pairUp(two ? door.old!.lines : [], door.new?.lines ?? []), [door]), n = rows.length, here = Math.min(at ?? n, n)
-  const { play, step, toggle } = usePlay({ at: here, n, onStep, pace: 1100 })
-  const command = door.order ? `${h.again} --only ${door.order.id}` : ''
-  const cell = (line: string | null) => {
-    if (!line) return <span class="none"><span class="vh">{t.nothing}</span></span>
-    const e = eventOf(line), m = t.event, id = e.rest.split(' ')[0], place = s.writers.find((x) => x.id === id)?.what ?? s.writes.find((x) => x.id === e.rest)?.what ?? e.rest
-    const who = <b class="who">{e.name.toUpperCase()}</b>
-    switch (e.verb) {
-      case 'begin': return <span>{who} {m.begin(place)}</span>
-      case 'at': return <span>{who} {m.at(place)}</span>
-      case 'end': return <span>{who} {m.end(e.rest)}</span>
-      case 'left': return <span>{m.left(e.rest)}</span>
-      case 'rule': return <span class={`fate ${e.name}`}><b>{m[e.name === 'broken' ? 'broken' : 'holds']}</b><small>{e.rest}</small></span>
-      case 'work': return <span class={`fate ${e.name}`}><b>{m[e.name as 'finished']}</b><small>{e.rest}</small></span>
-      default: return <span>{who} {(m as unknown as Record<string, string>)[e.verb] ?? e.verb}</span>
-    }
-  }
-  const head = (name: string, from: string, x?: Side) => <div class="col-head"><b>{name}</b><small>{source(from, t)}</small>{x && <span class={`fate-word f-${x.kind}`}>{t.side[x.kind]}</span>}</div>
-  return <>
-    <header><p class="says">{t.state[door.state]}{door.since && t.since[door.since] ? `, ${t.since[door.since]}` : ''}{door.reported ? `. ${t.reported}` : ''}</p><h2>{title}</h2></header>
-    {door.order && <div class="in-words"><h3 class="vh">{t.inWords}</h3><ol>{door.order.steps.map((x, i) => <li key={i}>{x}</li>)}</ol></div>}
-    {!door.order && <><p>{door.reason ?? (door.points ? '' : t.noReason)}</p>{door.state === 'ruled-out' && <p class="warn">{t.outNote}{door.doubt && ` ${t.doubt(door.doubt)}`}</p>}</>}
-    {door.state === 'not-counted' && <p class="warn">{door.new?.why ? whyText(w, door.new.why) : t.partly['not-counted']}</p>}
-    {n > 0 && <div class={`twin${two ? '' : ' single'}`}>
-      <div class="twin-heads"><span />{two && head(t.old, s.old, door.old)}{head(t.new, s.new, door.new)}</div>
-      <ol>{rows.map(([a, b], i) => <li key={i} class={i + 1 > here ? 'later' : i + 1 === here ? 'now' : ''}><button type="button" onClick={() => step(i + 1)} aria-current={i + 1 === here ? 'step' : undefined}><span class="num">{i + 1}</span>{two && cell(a)}{cell(b)}</button></li>)}</ol>
-      <div class="controls"><button type="button" class="main" onClick={toggle}>{play ? t.pause : t.play}</button><button type="button" class="icon" onClick={() => step(here - 1)} disabled={here <= 0} aria-label={t.back}><Left /></button><button type="button" class="icon" onClick={() => step(here + 1)} disabled={here >= n} aria-label={t.next}><Right /></button>
-        <input type="range" min={0} max={n} value={here} aria-label={t.pieces} aria-valuetext={t.step(here, n)} onInput={(e) => step(+(e.target as HTMLInputElement).value)} /><span class="where">{t.step(here, n)}</span></div>
-    </div>}
-    {door.new && <p class="quiet">{[door.new.counts ? t.differ : t.repeats(door.new.runs), door.new.calm && (['broken', 'stuck'].includes(door.new.kind) ? t.calmOk : t.calmBad), !two && door.new.kind === 'holds' && t.onlyNew].filter(Boolean).join(' ')}</p>}
-    {[door.new, door.old].filter((x) => x?.output).slice(0, 1).map((x) => <details key="o"><summary>{t.output}</summary><pre class="raw">{x!.output}</pre></details>)}
-    {command && <Again {...{ command, t }} />}
-  </>
-}
-function Again({ command, t }: { command: string; t: HoldsMessages }) {
-  const [done, setDone] = useState(false), code = useRef<HTMLElement>(null)
-  const copy = () => navigator.clipboard?.writeText(command).then(() => { setDone(true); setTimeout(() => setDone(false), 1800) }, () => { getSelection()?.selectAllChildren(code.current!) })
-  return <div class="again-line"><p>{t.again}</p><code ref={code}>{command}</code><button type="button" onClick={copy}>{done ? t.copied : t.copy}</button><span class="vh" role="status">{done ? t.copied : ''}</span></div>
 }

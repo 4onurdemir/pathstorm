@@ -16,6 +16,12 @@ test "examples/pay-once: the code is the same as the plan in every move" {
         let r = example_exam(tmp.path())?
         assert doubts_text(r) == ""
         assert r.word == .Same && r.played == r.moves && r.moves > 100 && r.kills > 30 && r.can_turn_red == .Some(true)
+        // Every move stands under its sentence, and all of them went as the plan says.
+        assert r.tally.all({ t => t.moves > 0 && t.played == t.moves && t.parted == 0 })
+        for number in ["U1", "U2", "AC1", "AC2", "AC3", "AC4"] { assert "$number ${r.tally.any({ t => t.number == number })}" == "$number ${number.starts_with("AC")}" }
+        // A death between two steps comes from no sentence.
+        let deaths = [t.clone() for t in r.tally if t.number.is_empty()]
+        assert deaths.len() == 1 && deaths[0].move_.step == pathstorm.plan.DIES && deaths[0].moves > 3
     }
 }
 test "examples/pay-once: the wrong code takes the money twice, and the way to it is short" {
@@ -29,5 +35,14 @@ test "examples/pay-once: the wrong code takes the money twice, and the way to it
         assert r.differences.any { d => d.what == "taken" && d.expected == .Str("One") && d.got == .Str("Two") }
         // Nobody can take money twice in fewer: a request, money, another one, money again.
         assert r.differences.all { d => d.moves.len() <= 6 } && r.differences[0].moves.len() == 4
+        // What the plan says stands beside each of these moves, and the place is counted under its sentence.
+        let way = r.differences[0].way
+        assert way.len() == 4 && way[0].next.any({ b => b.name == "saved" && b.from == .Flag(false) && b.to == .Flag(true) }) && way[0].answer.is_none()
+        assert way[3].sources == r.differences[0].sources && way.any({ w => w.answer is .Some(a) && a.name == "Asks" })
+        let source = r.differences[0].sources[0]
+        assert r.tally.any({ t => t.number == source.number && t.parted > 0 && t.parted <= t.played })
+        let parted: u64 = 0
+        for t in r.tally { assert t.played <= t.moves && t.parted <= t.played; parted += t.parted }
+        assert parted > 0
     }
 }
