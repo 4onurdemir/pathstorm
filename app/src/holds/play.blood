@@ -10,6 +10,7 @@ pub struct Side {
     pub counts: Vec<(State, u64)>
     pub seen: Option<str>
     pub work: Option<str>
+    pub theirs: Option<str>
     pub broken_seen: bool
     pub lines: Vec<str>
     pub output: str
@@ -27,16 +28,17 @@ pub struct Stopped { pub signal: std.sys.Signal }
 @derive(Copy, Eq)
 pub enum Code { Old, New }
 
-/// What all runs have in common. `env`: "NAME=value" of this program. `count`: runs so far. `db`: the throwaway server, if the settings want one.
+/// What all runs have in common. `env`: "NAME=value" of this program. `count`: runs so far. `db`: throwaway servers, if the settings want them: one for
+/// each order that is played at the same time.
 pub struct Exam { pub settings: Settings, pub lang: Lang, pub old: str, pub new: str, pub work: str, pub env: Vec<str>, pub count: u64, pub db: Vec<pathstorm.holds.mysql.Database> }
 pub fn Exam.close(move x: Exam) needs { World } { let Exam { db, .. } = move x; db.drain_with { move d => d.stop() } }
 
-/// One order on one code, repeated. `tell`: say so at once when it holds.
-priv struct Job { order: Order, code: Code, calm: bool, tell: bool }
-/// A job that is being played: the runs that are over, and the one that is not.
-priv struct Busy { job: u64, runs: Vec<Run>, folder: str, running: Running }
+/// One order on one code, played so many times. `tell`: say so at once when it holds.
+priv struct Job { order: Order, code: Code, calm: bool, times: u64, tell: bool }
+/// A job that is being played: the runs that are over, and the one that is not. `seat`: nobody else has this number at the same time.
+priv struct Busy { job: u64, seat: u64, runs: Vec<Run>, folder: str, running: Running }
 
-fn Exam.start(mut x: Exam, job: Job) -> (str, Running) needs { World } fails { Trouble } {
+fn Exam.start(mut x: Exam, job: Job, seat: u64) -> (str, Running) needs { World } fails { Trouble } {
     x.count += 1
     let folder = std.path.join(x.work, "run-${x.count}")
     let evidence = "$folder/evidence"
@@ -45,8 +47,11 @@ fn Exam.start(mut x: Exam, job: Job) -> (str, Running) needs { World } fails { T
         std.sys.Fs.make_dir_all("$folder/tmp")?
         std.sys.write_text(evidence, "")?
     } catch { e => { fail trouble_of(e) } }
-    if x.db.len() > 0 { env.append_move(x.db[0].begin_play(job.order, evidence, job.calm)?) }
+    if seat < x.db.len() { env.append_move(x.db[seat].begin_play(job.order, evidence, job.calm)?) }
     env.push("PATHSTORM_CASE=${job.order.id}")
+    env.push("PATHSTORM_KIND=${job.order.kind.name()}")
+    env.push("PATHSTORM_AT=${job.order.at.clone() ?? ""}")
+    env.push("PATHSTORM_WRITER=${job.order.writer.clone() ?? ""}")
     env.push("PATHSTORM_EVIDENCE=$evidence")
     env.push("PATHSTORM_TMP=$folder/tmp")
     env.push("PATHSTORM_CALM=${if job.calm { "1" } else { "" }}")
@@ -73,23 +78,24 @@ fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalW
     let signal: Option<std.sys.Signal> = .None
     while trouble is .None && signal is .None && (next < jobs.len() || busy.len() > 0) {
         if busy.len() < width && next < jobs.len() {
-            match try x.start(jobs[next]) { .Ok((folder, running)) => busy.push(Busy { job: next, runs: [], folder, running }), .Err(e) => { trouble = .Some(e) } }
+            let seat = free_seat(busy)
+            match try x.start(jobs[next], seat) { .Ok((folder, running)) => busy.push(Busy { job: next, seat, runs: [], folder, running }), .Err(e) => { trouble = .Some(e) } }
             next += 1
             continue
         }
         signal = std.sys.Signals.try_recv(watch) ?? .None
-        if x.db.len() > 0 { match try x.db[0].tend() { .Ok(_) => {}, .Err(e) => { trouble = .Some(e) } } }
+        for i in 0..x.db.len() { match try x.db[i].tend() { .Ok(_) => {}, .Err(e) => { trouble = .Some(e) } } }
         // With a database the tool itself passes on every word between the test and the server.
         let .Some(i) = first_over(mut busy, if x.db.len() > 0 { MILLI } else { 20 * MILLI }) else { continue }
         let .Some(b) = busy.try_remove(i) else { continue }
-        let Busy { job, runs, folder, running } = move b
+        let Busy { job, seat, runs, folder, running } = move b
         let ran = running.finish()
-        if x.db.len() > 0 { x.db[0].end_play() }
+        if seat < x.db.len() { x.db[seat].end_play() }
         runs.push(x.judged(jobs[job], ran, folder))
         remove_folder(folder)
         // A run that cannot count stays without worth however often it is repeated. Only an answer has to be the same each time.
-        if runs.len() < x.settings.repeats && runs[0].state.is_answer() {
-            match try x.start(jobs[job]) { .Ok((folder, running)) => busy.push(Busy { job, runs, folder, running }), .Err(e) => { trouble = .Some(e) } }
+        if runs.len() < jobs[job].times && runs[0].state.is_answer() {
+            match try x.start(jobs[job], seat) { .Ok((folder, running)) => busy.push(Busy { job, seat, runs, folder, running }), .Err(e) => { trouble = .Some(e) } }
             continue
         }
         let side = same(runs)
@@ -103,13 +109,19 @@ fn Exam.play_all(mut x: Exam, jobs: Vec<Job>, width: u64, watch: std.sys.SignalW
     for s in move sides { out.push(s ?? nothing()) }
     out
 }
+/// The lowest number that nobody has.
+priv fn free_seat(busy: Vec<Busy>) -> u64 {
+    let n = 0u64
+    while busy.any({ b => b.seat == n }) { n += 1 }
+    n
+}
 /// Waits a moment for each of them; the place of the first that is over.
 priv fn first_over(mut all: Vec<Busy>, wait_ns: u64) -> Option<u64> needs { std.sys.Clock } {
     let n = all.len()
     for i in 0..n { if all[i].running.step(wait_ns / n) { return .Some(i) } }
     .None
 }
-priv fn nothing() -> Side { Side { state: .NotRun, runs: 0, why: .None, counts: [], seen: .None, work: .None, broken_seen: false, lines: [], output: "", calm: .None } }
+priv fn nothing() -> Side { Side { state: .NotRun, runs: 0, why: .None, counts: [], seen: .None, work: .None, theirs: .None, broken_seen: false, lines: [], output: "", calm: .None } }
 
 /// What the runs say together. They have to agree; the example shown is a broken one, if there is one.
 priv fn same(all: Vec<Run>) -> Side {
@@ -118,10 +130,10 @@ priv fn same(all: Vec<Run>) -> Side {
         if counts.find_index({ c => c.0 == r.state }) is .Some(i) { counts[i].1 += 1 } else { counts.push((r.state, 1)) }
     }
     let alike = counts.len() == 1
-    let shown = all.find_index({ r => r.state == .Broken }) ?? all.find_index({ r => r.state != .Holds }) ?? 0
+    let shown = all.find_index({ r => r.state == .Broken }) ?? all.find_index({ r => r.state == .Lost }) ?? all.find_index({ r => r.state != .Holds }) ?? 0
     let r = all[shown]
     Side {
-        state: if alike { r.state } else { .Unstable }, runs: all.len(), why: r.why.clone(), counts: if alike { [] } else { counts }, seen: r.seen.clone(), work: r.work.clone(),
+        state: if alike { r.state } else { .Unstable }, runs: all.len(), why: r.why.clone(), counts: if alike { [] } else { counts }, seen: r.seen.clone(), work: r.work.clone(), theirs: r.theirs.clone(),
         broken_seen: all.any({ x => x.broken_seen }), lines: r.lines.clone(), output: if r.state.is_answer() { "" } else { cause(r.output) }, calm: .None,
     }
 }

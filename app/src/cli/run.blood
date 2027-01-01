@@ -14,23 +14,24 @@ pub enum Reply {
 /// `at`: the folder the program was started in.
 pub fn reply_to(args: Vec<str>, at: str, home: str) -> Reply needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, Work } {
     let project = Project.find(at, home)
-    let first = args.get(0) ?? ""
-    if first == "--version" || first == "-v" { return .Say { code: OK, out: VERSION, err: "" } }
+    let json = args.any({ a => a == "--json" || a.starts_with("--json=") })
+    let spoken = [a.clone() for a in args if a != "--json"]
+    if !spoken.is_empty() && (spoken[0] == "--version" || spoken[0] == "-v") { return .Say { code: OK, out: if json { "{\"code\":0,\"version\":\"$VERSION\",\"text\":\"$VERSION\"}" } else { VERSION.clone() }, err: "" } }
     let words = try { read_words(args)? } catch {
         m => {
             let lang = sentences_in(lang_among(args), project, home)
             let text = m.text(lang)
-            if args.contains("--json") { return .Say { code: USAGE, out: error_json(USAGE, text), err: "" } }
+            if json { return .Say { code: USAGE, out: error_json(USAGE, text), err: "" } }
             return .Say { code: USAGE, out: "", err: "$text\n\n${help_near(args, lang)}" }
         }
     }
     let lang = sentences_in(words.value("lang"), project, home)
     if words.command.is_empty() {
         // Without any word the reader gets the list as well, but a script must notice.
-        return .Say { code: if words.has("help") { OK } else { USAGE }, out: overview(lang), err: "" }
+        return told(if words.has("help") { OK } else { USAGE }, overview(lang), json)
     }
     if words.has("help") {
-        if command_named(words.command) is .Some(c) { return .Say { code: OK, out: help_for(c, lang), err: "" } }
+        if command_named(words.command) is .Some(c) { return told(OK, help_for(c, lang), json) }
     }
     if words.command == "mcp" { return .Serve }
     let done = match words.command {
@@ -43,12 +44,22 @@ pub fn reply_to(args: Vec<str>, at: str, home: str) -> Reply needs { std.sys.Fs,
     printed(done, words.has("json"))
 }
 
+/// Help is an answer like any other, also for somebody who reads JSON.
+fn told(code: u8, text: str, json: bool) -> Reply {
+    let out = Writing.new()
+    out.count("code", code.to_u64())
+    out.text("text", text)
+    .Say { code, out: if json { out.done() } else { text.clone() }, err: "" }
+}
+
 /// plan, follow and holds.
 fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome needs { std.sys.Fs, std.sys.Clock, Work } {
     let init = words.has("init")
     let status = words.has("status")
-    if init && status { return Outcome { code: USAGE, text: lang.say("--init and --status do not go together.", "--init ile --status birlikte olmaz.") } }
-    if init && !words.list("only").is_empty() { return Outcome { code: USAGE, text: lang.say("--init and --only do not go together.", "--init ile --only birlikte olmaz.") } }
+    // A flag that is ignored would be a wish that nobody granted, without a word.
+    for other in ["status", "long", "only"] {
+        if init && words.has(other) { return Outcome { code: USAGE, text: lang.say("--init and --$other do not go together.", "--init ile --$other birlikte olmaz.") } }
+    }
     let file = words.word ?? ""
     if file.is_empty() && !init {
         let c = command_named(words.command)
@@ -63,18 +74,24 @@ fn work_on(words: Words, project: Project, lang: pathstorm.plan.Lang) -> Outcome
     let tried = done.code == OK || done.code == FOUND || done.code == UNSURE
     // holds keeps its own record and names it in its answer.
     if init || status || !tried || words.command == "holds" || !is_object(done.json) { return done }
-    let .Some(id) = keep_result(project, words.command, file, done) else { return done }
+    let id = match keep_result(project, words.command, file, done) {
+        .Ok(id) => id.clone(),
+        .Err(e) => {
+            let why = lang.say("This result could not be kept (${e.path}: ${pathstorm.plan.io_text(e.kind, lang)}), so --status and open know nothing of it.", "Bu sonuç saklanamadı (${e.path}: ${pathstorm.plan.io_text(e.kind, lang)}); --status ve open ondan habersiz.")
+            return Outcome { code: done.code, text: "${done.text}\n\n$why", json: with_first(done.json, "notKept", why) }
+        },
+    }
     let how = lang.say("To show this result on a page: pathstorm open $id", "Bu sonucu sayfada göstermek için: pathstorm open $id")
-    Outcome { code: done.code, text: "${done.text}\n\n$how", json: with_id(done.json, id) }
+    Outcome { code: done.code, text: "${done.text}\n\n$how", json: with_first(done.json, "result", id) }
 }
 
 fn is_object(json: str) -> bool { (std.json.Value.parse(json) ?? std.json.Value.Null).is_object() }
 
-/// The name of the stored result comes first.
-fn with_id(json: str, id: str) -> str {
+/// What is said about the result itself comes first.
+fn with_first(json: str, key: str, value: str) -> str {
     let out = Writing.new()
-    out.text("result", id)
-    for m in members_of(std.json.Value.parse(json) ?? std.json.Value.Null) { if m.0 != "result" { out.raw(m.0, m.1.encode()) } }
+    out.text(key, value)
+    for m in members_of(std.json.Value.parse(json) ?? std.json.Value.Null) { if m.0 != key { out.raw(m.0, m.1.encode()) } }
     out.done()
 }
 

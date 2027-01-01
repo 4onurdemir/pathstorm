@@ -1,0 +1,144 @@
+/// Plans that somebody else wrote to get HOLDS for a plan that doesn't hold. Each of them did, once.
+namespace pathstorm.plan
+
+priv fn found(name: str) -> PlanFile needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } { read_plan(folder("found/$name.json")?)? }
+priv fn judged(p: PlanFile) -> PlanResult needs { std.sys.Fs } fails { std.sys.IoError, BadPlan } { explore_plan(p, folder("found")?, Limits {})? }
+
+// ---------- A death between what goes out and the write
+
+test "a step that changes something outside can die before the product writes, also if the plan names no answer for it" {
+    provide { std.sys.SystemFs } {
+        let p = found("quiet")?
+        let r = judged(p)?
+        assert r.word == .Breaks
+        assert way_to_break(r, "P1") == ["CustomerPays", "WorkerRuns/after-answer", "WorkerRuns"]
+        // Written, and nothing went out: then the order says that it is paid, and the bank took nothing.
+        assert way_to_break(r, "P2") == ["CustomerPays", "WorkerRuns/after-write"]
+        let text = plan_text(r, p, PlanDoc.read(p, folder("found")?)?, .En, false)
+        assert text.contains("2. Worker runs: what it does outside is done, and the process dies before the product writes; money taken: Never → Once")
+        assert !text.contains("because of the answer")
+        // Only a reason that stands in the result leaves the death out.
+        p.flows[1].entries[0].together = .Some("the bank writes the order itself")
+        let together = judged(p)?
+        assert together.word == .Holds && says(together, "the bank writes the order itself")
+    }
+}
+test "notes that count a silent step are no way around the death either" {
+    provide { std.sys.SystemFs } {
+        let p = lock()?
+        for f in mut p.flows { for e in mut f.entries { e.response = .None } }
+        let line = p.lines[0].clone()
+        line.response = .None
+        p.lines = []
+        for (step, fact) in [("FirstPays", "first"), ("SecondPays", "second")] {
+            let one = line.clone()
+            one.steps = [step.clone()]
+            one.status = [Condition { name: fact.clone(), negate: false, any: [.Is(.Text("Checked"))] }]
+            p.lines.push(one)
+        }
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert r.word == .Unsure
+        assert r.doubts.any({ d => d.en.starts_with("P1 (line 6) breaks if the process dies inside \"First pays\" after the notes counted it and before the write") })
+    }
+}
+test "notes that count a silent step are no reason if no death inside it breaks anything" {
+    provide { std.sys.SystemFs } {
+        // The note remembers that the first request paid. The promise holds wherever the process dies.
+        let p = lock()?
+        p.words = []
+        p.notes = [Slot { name: "left", values: [.Flag(false), .Flag(true)], start: .Flag(false) }]
+        p.lines = [NoteLine { steps: ["RequestComes"], status: [Condition { name: "paid", negate: false, any: [.Is(.Flag(true))] }], response: .Some(Heard { name: "Asks", parts: [] }), next: [Change { name: "left", put: .Is(.Flag(true)) }], source: p.promises[0].source.clone() },
+            NoteLine { steps: ["FirstPays"], status: [Condition { name: "first", negate: false, any: [.Is(.Text("None"))] }], response: .None, next: [Change { name: "left", put: .Is(.Flag(false)) }], source: p.promises[0].source.clone() }]
+        for f in mut p.flows { for e in mut f.entries { e.response = .None } }
+        p.promises[0].never = [Condition { name: "left", negate: false, any: [.Is(.Flag(true))] }]
+        let r = explore_plan(p, folder("pay")?, Limits {})?
+        assert !r.doubts.any({ d => d.en.contains("dies inside") })
+    }
+}
+
+test "what others do and what the product writes because of it are two moments, also without an answer" {
+    provide { std.sys.SystemFs } {
+        // Now the bank tells us by itself that it took the money, and the product writes that down.
+        let p = found("quiet")?
+        p.steps[1].by = .Others
+        p.promises = [PromiseLine { promise: "P1", when: .InTheEnd, never: [Condition { name: "money_taken", negate: true, any: [.Is(.Text("Never"))] }, Condition { name: "order", negate: false, any: [.Is(.Text("Asked"))] }], source: p.promises[0].source.clone() }, p.promises[1].clone()]
+        let r = judged(p)?
+        assert r.word == .Breaks
+        assert way_to_break(r, "P1") == ["CustomerPays", "WorkerRuns/after-answer"]
+    }
+}
+test "a silent step of others that the notes count is named if a death before the write would break a promise" {
+    provide { std.sys.SystemFs } {
+        let p = found("refund_long")?
+        // The customer cancels and hears nothing. The bank is asked by the worker alone, and only once.
+        p.flows[0].entries[0].response = .None
+        p.flows[0].entries[0].first = .None
+        p.flows[1].entries[0].together = .Some("the bank knows the key")
+        let r = judged(p)?
+        assert says(r, "P2 (line 8) breaks if the process dies while \"Customer cancels\" happens, before the product writes anything")
+        assert !r.doubts.any({ d => d.en.contains("dies") })
+    }
+}
+test "facts that are written in one moment say so, and which promise a death between them would break" {
+    provide { std.sys.SystemFs } {
+        // The money is a fact that the product writes together with the order.
+        let p = found("quiet")?
+        p.flows[1].entries[0].next.push(p.others[0].next[0].clone())
+        p.others = []
+        let r = judged(p)?
+        assert r.word == .Holds
+        assert says(r, "AC2 (line 4), \"Worker runs\": order, money taken are written in one moment, all or nothing; a death between them would break P1, P2")
+        // Where it changes nothing, it isn't said.
+        let once = explore_plan(pay()?, example()?, Limits {})?
+        assert says(once, "are written in one moment, all or nothing")
+    }
+}
+
+// ---------- A step that silently doesn't happen
+
+test "a step of the product that stops at the end of a list is a reason, also if others count there" {
+    provide { std.sys.SystemFs } {
+        let short = judged(found("refund_short")?)?
+        assert short.word == .Unsure
+        assert short.doubts.any({ d => d.en.starts_with("an entry of \"Worker runs\" asks for the value after the last one of its list") })
+        // With one more value the tool sees what happens there.
+        let long = judged(found("refund_long")?)?
+        assert long.word == .Breaks && way_to_break(long, "P1").len() == 3
+    }
+}
+test "a step of others that stops at the end of a list stands there with the value where it stops" {
+    provide { std.sys.SystemFs } {
+        let p = read_plan(folder("twins/right_bell-right-bell.json")?)?
+        let r = explore_plan(p, folder("twins")?, Limits {})?
+        assert r.word == .Holds
+        assert r.assumed.any({ a => a.en.contains("happens no more once") })
+    }
+}
+
+// ---------- Two entries that the plan never meant to be two
+
+test "two entries that come from one sentence are a mistake of the data, and the text says where both stand" {
+    provide { std.sys.SystemFs } {
+        let p = found("quiet")?
+        // The agent wrote what happens outside a second time, in another way.
+        p.others.push(Entry { step: "WorkerRuns", status: [], next: [], source: p.others[0].source.clone() })
+        let r = judged(p)?
+        assert r.word == .Disagree || r.findings.any({ f => f is .Disagree { .. } })
+        let doc = PlanDoc.read(p, folder("found")?)?
+        let text = plan_text(r, p, doc, .En, false)
+        assert text.contains("(both come from this sentence)")
+        assert text.contains("(others[0] and others[1])") && text.contains("(others[1] and flows[1].entries[0])")
+        assert text.contains("The plan says this only once, so look at the data first.") && !text.contains("which one is right?")
+        assert plan_text(r, p, doc, .Tr, false).contains("Plan bunu bir kez söylüyor, yani önce veriye bak.")
+    }
+}
+test "two sentences that disagree are still a question about the plan" {
+    provide { std.sys.SystemFs } {
+        let p = pay()?
+        p.flows[2].entries[1].status = []
+        // The first clash is inside AC3; this one is between AC3 and AC2.
+        p.flows[1].entries.push(Entry { step: "FirstRecords", status: [], next: [Change { name: "paid", put: .Is(.Flag(false)) }], source: p.flows[1].entries[0].source.clone() })
+        let text = plan_text(tried(p)?, p, PlanDoc.read(p, example()?)?, .En, false)
+        assert text.contains("(flows[1].entries[6] and flows[2].entries[0])") && text.contains("Question for you: which one is right?")
+    }
+}

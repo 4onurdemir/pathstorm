@@ -10,7 +10,7 @@ pub fn PlanDoc.read(plan: PlanFile, folder: str) -> PlanDoc needs { std.sys.Fs }
 }
 priv fn doc_at(plan: PlanFile, folder: str) -> Result<PlanDoc, Sentence> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(std.path.join(folder, plan.doc)) catch {
-        std.sys.IoError { kind, .. } => return .Err(placed("doc", "nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan", "${plan.doc} okunamıyor (${why_unread(kind)}), yani veri planla karşılaştırılamıyor")),
+        std.sys.IoError { kind, .. } => return .Err(placed("doc", "nobody can read ${plan.doc} (${kind.message()}), so nobody can compare the data with the plan", "${plan.doc} okunamıyor (${io_text(kind, .Tr)}), yani veri planla karşılaştırılamıyor")),
         std.Malformed { .. } => return .Err(placed("doc", "${plan.doc} is no UTF-8 text", "${plan.doc} UTF-8 bir metin değil")),
     }
     .Ok(PlanDoc { text })
@@ -25,20 +25,12 @@ priv fn sources_in(p: PlanFile) -> Vec<(str, Source)> {
     for i in 0..p.cases.len() { all.push(("cases[$i]", p.cases[i].source.clone())) }
     all
 }
-priv fn is_word_byte(b: u8) -> bool { b >= 0x80 || std.text.is_ascii_alnum(b) }
-/// Does the number stand in this line? `AC1` stands in "**AC1** ..." and in "see AC1.", but not in "AC10" or in "AC1.2".
+/// Does the number stand in this line? `AC1` stands in "**AC1** ..." and in "see AC 1.", but not in "AC10" or in "AC1.2". A name that is no number is looked for as it is.
 priv fn names_number(line: str, number: str) -> bool {
-    let from: u64 = 0
-    while true {
-        let at = line.find_from(number, from) catch { NotFound { .. } => return false }
-        let end = at + number.len()
-        let free_before = at == 0 || !is_word_byte(line.byte(at - 1))
-        let longer = end < line.len() && (is_word_byte(line.byte(end)) || (line.byte(end) == '.' || line.byte(end) == '-') && end + 1 < line.len() && std.text.is_ascii_digit(line.byte(end + 1)))
-        if free_before && !longer { return true }
-        from = at + 1
-        while from < line.len() && !line.is_char_boundary(from) { from += 1 }
-    }
-    false
+    let wanted = number_in(number)
+    if wanted == "" { return line.contains(number) }
+    let signs = signs_in(PlanDoc.of(line))
+    signs.any({ s => s.number == wanted })
 }
 priv fn source_mistakes(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
     let lines = doc.text.lines()
@@ -59,60 +51,7 @@ priv fn source_mistakes(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
     wrong
 }
 priv fn check_owner(place: str, s: Source, owner: str, mut wrong: Vec<Sentence>) {
-    if prefix_of(owner) != "" && prefix_of(s.number) != "" && owner != s.number { wrong.push(placed(place, "${s.number} stands under $owner; give it a place of its own", "${s.number}, $owner altında duruyor; ona kendi yerini ver")) }
-}
-
-/// The capital letters in front of the digits of a number such as `AC1` or `U-12`. Empty: it is no such number.
-priv fn prefix_of(number: str) -> str {
-    let letters = std.text.skip_bytes(number, 0, { b => std.text.is_ascii_upper(b) })
-    let digits = if letters < number.len() && number.byte(letters) == '-' { letters + 1 } else { letters }
-    if letters == 0 || letters > 4 || digits >= number.len() || !std.text.is_ascii_digit(number.byte(digits)) { "" } else { number[0..letters].clone() }
-}
-/// The number of a sentence such as `- **AC1** ...`, `**P1:** ...`, `| **AC2** | ...` or `- AC3: ...`, and where the sentence itself begins.
-priv fn numbered(line: str) -> Option<(str, u64)> {
-    // Signs of a list, a quote, a heading or a table, and the number of a list.
-    let at = std.text.skip_bytes(line, 0, { b => b < 0x80 && " \t>#|*_+-.)0123456789".contains(std.text.from_scalar(b.to_u32())) })
-    let bold = at >= 2 && (line[at - 2..at] == "**" || line[at - 2..at] == "__")
-    // Without bold letters only an AC or a P in a list counts. Many other things begin with a capital letter and a digit.
-    let prefix = prefix_of(line[at..line.len()])
-    if !bold && (line[0..at].clone().trim() == "" || prefix != "AC" && prefix != "P") { return .None }
-    let begins = at
-    if prefix == "" { return .None }
-    at += prefix.len()
-    if line.byte(at) == '-' { at += 1 }
-    let digits = at
-    while at < line.len() && (std.text.is_ascii_digit(line.byte(at)) || at > digits && line.byte(at) == '.' && at + 1 < line.len() && std.text.is_ascii_digit(line.byte(at + 1))) { at += 1 }
-    if at == digits { return .None }
-    // AC1a
-    if at < line.len() && std.text.is_ascii_lower(line.byte(at)) { at += 1 }
-    if at < line.len() && is_word_byte(line.byte(at)) { return .None }
-    .Some((line[begins..at].clone(), at))
-}
-/// The numbered sentences that nobody tries. An AC needs an entry or a single case, and a P a promise: that a step or a note names it says nothing about it.
-/// Other numbers, such as U1, count if the data uses their letters, or if the plan has more than one of them. A lone **S3** is no sentence.
-priv fn unplaced(p: PlanFile, doc: PlanDoc) -> Vec<Source> {
-    let rules: Vec<str> = [c.source.number.clone() for c in p.cases]
-    for f in p.flows { for e in f.entries { rules.push(e.source.number.clone()) } }
-    let promises = [x.source.number.clone() for x in p.promises]
-    let anywhere = [s.1.number.clone() for s in sources_in(p)]
-    let lines = doc.text.lines()
-    let found: Vec<Source> = []
-    let code = false
-    for i in 0..lines.len() {
-        if lines[i].trim().starts_with("```") { code = !code }
-        if code { continue }
-        if numbered(lines[i]) is .Some((number, _)) { found.push(Source { number: number.clone(), line: i + 1 }) }
-    }
-    let known = [s.number.clone() for s in found]
-    found.retain({ s =>
-        let prefix = prefix_of(s.number)
-        match prefix {
-            "AC" => !rules.contains(s.number),
-            "P" => !promises.contains(s.number),
-            _ => !anywhere.contains(s.number) && (anywhere.any({ n => prefix_of(n) == prefix }) || known.any({ n => n != s.number && prefix_of(n) == prefix })),
-        }
-    })
-    found
+    if number_in(owner) != "" && number_in(s.number) != "" && number_in(owner) != number_in(s.number) { wrong.push(placed(place, "${s.number} stands under $owner; give it a place of its own", "${s.number}, $owner altında duruyor; ona kendi yerini ver")) }
 }
 
 /// The sentence of this source without its number and signs. A sentence can go on in the lines below it. Empty: there is none.
@@ -120,8 +59,10 @@ priv fn sentence_of(s: Source, doc: PlanDoc) -> str {
     let lines = doc.text.lines()
     if s.line == 0 || s.line > lines.len() { return "" }
     let first = lines[s.line - 1]
-    let from = if numbered(first) is .Some((_, end)) { end } else { std.text.skip_bytes(first, 0, { b => b < 0x80 && !std.text.is_ascii_alnum(b) }) }
-    let text = first[from..first.len()].clone()
+    let (numbers, _, rest) = beginning(first)
+    let bare_line = codes_of(first)
+    let _ = bare_line.decoration()
+    let text = if numbers.is_empty() { bare_line.rest() } else { rest }
     let i = s.line
     while i < lines.len() && lines[i].trim() != "" && !starts_something(lines[i]) { text.push(" ${lines[i].trim()}"); i += 1 }
     let bare = text.replace("**", "").replace("__", "").replace("`", "").replace("–", "-").replace("—", "-")

@@ -1,0 +1,55 @@
+/// A file that somebody spoke of is not skipped as a whole: its other functions are looked at, one line for each.
+namespace pathstorm.holds
+
+/// The lines that are shown for a file in which these lines are spoken of.
+priv fn shown(name: str, text: str, spoken: Vec<u64>) -> Vec<u64> {
+    let lines = std.text.lower(text).split("\n")
+    unspoken(lines, std.path.extension(name) ?? "", spoken, ["orders", "charge"])
+}
+const PAY_TS: str = r#"export function pay(db: any, bank: any, order: number) {
+  if (db.get("SELECT paid FROM orders WHERE id = ?", order).paid) return 'paid already'
+  bank.charge(order, `order-${order}`)
+  db.run("UPDATE orders SET paid = 1 WHERE id = ?", order)
+  return 'paid'
+}
+export function payByAdmin(db: any, bank: any, order: number) {
+  bank.charge(order)
+  db.run("UPDATE orders SET paid = 1 WHERE id = ?", order)
+}
+export const count = (db: any) => db.get("SELECT COUNT(*) FROM orders")
+"#
+test "the second function of the same file is shown, by the line that names the data" {
+    assert shown("pay.ts", PAY_TS, [1, 3, 4]) == [8]
+    assert shown("pay.ts", PAY_TS, [3]) == [8] && shown("pay.ts", PAY_TS, [1, 7]).is_empty() && shown("pay.ts", PAY_TS, [3, 9]).is_empty()
+}
+test "the other method of the class, in the languages people write" {
+    let php = "<?php\nclass Payments\n{\n    public function pay(int $$id): void\n    {\n        $$this->bank->charge($$id, \"order-$$id\");\n        DB::table('orders')->where('id', $$id)->update(['paid' => 1]);\n    }\n\n    public function refund(int $$id): void\n    {\n        DB::table('orders')->where('id', $$id)->update(['paid' => 0]);\n    }\n}\n"
+    assert shown("Payments.php", php, [6, 7]) == [12]
+    let python = "class Payments:\n    def pay(self, order):\n        self.bank.charge(order, key=order)\n        self.db.execute('UPDATE orders SET paid = 1')\n\n    @task\n    def refund(self, order):\n        self.db.execute('UPDATE orders SET paid = 0')\n"
+    assert shown("payments.py", python, [2, 3, 4]) == [8] && shown("payments.py", python, [3, 6]).is_empty()
+    let java = "class Payments {\n    @Override\n    public void pay(Order o) throws Lost {\n        bank.charge(o);\n        orders.save(o);\n    }\n    void refund(\n        Order o,\n        String why\n    ) {\n        orders.save(o);\n    }\n}\n"
+    assert shown("Payments.java", java, [3]) == [11] && shown("Payments.java", java, [2, 7]).is_empty()
+    let go = "func (s *Service) Pay(id int) error {\n\ts.bank.Charge(id)\n\ts.db.Exec(\"UPDATE orders SET paid = 1\")\n}\nfunc (s *Service) Refund(id int) error {\n\tgo func() {\n\t\ts.db.Exec(\"UPDATE orders SET paid = 0\")\n\t}()\n}\n"
+    assert shown("pay.go", go, [3]) == [7] && shown("pay.go", go, [1, 5]).is_empty()
+    let ruby = "class Payments\n  def pay(order)\n    bank.charge(order)\n    Order.update(paid: true)\n  end\n  def refund(order)\n    orders.update(paid: false)\n  end\nend\n"
+    assert shown("payments.rb", ruby, [3]) == [7]
+    let sharp = "class Payments\n{\n    public async Task Pay(Order o)\n    {\n        await bank.Charge(o);\n        orders.Update(o);\n    }\n    public async Task Refund(Order o)\n    {\n        orders.Update(o);\n    }\n}\n"
+    assert shown("Payments.cs", sharp, [5]) == [10]
+    let routes = "app.post('/pay', async (req, res) => {\n  await bank.charge(req.body)\n  await orders.update(1)\n})\napp.post('/refund', async (req, res) => {\n  await orders.update(0)\n})\n"
+    assert shown("routes.js", routes, [1]) == [6]
+}
+test "the rest of the function that was spoken of is not shown" {
+    let closure = "export async function pay(\n  db: Db,\n  order: string,\n): Promise<void> {\n  await bank.charge(order)\n  await db.transaction(async (tx) => {\n    await tx.orders.update(order)\n  })\n  if (late) {\n    await db.orders.save(order)\n  }\n  await withLock('pay', async () => {\n    db.run(`\nUPDATE orders\nSET paid = 1\n`)\n  })\n}\n"
+    for line in [1u64, 5, 7, 10, 14] { assert shown("pay.ts", closure, [line]).is_empty() }
+    assert shown("pay.ts", closure, []).len() == 1
+}
+test "words in comments, and a write next door, are no second writer" {
+    assert shown("pay.ts", "$PAY_TS\n// a charge is made here, then save() and update orders\nfunction other(log) {\n  log.save('x')\n}\n", [1, 7]).is_empty()
+}
+test "a function that only reads is not shown because the next one writes" {
+    assert shown("pay.ts", "$PAY_TS\nfunction size(orders) {\n}\nfunction keep(log) { log.save('x') }\n", [1, 7]).is_empty()
+}
+test "outside of functions the lines around the named one belong to it" {
+    let script = "INSERT INTO orders VALUES (1);\n\nUPDATE orders SET a = 1;\n\n\n\n\n\nDELETE FROM orders;\n"
+    assert shown("x.sql", script, [1]) == [9] && shown("x.sql", script, [1, 9]).is_empty()
+}

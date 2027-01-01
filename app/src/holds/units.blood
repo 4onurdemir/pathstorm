@@ -1,0 +1,153 @@
+/// Which lines of a file belong together: a function with everything in it, or a statement outside of functions. Read from the indentation and a few
+/// words, for many languages at once. It is right often enough for a hint and is used for nothing else.
+namespace pathstorm.holds
+
+/// A line that others may stand below. `named`: it begins a function that somebody could speak of by its line. `above`: the head it stands below.
+priv struct Head { indent: u64, line: u64, text: str, named: bool, above: Option<u64> }
+/// `.Inside`: the line where its function begins. `.Outside`: the line where its statement begins.
+@derive(Copy, Eq)
+priv enum Unit { Inside(u64), Outside(u64) }
+
+/// After one of these the name of a function follows.
+const DECLARES: [str; 12] = ["function", "def", "defp", "fn", "func", "fun", "sub", "proc", "procedure", "trigger", "constructor", "init"]
+/// `if (x) {` looks like the head of a method, but is none.
+const CONTROLS: [str; 24] = ["if", "for", "foreach", "while", "switch", "catch", "match", "with", "using", "lock", "synchronized", "else", "elseif", "elif", "return", "await", "do", "try", "when", "throw", "yield", "new", "case", "select"]
+/// Languages in which a method has no word in front of its name.
+const BARE_METHODS: [str; 13] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "java", "cs", "sh"]
+
+/// Lines that name the data and write near it, and that nobody spoke of: the first one of each function. `spoken`: numbers of the lines that
+/// somebody did speak of; the whole function around each of them counts as spoken of. All in small letters.
+priv fn unspoken(lines: Vec<str>, ext: str, spoken: Vec<u64>, data: Vec<str>) -> Vec<u64> {
+    let units = units_of(lines, ext)
+    let done: Vec<Unit> = [ units[described(lines, n - 1)] for n in spoken if n > 0 && n <= lines.len() ]
+    let out: Vec<u64> = []
+    for i in 0..lines.len() {
+        if is_comment(lines[i]) || done.contains(units[i]) || !names_data(lines[i], data) { continue }
+        // Code without functions has no better border than a few lines.
+        if units[i] is .Outside(_) && spoken.any({ n => n <= i + 4 && i <= n + 2 }) { continue }
+        let near = (if i > 0 { i - 1 } else { 0 })..std.num.min(i + 3, lines.len())
+        let writes = false
+        for j in near { if units[j] == units[i] && !is_comment(lines[j]) && writes_something(lines[j]) { writes = true } }
+        if writes { done.push(units[i]); out.push(i + 1) }
+    }
+    out
+}
+/// A mark or a comment above a function speaks of the function below it.
+priv fn described(lines: Vec<str>, line: u64) -> u64 {
+    let i = line
+    while i + 1 < lines.len() && (is_comment(lines[i]) || bare(lines[i]).starts_with("@") || bare(lines[i]).starts_with("#[")) { i += 1 }
+    i
+}
+priv fn is_comment(line: str) -> bool {
+    let s = bare(line)
+    s.is_empty() || ["//", "# ", "/*", "*", "--", "<!--"].any({ x => s.starts_with(x) })
+}
+priv fn indent_of(line: str) -> u64 {
+    let n = 0u64
+    for b in std.bytes.of_str(line) { if b == '\t' { n += 4 } else if b == ' ' { n += 1 } else { break } }
+    n
+}
+
+/// For each line what it belongs to.
+priv fn units_of(lines: Vec<str>, ext: str) -> Vec<Unit> {
+    let heads: Vec<Head> = []
+    let below: Vec<Option<u64>> = []
+    let now: Option<u64> = .None
+    // The sign that ends a text over several lines; what stands in it has no indentation of its own.
+    let quoted = ""
+    for i in 0..lines.len() {
+        let s = bare(lines[i])
+        if !quoted.is_empty() {
+            if ends_text(s, quoted) { quoted = "" }
+        } else if !is_comment(s) {
+            now = .Some(head_for(mut heads, now, i, indent_of(lines[i]), s, ext))
+            quoted = opens_text(s)
+        }
+        below.push(now)
+    }
+    // Only now: a head over several lines shows late what it is.
+    [ unit_from(heads, below[i], i) for i in 0..lines.len() ]
+}
+priv fn unit_from(heads: Vec<Head>, from: Option<u64>, line: u64) -> Unit {
+    let at = from
+    let first = line
+    while at is .Some(h) {
+        if heads[h].named { return .Inside(heads[h].line) }
+        first = heads[h].line
+        at = heads[h].above
+    }
+    .Outside(first)
+}
+/// The head that this line is, or that it goes on with.
+priv fn head_for(mut heads: Vec<Head>, now: Option<u64>, line: u64, indent: u64, s: str, ext: str) -> u64 {
+    let at = now
+    while at is .Some(h) && heads[h].indent > indent { at = heads[h].above }
+    let inside = unit_from(heads, at, line) is .Inside(_)
+    if at is .Some(h) && heads[h].indent == indent {
+        if s.byte(0) is ')' | ']' | '{' | '}' {
+            // `): void {` or a brace on its own line: the head has come to its end only here.
+            heads[h].text.push(" $s")
+            heads[h].named = heads[h].named || begins_function(heads[h].text, ext, inside)
+            return h
+        }
+        at = heads[h].above
+    }
+    heads.push(Head { indent, line, text: s.clone(), named: begins_function(s, ext, unit_from(heads, at, line) is .Inside(_)), above: at })
+    heads.len() - 1
+}
+
+/// "`", """ or the word of a heredoc, if a text begins in this line and does not end in it.
+priv fn opens_text(s: str) -> str {
+    for sign in ["\"\"\"", "'''", "`"] { if s.count(sign) % 2 == 1 { return sign.clone() } }
+    let at = s.find("<<") ?? { return "" }
+    let from = s.skip_bytes(at, { b => b == '<' || b == '-' || b == '~' || b == '\'' || b == '"' })
+    if s[from..].contains(" ") || word_end(s, from) == from { "" } else { s[from..word_end(s, from)].clone() }
+}
+priv fn ends_text(s: str, sign: str) -> bool { if is_word_byte(sign.byte(0)) { s.starts_with(sign) } else { s.count(sign) % 2 == 1 } }
+
+/// Does this line, in small letters, begin a function with a name? A function that is only handed on, as in `transaction(() => {`, belongs to the one around it.
+/// `inside`: some function is around it already.
+priv fn begins_function(s: str, ext: str, inside: bool) -> bool {
+    if s.starts_with("go ") || s.starts_with("defer ") { return false }
+    let depth = 0i64
+    let assigned = false
+    let first_call: Option<u64> = .None
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '(' && first_call is .None { first_call = .Some(i) }
+        if b is '(' | '[' { depth += 1 } else if b is ')' | ']' { depth -= 1 }
+        let outside = depth == 0
+        if outside && b == '=' && i + 1 < s.len() && s.byte(i + 1) == '>' {
+            if assigned && i > 0 && (is_word_byte(s.byte(i - 1)) || ends_bare(s, i)) { return true }
+            i += 2
+            continue
+        }
+        if outside && (b == '=' || b == ':') { assigned = true }
+        if outside && begins_word(s, i) && is_word_byte(b) && declares_at(s, i) { return true }
+        i += 1
+    }
+    if s.starts_with("export default ") && s.contains("=>") { return true }
+    let .Some(call) = first_call else { return false }
+    if !s.ends_with("{") { return false }
+    // `app.post('/pay', async (req, res) => {` is the function for that address. Within another function it is a call like any other.
+    if !inside && (s[call + 1..].starts_with("'") || s[call + 1..].starts_with("\"")) && (s.contains("=>") || s.contains("function")) { return true }
+    depth == 0 && BARE_METHODS.any({ x => x == ext }) && is_method_head(s, call)
+}
+/// The last thing before `at`, without space, closes a list of parameters.
+priv fn ends_bare(s: str, at: u64) -> bool { let t = bare(s[..at]); t.ends_with(")") || (!t.is_empty() && is_word_byte(t.byte(t.len() - 1))) }
+priv fn declares_at(s: str, at: u64) -> bool {
+    let end = word_end(s, at)
+    if !DECLARES.any({ d => d == s[at..end] }) { return false }
+    let next = s.skip_bytes(end, { b => b == ' ' || b == '*' || b == '&' })
+    next < s.len() && (s.byte(next) == '(' || (next > end && is_word_byte(s.byte(next)) && !std.text.is_ascii_digit(s.byte(next))))
+}
+/// `public void pay(order o) {`, but not `if (x) {` or `a.pay(x) {`.
+priv fn is_method_head(s: str, call: u64) -> bool {
+    let (first, _) = split_word(s.replace("(", " "))
+    if CONTROLS.any({ c => c == first }) || s[..call].contains("=") { return false }
+    let name_end = bare(s[..call]).len()
+    let from = name_end
+    while from > 0 && is_word_byte(s.byte(from - 1)) { from -= 1 }
+    from < name_end && (from == 0 || !(s.byte(from - 1) is '.' | '>')) && !CONTROLS.any({ c => c == s[from..name_end] })
+}

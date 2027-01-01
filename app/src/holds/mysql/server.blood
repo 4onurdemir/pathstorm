@@ -12,11 +12,15 @@ pub fn find_mysqld() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
 
 pub struct Server { child: std.sys.IoChild, pub port: u16, pub password: str, pub admin: Admin }
 
-/// `folder`: empty, and removed by the caller. A signal ends the start.
-pub fn Server.start(folder: str, watch: std.sys.SignalWatcher) -> Server needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+/// `folder`: empty, and removed by the caller. `empty`: a folder with data of a new server, made here if it is not there. A signal ends the start.
+pub fn Server.start(folder: str, empty: str, watch: std.sys.SignalWatcher) -> Server needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
     let .Some(program) = find_mysqld() else { fail pathstorm.holds.Trouble { message: "no mysqld program found; set PATHSTORM_MYSQLD" } }
+    if !pathstorm.holds.is_folder(empty) {
+        std.sys.Fs.make_dir_all(empty)?
+        make_data(program, empty, watch)?
+    }
+    pathstorm.holds.copy_tree("$empty/data", "$folder/data", .None) catch { pathstorm.holds.NoCopy { why } => { fail pathstorm.holds.Trouble { message: why } } }
     let own: Vec<str> = ["--no-defaults", "--datadir=$folder/data", "--log-error=$folder/log"]
-    make_data(program, own, folder, watch)?
     let password = secret()?
     std.sys.write_text("$folder/init.sql", "ALTER USER root@localhost IDENTIFIED BY '$password';\nCREATE DATABASE `$DATABASE`;\n")?
     let port = free_port()?
@@ -41,10 +45,8 @@ priv fn quiet_child(program: str, words: Vec<str>) -> std.sys.IoChild needs { st
 priv fn stop_on_signal(watch: std.sys.SignalWatcher) needs { std.sys.Signals } fails { pathstorm.holds.Stopped } {
     if (std.sys.Signals.try_recv(watch) ?? .None) is .Some(signal) { fail pathstorm.holds.Stopped { signal } }
 }
-priv fn make_data(program: str, own: Vec<str>, folder: str, watch: std.sys.SignalWatcher) needs { std.sys.Fs, std.sys.Process, std.sys.Signals } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
-    let words = own.clone()
-    words.push("--initialize-insecure")
-    let child = quiet_child(program, words)?
+priv fn make_data(program: str, folder: str, watch: std.sys.SignalWatcher) needs { std.sys.Fs, std.sys.Process, std.sys.Signals } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+    let child = quiet_child(program, ["--no-defaults", "--datadir=$folder/data", "--log-error=$folder/log", "--initialize-insecure"])?
     defer child.abort()
     loop {
         stop_on_signal(watch)?

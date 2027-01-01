@@ -22,7 +22,7 @@ fn follow_try(file: str, only: Vec<str>, project: Project, lang: pathstorm.plan.
         pathstorm.plan.BadPlan { .. } => bad_plan(plan_file, lang)
         pathstorm.follow.BadFollow { mistakes } => refused(file, mistakes, lang)
         pathstorm.follow.Interrupted { changed, left } => stopped(changed, left, lang)
-        std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${kind.message()}" }
+        std.sys.IoError { kind, path } => Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" }
     }
 }
 
@@ -52,6 +52,7 @@ fn follow_in(result: std.json.Value) -> Option<pathstorm.page.FollowShown> { (tr
 
 /// A result of `follow` as it may be shown today: with one of its files changed it says so, and nothing else. Other results stay as they are.
 fn of_today(move stored: Stored) -> Stored needs { std.sys.Fs } {
+    if stored.kind == "plan" { return plan_of_today(stored) }
     if stored.kind != "follow" { return stored }
     let .Some(shown) = follow_in(stored.result) else {
         // Written by another version. Nobody can tell from it whether its files are still the same, so it is worth nothing.
@@ -109,7 +110,7 @@ fn follow_init(file: str, language: str, lang: pathstorm.plan.Lang) -> Outcome n
     }
     for f in files {
         let path = std.path.join(folder, f.0)
-        try { std.sys.write_text(path, f.1)? } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${kind.message()}" } } }
+        try { std.sys.write_text(path, f.1)? } catch { std.sys.IoError { kind, path } => { return Outcome { code: BROKEN, text: "$path: ${pathstorm.plan.io_text(kind, lang)}" } } }
         written.push(path)
     }
     let json = Writing.new()

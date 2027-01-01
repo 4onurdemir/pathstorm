@@ -1,0 +1,79 @@
+/// Who meets whom, and when: every writer and every death, right after every write. The author of a test picks the moments that come to mind, and the next
+/// bug sits in the one beside them. So the tool makes the whole table itself and plays what nobody has played.
+namespace pathstorm.holds
+
+/// Why this encounter cannot happen, in the words of the author; `.None` if nobody says so.
+pub fn Settings.ruled_out(s: Settings, what: str) -> Option<str> {
+    if reason_in(s.not_possible, what) is .Some(why) { return .Some(why) }
+    let .Some((who, at)) = sides_of(what) else { return .None }
+    // A death in the middle of a transaction is a thing of its own: everything is undone.
+    if who == "dies" { return .None }
+    let write = s.writes.find({ w => w.id == at })?
+    write.together
+}
+
+/// The orders that nobody wrote: for every encounter without an order of the author and without a reason.
+pub fn Settings.made_orders(s: Settings, l: Lang) -> Vec<Order> {
+    let there: Vec<str> = [s.breaking.covers()]
+    for o in s.neighbours { there.push(o.covers()) }
+    [ s.made_order(what, l) for what in encounters_of(s.writes, s.writers) if !there.contains(what) && s.ruled_out(what) is .None ]
+}
+fn Settings.made_order(s: Settings, what: str, l: Lang) -> Order {
+    let (who, at) = sides_of(what) ?? ("", "")
+    let write = s.writes.find({ w => w.id == at }) ?? Place { id: at.clone(), at: "", what: "" }
+    let dies = who == "dies"
+    let steps: Vec<str> = if dies { [write.what.clone(), say(l, "The process dies before it does anything else", "Süreç başka bir şey yapamadan ölür"), say(l, "Whatever starts it again does so", "Onu yeniden ne başlatıyorsa o başlatır")] } else {
+        let other = s.writers.find({ w => w.id == who }) ?? Place { id: who.clone(), at: "", what: "" }
+        [write.what.clone(), "$who: ${other.what}", say(l, "The rest of the work goes on", "İşin geri kalanı sürer")]
+    }
+    let may_lose = reason_in(s.may_lose, what)
+    let written: Vec<(str, std.json.Value)> = [("id", text_value(what)), ("kind", text_value(if dies { "dies" } else { "second-writer" })), ("at", text_value(at))]
+    if !dies { written.push(("writer", text_value(who))) }
+    written.push(("steps", texts_value(steps)))
+    if may_lose is .Some(why) { written.push(("mayLose", text_value(why))) }
+    written.push(("made", .Bool { value: true }))
+    Order {
+        id: what.clone(), kind: if dies { .Dies } else { .SecondWriter }, steps, at: .Some(at), writer: if dies { .None } else { .Some(who) }, attempts: 0,
+        hold: write.hold.clone(), may_lose, made: true, written: object_value(move written),
+    }
+}
+
+/// What is known about one encounter.
+@derive(Copy, Eq)
+pub enum Met { Tried, Missed, RuledOut }
+/// `who`: id of a writer, or "dies". `state`: of the order that was played for it, if one was. `why`: the reason that rules it out.
+pub struct Cell { pub who: str, pub at: str, pub met: Met, pub state: State, pub order: str, pub why: str }
+
+/// The whole table, one cell for each encounter. If several orders were played for one, the worst that counts is shown.
+pub fn table_of(s: Settings, played: Vec<Tried>) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for what in encounters_of(s.writes, s.writers) {
+        let (who, at) = sides_of(what) ?? ("", "")
+        let here = [ t.clone() for t in played if t.order.covers() == what ]
+        let count = [ t.clone() for t in here if counted(t.new.state) ]
+        let cell = Cell { who, at, met: .Missed, state: .NotRun, order: "", why: "" }
+        if !count.is_empty() {
+            count.sort_by { a, b => place_of(a.new.state).cmp(place_of(b.new.state)) }
+            cell.met = .Tried
+            cell.state = count[0].new.state
+            cell.order = count[0].order.id.clone()
+        } else if s.ruled_out(what) is .Some(why) {
+            cell.met = .RuledOut
+            cell.why = why
+        } else if !here.is_empty() {
+            cell.state = here[0].new.state
+            cell.order = here[0].order.id.clone()
+        }
+        out.push(cell)
+    }
+    out
+}
+priv fn place_of(s: State) -> u64 { match s { .Broken => 0, .Lost => 1, .Stuck => 2, .StuckBefore => 3, _ => 4 } }
+
+/// How many were tried, of those that can happen, and how many are ruled out.
+@derive(Copy, Eq)
+pub struct Count { pub tried: u64, pub of: u64, pub out: u64 }
+pub fn count_of(table: Vec<Cell>) -> Count {
+    let out = table.count({ c => c.met == .RuledOut })
+    Count { tried: table.count({ c => c.met == .Tried }), of: table.len() - out, out }
+}

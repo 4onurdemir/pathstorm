@@ -25,8 +25,8 @@ test "the example holds: the bank knows the key, the request is saved, and a wor
         assert r.word == .Holds
         assert r.situations == 19
         assert r.findings.is_empty() && r.doubts.is_empty()
-        // What a death loses, what others do, AC3 without a promise, the words, the bank, and four entries that write two facts in one moment.
-        assert r.assumed.len() == 9
+        // The sentences that were seen, what a death loses, what others do, AC3 without a promise, the words, the bank, and four entries that write two facts in one moment.
+        assert r.assumed.len() == 10
         assert text(r, pay()?, .Tr)?.starts_with("TUTUYOR: ")
     }
 }
@@ -53,7 +53,7 @@ test "a lock isn't enough if the process can die between taking the money and ma
         p.dies = .Cannot("a wrong belief")
         let without = explore_plan(p, folder("pay")?, Limits {})?
         assert without.word == .Holds
-        assert without.assumed[0].en == "the process never dies: a wrong belief"
+        assert without.assumed[1].en == "the process never dies: a wrong belief"
     }
 }
 test "\"together\" and \"first\" leave deaths out, and both stand in the result" {

@@ -1,14 +1,16 @@
-/// What `--init python` writes: a copy of templates/holds/python, so that the program needs no files beside it. A test compares the two.
+/// What `--init python` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const PYTHON_PLAY: str = r#""""
 Plays one order of events on the real code. `pathstorm holds` starts it once per order, in the folder of the old or
-the new code. As it stands it plays the small example in sample/. Change the three places marked CHANGE, then delete sample/.
+the new code. As it stands it plays the small example in sample/. Change the places marked CHANGE, then delete sample/.
 """
-import os, signal, subprocess, sys, time
+import os, signal, sqlite3, subprocess, sys, time
 
-CASE, CALM = os.environ["PATHSTORM_CASE"], os.environ.get("PATHSTORM_CALM") == "1"
-EVIDENCE, TMP = os.environ["PATHSTORM_EVIDENCE"], os.environ["PATHSTORM_TMP"]
+env = os.environ
+# KIND, AT and WRITER say what to play: WRITER comes right after the write AT, or (dies) the process dies there. CASE is the name of an order of your own.
+CASE, KIND, AT, WRITER = (env.get(f"PATHSTORM_{x}", "") for x in ("CASE", "KIND", "AT", "WRITER"))
+CALM, EVIDENCE, TMP = env.get("PATHSTORM_CALM") == "1", env["PATHSTORM_EVIDENCE"], env["PATHSTORM_TMP"]
 sys.path.insert(0, os.getcwd())  # the code under test, never the folder of this file
 
 
@@ -23,17 +25,14 @@ def said(line):
 
 
 # ---- CHANGE 1: fresh data, and stand-ins for outside services only -------------------------------------------------
-import sqlite3
-
-
 def connect():
     return sqlite3.connect(os.path.join(TMP, "shop.db"), timeout=5, isolation_level=None)
 
 
 def fresh_data():
     db = connect()
-    db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL)")
-    db.execute("INSERT INTO orders VALUES (1, 0)")
+    db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL, receipt TEXT)")
+    db.execute("INSERT INTO orders VALUES (1, 0, NULL)")
 
 
 class Bank:
@@ -52,9 +51,18 @@ class Bank:
         stand("charged")
 
 
-# ---- CHANGE 2: call the real entry points; stand("<write id>") right behind each write -----------------------------
+# ---- CHANGE 2: the whole work, one line for each process, in the order in which they run ----------------------------
+# The ids of the writes stand in the order in which the process makes them. Leave no process out because it "comes much later": a worker takes the money,
+# a command delivers hours after it, and in that time the others come. Last: what really starts when the process has died.
+WORK = [
+    ("checkout", ["charged", "marked"], "retry-job"),
+    ("receipts", ["receipt"], "receipts"),
+]
+
+
+# ---- CHANGE 3: call the real entry points; stand("<write id>") right behind each write -----------------------------
 def act(who):
-    from pay import pay
+    from pay import edit_receipt, pay, write_receipts
 
     class Db:  # wraps the connection, so that the code itself stays as it is
         def __init__(self, db):
@@ -62,21 +70,40 @@ def act(who):
 
         def execute(self, sql, values=()):
             done = self.db.execute(sql, values)
-            if sql.startswith("UPDATE orders"):
+            if sql.startswith("UPDATE orders SET paid"):
                 stand("marked")
+            if sql.startswith("UPDATE orders SET receipt"):
+                stand("receipt")
             return done
 
-    # who is "checkout" or "retry-job"; in this example both call the same function
-    return pay(Db(connect()), Bank(), 1)
+    db = Db(connect())
+    if who in ("checkout", "retry-job"):  # in this example both call the same function
+        return pay(db, Bank(), 1)
+    return {"receipts": lambda: write_receipts(db), "clerk": lambda: edit_receipt(db, 1, "by hand")}[who]()
 
 
-# ---- CHANGE 3: read the stored result ------------------------------------------------------------------------------
+# ---- CHANGE 4: read what is stored, freshly, when everything is over -----------------------------------------------
 def result():
-    taken, paid = len(Bank.charges()), connect().execute("SELECT paid FROM orders").fetchone()[0]
+    taken, (paid, receipt) = len(Bank.charges()), connect().execute("SELECT paid, receipt FROM orders").fetchone()
     broken = taken > 1
     say(f"rule {'broken' if broken else 'holds'} charges={taken}")
-    say("work finished the order is marked as paid" if paid else "work stuck the order is not paid")
+    say("work finished the order is paid and has a receipt" if paid and receipt else f"work stuck paid={paid} receipt={receipt}")
+    # Is what WRITER wrote still there? Ask for its own work (the text it typed, the address it changed), not for yours. If it was turned away and told so:
+    # "theirs refused <what it was told>".
+    if KIND == "second-writer" and not CALM:
+        if WRITER == "clerk":
+            say(f"theirs {'kept' if receipt == 'by hand' else 'lost'} the receipt says \"{receipt}\"")
+        else:
+            say(f"theirs {'kept' if paid else 'lost'} paid={paid}")  # whoever pays wants a paid order
     return broken
+
+
+# ---- CHANGE 5: orders of your own, by their id. The tool makes those of "second-writer" and "dies" itself ----------
+def comes_twice():
+    run("w1", "checkout"), run("b", "checkout"), run("w2", "receipts")
+
+
+OWN = {"comes-twice": comes_twice}
 
 
 # ---- The rest can stay ---------------------------------------------------------------------------------------------
@@ -93,50 +120,41 @@ def start(name, who, stop="-"):
     return subprocess.Popen([sys.executable, os.path.abspath(__file__), "act", name, who, stop])
 
 
+def run(name, who):
+    start(name, who).wait()
+
+
 def until(line, child):
-    while not said(line):
-        if child.poll() is not None:
-            return
+    while not said(line) and child.poll() is None:
         time.sleep(0.01)
 
 
-def overlap(stop, second):
-    a = start("a", "checkout", stop)
-    until(f"at a {stop}", a)
-    b = start("b", second)
-    try:
-        b.wait(3)
-    except subprocess.TimeoutExpired:
-        say("waited b")  # otherwise it is done in a fraction of that time
-    open(os.path.join(TMP, "go-a"), "w").close()
-    a.wait(), b.wait()
+def story(at):
+    """All processes, one after the other, and at the write `at` somebody comes in between or the process dies."""
+    for i, (who, writes, again) in enumerate(WORK):
+        name = f"w{i + 1}"
+        if at not in writes:
+            run(name, who)
+        elif KIND == "second-writer" and at == writes[-1] and i + 1 < len(WORK):
+            # This process is over and the next one has not begun. Nothing is locked now, for minutes or for days: the moment that is forgotten most.
+            run(name, who), say(f"at {name} {at}"), run("b", WRITER)
+        else:
+            a = start(name, who, at)
+            until(f"at {name} {at}", a)
+            if KIND == "dies":
+                a.send_signal(signal.SIGKILL)
+                if a.wait() == -signal.SIGKILL:
+                    say(f"killed {name} SIGKILL")
+                run(f"{name}-again", again)
+                continue
+            b = start("b", WRITER)
+            try:
+                b.wait(3)
+            except subprocess.TimeoutExpired:
+                say("waited b")  # it waits for a lock. That is an answer as well: then it cannot come in between here
+            open(os.path.join(TMP, f"go-{name}"), "w").close()
+            a.wait(), b.wait()
 
-
-def dies(stop):
-    a = start("a", "checkout", stop)
-    until(f"at a {stop}", a)
-    a.send_signal(signal.SIGKILL)
-    if a.wait() == -signal.SIGKILL:
-        say("killed a SIGKILL")
-    start("a2", "retry-job").wait()  # what really starts again in your program
-
-
-def once():
-    start("a", "checkout").wait()
-
-
-def twice():
-    once()
-    start("b", "checkout").wait()
-
-
-PLAYS = {
-    "two-clicks": lambda: overlap("charged", "checkout"),
-    "job-meets-click": lambda: overlap("charged", "retry-job"),
-    "dies-charged": lambda: dies("charged"),
-    "dies-marked": lambda: dies("marked"),
-    "comes-twice": twice,
-}
 
 if sys.argv[1:2] == ["act"]:
     _, _, me, role, _ = sys.argv
@@ -149,22 +167,55 @@ if sys.argv[1:2] == ["act"]:
     say(f"end {me} {answer}")
 else:
     fresh_data()
-    once() if CALM else PLAYS[CASE]()
+    if CALM:
+        story("")
+    elif CASE in OWN:
+        OWN[CASE]()
+    elif KIND in ("second-writer", "dies"):
+        story(AT)
+    else:
+        sys.exit(f"no play for {CASE}")
     sys.exit(1 if result() else 0)
 "#
 
 pub const PYTHON_OLD: str = r#"def pay(db, bank, order):
+    """The pay button, and the job that tries unpaid orders again."""
     if db.execute("SELECT paid FROM orders WHERE id = ?", (order,)).fetchone()[0]:
         return "paid already"
     bank.charge(order)
     db.execute("UPDATE orders SET paid = 1 WHERE id = ?", (order,))
     return "paid"
+
+
+def write_receipts(db):
+    """A command of its own, some minutes later."""
+    db.execute("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL")
+    return "written"
+
+
+def edit_receipt(db, order, text):
+    """The page on which a clerk writes the receipt by hand."""
+    db.execute("UPDATE orders SET receipt = ? WHERE id = ?", (text, order))
+    return "saved"
 "#
 
 pub const PYTHON_NEW: str = r#"def pay(db, bank, order):
+    """The pay button, and the job that tries unpaid orders again."""
     if db.execute("SELECT paid FROM orders WHERE id = ?", (order,)).fetchone()[0]:
         return "paid already"
     bank.charge(order, key=f"order-{order}")
     db.execute("UPDATE orders SET paid = 1 WHERE id = ?", (order,))
     return "paid"
+
+
+def write_receipts(db):
+    """A command of its own, some minutes later."""
+    db.execute("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL")
+    return "written"
+
+
+def edit_receipt(db, order, text):
+    """The page on which a clerk writes the receipt by hand."""
+    db.execute("UPDATE orders SET receipt = ? WHERE id = ?", (text, order))
+    return "saved"
 "#

@@ -26,7 +26,15 @@ pub fn Kind.from_name(name: str) -> Option<Kind> {
 
 /// A line of the code that has a name. `at`: "file:line".
 @derive(Eq)
-pub struct Place { pub id: str, pub at: str, pub what: str }
+pub struct Place {
+    pub id: str
+    pub at: str
+    pub what: str
+    /// Of a write, with "mysql": the statement at which the tool holds process "a" in the orders it makes itself.
+    pub hold: Option<Hold> = .None
+    /// Of a write: why it never stands alone, as in "one transaction with closed, src/pay.ts:40". Then nobody can come right behind it.
+    pub together: Option<str> = .None
+}
 /// Where the line number begins; the settings are read only if there is one.
 priv fn colon_of(p: Place) -> u64 { p.at.rfind(":") ?? p.at.len() }
 pub fn Place.file(p: Place) -> str { p.at[..colon_of(p)].clone() }
@@ -48,27 +56,39 @@ pub struct Order {
     /// exhausted: how many tries the code allows.
     pub attempts: u64
     pub hold: Option<Hold>
+    /// Why it is right that whoever comes in between loses what it wrote: it cancels, or it is replaced.
+    pub may_lose: Option<str>
+    /// Made by the tool from "writes" and "writers", and not written by the author of the test.
+    pub made: bool
     /// As it stands in the settings file; results repeat it word for word.
     pub written: std.json.Value
 }
 
-/// What this order is an answer to: a kind, or a kind at one place.
+/// What this order is an answer to: a kind, or somebody at one write.
 pub fn Order.covers(o: Order) -> str {
     match o.kind {
-        .Dies => "dies:${o.at ?? "undefined"}",
-        .SecondWriter => "second-writer:${o.writer ?? "undefined"}",
+        .Dies => "dies@${o.at ?? ""}",
+        .SecondWriter => "${o.writer ?? ""}@${o.at ?? ""}",
         k => k.name(),
     }
 }
-/// Everything the agent has to speak about.
+/// Everything that has to be tried or explained: every writer and every death right after every write, and the other kinds.
 pub fn wanted(writes: Vec<Place>, writers: Vec<Place>) -> Vec<str> {
+    let all = encounters_of(writes, writers)
+    for k in KINDS { if !(k is .Dies | .SecondWriter) { all.push(k.name()) } }
+    all
+}
+/// "editor-save@charged", "dies@charged": who comes right after which write, in the order of the writes.
+pub fn encounters_of(writes: Vec<Place>, writers: Vec<Place>) -> Vec<str> {
     let all: Vec<str> = []
-    for k in KINDS {
-        match k {
-            .Dies => { for w in writes { all.push("dies:${w.id}") } },
-            .SecondWriter => { for w in writers { all.push("second-writer:${w.id}") } },
-            _ => all.push(k.name()),
-        }
+    for w in writes {
+        for x in writers { all.push("${x.id}@${w.id}") }
+        all.push("dies@${w.id}")
     }
     all
+}
+/// The two sides of "editor-save@charged"; `.None` for the other kinds.
+pub fn sides_of(what: str) -> Option<(str, str)> {
+    let at = what.find("@") ?? { return .None }
+    .Some((what[..at].clone(), what[at + 1..].clone()))
 }

@@ -37,21 +37,23 @@ pub struct Answers {
     pub table: Reply
     /// The agent went back to the code and it is still open.
     pub read_again: bool
-    /// Only for `Written`: the last result of that plan was HOLDS.
+    /// Only for `Written`: the last result of that plan was HOLDS, and it is about the plan as it stands now.
     pub plan_holds: bool
+    /// Only for `Written`: the plan has changed since its last result.
+    pub plan_changed: bool = false
 }
 
 /// Why it was decided so; the sentences are in words.blood.
 @derive(Eq, Show)
 pub enum Because {
-    PlanHolds, PlanNotTried, OrderAndHarm, StillOpen, LockSettlesNothing, GuardGoes, NoHarm, Settled(NoOrder), TableToo, OnlyTable, Open(str),
+    PlanHolds, PlanNotTried, PlanChanged, OrderAndHarm, StillOpen, LockSettlesNothing, GuardGoes, NoHarm, Settled(NoOrder), TableToo, OnlyTable, Open(str),
 }
 pub struct Decision { pub tool: Tool, pub because: Vec<Because> }
 
 pub fn decide(a: Answers) -> Decision {
     if a.work == .Written {
         if a.plan_holds { return Decision { tool: .Follow, because: [.PlanHolds] } }
-        return Decision { tool: .More, because: [.PlanNotTried] }
+        return Decision { tool: .More, because: [if a.plan_changed { .PlanChanged } else { .PlanNotTried }] }
     }
     // Without harm no tool is worth its time, whatever the order does.
     if a.harm == .No { return Decision { tool: .None, because: [.NoHarm] } }

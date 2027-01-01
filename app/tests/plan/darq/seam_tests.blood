@@ -158,7 +158,7 @@ priv fn told_within(types: Types, d: Draft, limit: u64) -> Told {
         .NeverEnds => if t.exam.circle is .Some(c) { told.circle = .Some(ToldCircle { way: way_to(t, c.at), steps: [plan.steps[s].name.clone() for s in c.steps] }) },
         .Unsure => for x in t.exam.doubts {
             match x {
-                .NoPromise => told.whys.push(.NoPromise), .NoProductStep => told.whys.push(.NoProductStep), .Stopped { .. } => told.whys.push(.Stopped), .NotTried { .. } => told.whys.push(.NotTried),
+                .Unspoken { .. } => {}, .NoPromise => told.whys.push(.NoPromise), .NoProductStep => told.whys.push(.NoProductStep), .Stopped { .. } => told.whys.push(.Stopped), .NotTried { .. } => told.whys.push(.NotTried),
                 .StopsStep { step } => { noted_once(mut told.whys, .StopsStep); told.stops.push(plan.steps[step].name.clone()) },
                 .StopsNote { line } => { noted_once(mut told.whys, .StopsNote); told.stops.push(names.notes[line].clone()) },
                 .NoEnd { line } => { noted_once(mut told.whys, .NoEnd); told.unchecked.push(names.promises[line].clone()) },

@@ -125,9 +125,11 @@ pub fn PlanFile.play(p: PlanFile, from: Situation, move_: Move, anyway: bool) ->
         let silent = answer.name == p.answers[0].name
         let other: First = if stop == .AfterAnswer { .Write } else { .Answer }
         let ruled_out = here.all({ f => f.others || f.entry.together.is_some() }) || here.all({ f => f.others || f.entry.first == .Some(other) })
-        if !anyway && (silent || after == world || ruled_out) { return .NoMove }
-        // What follows outside from an answer of the product doesn't happen without it. What others do by themselves came first.
         let by_product = p.steps.any({ s => s.name == move_.step && s.by == .Product })
+        // Without an answer and without a change outside there is only one thing to do, and nothing to tear. Behind the write of a silent step of others nothing is left to miss.
+        let one_thing = silent && (world == from.facts || !by_product && stop == .AfterWrite)
+        if !anyway && (one_thing || after == world || ruled_out) { return .NoMove }
+        // What follows outside from a step of the product doesn't happen if nothing went out. What others do by themselves came first.
         after = match stop { .AfterAnswer => world.clone(), .AfterWrite => if by_product { own.clone() } else { after.clone() } }
         p.forget(mut after)
         if stop == .AfterWrite { answer = p.silence() }

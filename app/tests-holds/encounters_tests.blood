@@ -1,0 +1,115 @@
+/// The tool itself decides who meets whom: every writer and every death after every write. Nobody can leave one out without a word.
+namespace pathstorm.holds
+
+/// delivery/: a worker takes the credits for a page, a command writes the document hours later, and somebody writes the page by hand.
+priv fn delivery(edit: str -> str, more: Vec<str>) -> Outcome needs { World } fails { std.sys.IoError, std.Malformed } {
+    let t = std.r#test.TempDir.with_prefix("delivery-")?
+    defer t.close()?
+    for part in ["old", "fixed", "careful", "test"] { copy_tree("tests-holds/delivery/$part", "${t.path()}/$part", .None) ?? () }
+    std.sys.write_text("${t.path()}/holds.json", edit(std.sys.Fs.read_text("tests-holds/delivery/holds.json")?))?
+    let args: Vec<str> = ["holds.json"]
+    args.append_cloned(more)
+    holds_command(args, t.path(), "tr")
+}
+/// A real case, made small. The author wrote the order for the moment of the delivery and forgot the hours before it.
+test "the encounter that nobody wrote is played all the same, and it breaks" {
+    provide { std.sys.Host } {
+        let r = delivery({ s => s.clone() }, [])?
+        assert r.code == 1 && r.text.starts_with("TUTMADI\n2 karşılaşmadan 2 tanesi denendi") && r.text.contains("\nKural tutuyor ama editor-save yazdığını kaybetti: editor-save@charged\n")
+        assert r.text.contains("  editor-save   İŞ KAYBOLDU  tuttu\n") && r.text.contains("--only editor-save@charged\n")
+        let good = delivery({ s => s.replace("\"new\": \"fixed\"", "\"new\": \"careful\"") }, [])?
+        assert good.code == 0 && good.text.starts_with("TUTTU: 2 karşılaşmadan 2 tanesi ve öteki sıralar denendi\n")
+        let one = delivery({ s => s.clone() }, ["--only", "editor-save@charged"])?
+        assert one.code == 1 && !one.text.contains("save-after-delivery")
+    }
+}
+test "a reason names a line that is there, for one encounter at a time" {
+    provide { std.sys.Host } {
+        assert mistakes("{\"notPossible\": {\"retry-job@marked\": \"the job is off\"}}")? == "notPossible.retry-job@marked: name the line of code that makes it impossible, as file:line"
+        assert mistakes("{\"notPossible\": {\"*@marked\": \"src/pay.mjs:3\"}}")?.contains("unknown") && mistakes("{\"notPossible\": {\"retry-job@*\": \"src/pay.mjs:3\"}}")?.contains("unknown")
+        let good = delivery({ s => s.replace("\"late\":", "\"editor-save@charged\": \"the page is locked from here on (src/pages.mjs:4)\", \"late\":") }, [])?
+        assert good.code == 0 && good.text.starts_with("TUTTU: 1 karşılaşmadan 1 tanesi") && good.text.contains("the page is locked from here on (src/pages.mjs:4)")
+        let gone = delivery({ s => s.replace("\"late\":", "\"editor-save@charged\": \"locked, src/pages.mjs:99\", \"late\":") }, [])?
+        assert gone.code == 2 && gone.text.contains("src/pages.mjs:99: that line is empty or missing")
+    }
+}
+test "a writer can no longer be left out as a whole, and old settings are still read" {
+    provide { std.sys.Host } {
+        let old = "{\"notPossible\": {\"second-writer:retry-job\": \"does not run here\", \"dies:charged\": \"it never dies here\"}, \"neighbours\": []}"
+        let (s, bad) = shop_settings(old)?
+        assert bad.is_empty()
+        assert [ o.id.clone() for o in s.made_orders(.En) ] == ["retry-job@charged", "checkout@marked", "retry-job@marked", "dies@marked"]
+    }
+}
+/// The shop's two writes, with these words behind them.
+priv fn two_writes(first: str, second: str) -> str { "{\"writes\": [{\"id\": \"charged\", \"at\": \"src/pay.mjs:3\", \"what\": \"x\"$first}, {\"id\": \"marked\", \"at\": \"src/pay.mjs:4\", \"what\": \"x\"$second}], \"neighbours\": []}" }
+test "a write that never stands alone says with which other one, and two cannot rule out each other" {
+    provide { std.sys.Host } {
+        let with = ", \"together\": \"one transaction with marked, src/pay.mjs:4\""
+        let back = ", \"together\": \"one transaction with charged, src/pay.mjs:3\""
+        let (s, bad) = shop_settings(two_writes(with, ""))?
+        // A death in the middle is a thing of its own.
+        assert bad.is_empty() && [ o.id.clone() for o in s.made_orders(.En) ] == ["dies@charged", "checkout@marked", "retry-job@marked", "dies@marked"]
+        assert table_of(s, []).count({ c => c.met == .RuledOut }) == 2
+        assert mistakes(two_writes(with, back))? == "writes[0].together: name another of the \"writes\" that does stand alone; writes[1].together: name another of the \"writes\" that does stand alone"
+        assert mistakes(two_writes(", \"together\": \"one transaction with marked\"", ""))?.starts_with("writes[0].together: say with which other write")
+        assert mistakes(two_writes(", \"together\": \"one transaction with something, src/pay.mjs:4\"", ""))? == "writes[0].together: name another of the \"writes\" that does stand alone"
+        assert bad_places(s, "../tests/holds/shop/good").is_empty()
+    }
+}
+test "a loss can be right for one encounter" {
+    provide { std.sys.Host } {
+        assert mistakes("{\"mayLose\": {\"retry-job\": \"it is replaced\", \"dies@charged\": \"it is replaced\", \"retry-job@marked\": \"short\"}}")? == "mayLose.retry-job@marked: a reason is needed; mayLose.retry-job: <id of a writer>@<id of a write> is needed; mayLose.dies@charged: <id of a writer>@<id of a write> is needed"
+        let r = delivery({ s => s.replace("\"repeats\"", "\"mayLose\": {\"editor-save@charged\": \"the machine has the last word\"}, \"repeats\"") }, [])?
+        assert r.code == 0 && r.text.contains("- editor-save@charged yazdığını kaybedebilir: the machine has the last word")
+    }
+}
+
+/// A test that knows no id and reads only the variables. It notes every run; `odd`: shell lines that change what it says.
+priv fn plays_all(folder: str, odd: str, change: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    shop(folder, "{\"command\": \"sh test/play.sh\", \"neighbours\": [{\"id\": \"again\", \"kind\": \"twice\", \"steps\": [\"x\"]}]$change}")?
+    let text = r#"k=$PATHSTORM_KIND$PATHSTORM_CALM; n=1; t=kept; [ -e src/../is-old ] && n=2
+echo "$PATHSTORM_CASE $PATHSTORM_KIND $PATHSTORM_AT $PATHSTORM_WRITER$PATHSTORM_CALM" >> LOG
+ODD
+{ case $k in
+  second-writer) printf 'begin a x\nat a %s\nbegin b %s\nend b ok\nend a ok\n' "$PATHSTORM_AT" "$PATHSTORM_WRITER";;
+  dies) printf 'begin a x\nat a %s\nkilled a SIGKILL\nbegin a2 x\nend a2 ok\n' "$PATHSTORM_AT";;
+  twice) printf 'begin a x\nend a ok\nbegin b x\nend b ok\n';;
+  *) printf 'begin a x\nend a ok\n'; n=1;;
+esac
+[ $n = 1 ] && echo 'rule holds n=1' || echo "rule broken n=$n"; echo 'work finished x'
+[ $k = second-writer ] && echo "theirs $t x"; } >> $PATHSTORM_EVIDENCE
+[ $n = 1 ]
+"#.replace("ODD", odd).replace("LOG", "$folder/log")
+    std.sys.write_text("$folder/test/play.sh", text)?
+    std.sys.write_text("$folder/old/is-old", "")?
+}
+/// How often each line stands in the notes.
+priv fn runs_of(folder: str, line: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.read_text("$folder/log") ?? "").split("\n").count({ l => l == line }) }
+
+test "the test learns from variables what to play, and what the tool made is played once as long as it holds" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("once-")?
+        defer t.close()?
+        plays_all(t.path(), "", "")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 0 && r.text.starts_with("HELD, in 6 of 6 encounters")
+        for line in ["retry-job@charged second-writer charged retry-job", "checkout@marked second-writer marked checkout", "retry-job@marked second-writer marked retry-job", "dies@charged dies charged ", "dies@marked dies marked "] { assert runs_of(t.path(), line) == 1 }
+        // The order of the report on both codes and the author's own, as often as the settings say.
+        assert runs_of(t.path(), "overlap second-writer charged checkout") == 4 && runs_of(t.path(), "again twice  ") == 2
+    }
+}
+test "whatever does not simply hold is played again: what breaks also on the old code, and what differs is no answer" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("odd-")?
+        defer t.close()?
+        // Lost every time; broken only the first time; says nothing the first time.
+        plays_all(t.path(), "c=LOG.$$PATHSTORM_CASE; case $$PATHSTORM_CASE in checkout@marked) t=lost;; retry-job@marked) [ -e $$c ] || n=2;; retry-job@charged) [ -e $$c ] || k=none;; esac; touch $$c".replace("$$$$", "$$"), "")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 1 && r.text.contains("Shortest order that breaks the new code: checkout@marked") && r.text.contains("\"retry-job@marked\" gave a sign of trouble that does not count: UNSTABLE")
+        // Once, twice more, and twice on the old code; the control runs on both codes.
+        assert runs_of(t.path(), "checkout@marked second-writer marked checkout") == 5 && runs_of(t.path(), "checkout@marked second-writer marked checkout1") == 4
+        assert runs_of(t.path(), "retry-job@charged second-writer charged retry-job") == 3
+        assert r.text.contains("5 of 6 encounters were tried") && r.text.contains("\n- right after \"marked\" (marked paid): retry-job\n")
+    }
+}

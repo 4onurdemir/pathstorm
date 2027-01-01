@@ -46,6 +46,8 @@ pub struct Numbers {
     priv named: Vec<(u64, str)>
     /// The facts that a death sets back. `.None`: the process can't die.
     priv forgets: Option<Vec<u64>>
+    /// For one walk more: what if something goes out at each silent step of the product?
+    priv unspoken: bool = false
 }
 
 pub fn Numbers.of(p: PlanFile) -> Numbers {

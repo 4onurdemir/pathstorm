@@ -2,98 +2,75 @@
 namespace pathstorm.holds
 
 /// A complete settings file.
-pub const SETTINGS_EXAMPLE: str = """
-{
+pub const SETTINGS_EXAMPLE: str = r#"{
   "mustNotHappen": "One order is charged twice.",
   "whyNotOneConstraint": "The charge is made at the payment service; a unique key in our database cannot stop the call.",
   "old": "HEAD~1",
   "new": ".",
   "command": "node tests/holds/charge.mjs",
-  "carry": [
-    "tests/holds",
-    "node_modules"
-  ],
-  "data": [
-    "charges",
-    "Charge"
-  ],
+  "carry": ["tests/holds", "node_modules"],
+  "data": ["charges", "Charge"],
   "writes": [
-    {
-      "id": "claim",
-      "at": "src/pay.ts:31",
-      "what": "marks the order as being paid"
-    },
-    {
-      "id": "charged",
-      "at": "src/pay.ts:40",
-      "what": "the payment service took the money"
-    }
+    {"id": "claim", "at": "src/pay.ts:31", "what": "the order is marked as being paid"},
+    {"id": "charged", "at": "src/pay.ts:40", "what": "the payment service took the money"},
+    {"id": "log", "at": "src/pay.ts:44", "what": "a line in the log", "together": "one transaction with closed, src/pay.ts:43"},
+    {"id": "closed", "at": "src/pay.ts:45", "what": "the order is closed"},
+    {"id": "letter", "at": "src/jobs/letters.ts:12", "what": "a command of its own writes the letter, hours later"}
   ],
   "writers": [
-    {
-      "id": "checkout",
-      "at": "src/pay.ts:22",
-      "what": "the pay button"
-    },
-    {
-      "id": "retry-job",
-      "at": "src/jobs/retry.ts:14",
-      "what": "pays failed orders again every minute"
-    }
+    {"id": "checkout", "at": "src/pay.ts:22", "what": "the pay button"},
+    {"id": "retry-job", "at": "src/jobs/retry.ts:14", "what": "pays failed orders again every minute"},
+    {"id": "cancel", "at": "src/cancel.ts:9", "what": "the cancel button"},
+    {"id": "clerk", "at": "src/letters.ts:30", "what": "somebody writes the letter by hand"}
   ],
-  "notWriters": {
-    "src/reports/": "only reads"
-  },
-  "breaking": {
-    "id": "two-clicks",
-    "kind": "second-writer",
-    "at": "claim",
-    "writer": "checkout",
-    "steps": [
-      "a claims the order",
-      "b pays the same order",
-      "a goes on"
-    ]
-  },
+  "notWriters": {"src/reports/": "only reads", "src/pay.ts:58": "another function of the same file; only used by the seeder"},
+  "breaking": {"id": "two-clicks", "kind": "second-writer", "at": "claim", "writer": "checkout", "steps": ["a claims the order", "b pays the same order", "a goes on"]},
   "neighbours": [
-    {
-      "id": "dies-after-charge",
-      "kind": "dies",
-      "at": "charged",
-      "steps": [
-        "a takes the money and dies",
-        "the job runs again"
-      ]
-    },
-    {
-      "id": "job-meets-click",
-      "kind": "second-writer",
-      "at": "claim",
-      "writer": "retry-job",
-      "steps": [
-        "a claims the order",
-        "the retry job picks it up",
-        "a goes on"
-      ]
-    }
+    {"id": "click-comes-again", "kind": "twice", "steps": ["the order is paid", "the same click comes once more"]},
+    {"id": "answer-after-cancel", "kind": "late", "at": "charged", "steps": ["the money is asked for", "the customer cancels", "the answer of the payment service arrives"]}
   ],
-  "notPossible": {
-    "expires": "the claim has no time limit (src/pay.ts:31)"
-  },
-  "notTried": {
-    "leftover": "no copy of old records here"
-  }
-}
-"""
+  "notPossible": {"expires": "the claim has no time limit (src/pay.ts:31)", "cancel@letter": "a closed order has no cancel button, src/cancel.ts:11"},
+  "notTried": {"leftover": "no copy of old records here"},
+  "mayLose": {"cancel@claim": "a payment that has begun wins over a cancel, and the customer is told"}
+}"#
+/// How the orders come about, before the fields that are not plain from the example.
+const TABLE: str = r#"The tool makes the table itself: every one of "writers" right after every one of "writes" ("clerk@charged"), and the death of the process right after
+each ("dies@charged"). So list ALL writes of the work in their order, also those of a later process, and ALL who write the same data. What you leave out
+of these two lists is never tried. HELD needs every encounter tried, or a reason of its own in notPossible. An order you write yourself counts for its
+encounter; write one only if it needs steps of its own, and for the other kinds."#
+const MORE_FIELDS: str = r#"notWriters       why something that seems to write the data does not: a folder, a file, or one function of a file by "file:line"
+notPossible      why it cannot happen here. One encounter at a time, with the line that shows it: "cancel@letter": "..., src/cancel.ts:11". Or a kind: "late"
+notTried         why you did not play it. It stays open all the same
+mayLose          "cancel@claim": why it is right that this one loses what it wrote there. The reason stands in the result
+repeats          how often each of your own orders is played: at least 2, left out 3. Those of the tool are played once, and again if they do not simply hold
+timeoutSeconds   the longest time for one run: left out 60, at most 86400
+parallel         2, 3 or 4: so many orders side by side. Only with sharesNothing: why two runs cannot meet (no common port, queue or file)
+mysql            {} or {"schema": "tables.sql"}: a throwaway MySQL server, with an empty database and these tables for every run; with parallel one for each
+Of a write, beside id, at and what:
+together         why nobody can come right behind it: "one transaction with <id of the write that ends it>, file:line"
+hold             only with mysql: {"after": "^insert into charges"} or {"before": "..."}; the tool holds process "a" at this statement
+In an order of your own, beside id, kind, steps, at (an id from writes) and writer (an id from writers):
+attempts         exhausted: how many tries the code allows
+hold, mayLose    as above, for this order alone"#
 
 /// `guide`: where the page about writing the test lies.
 pub fn holds_help(guide: str) -> str {
     """
-The settings file, paths from the project folder:
+A whole settings file, paths from the project folder:
 $SETTINGS_EXAMPLE
 
+$TABLE
+
+The fields that are not plain from it:
+$MORE_FIELDS
+
+Kinds: ${std.text.join([ k.name() for k in KINDS ], ", ")}
+
 The command runs once per order and repeat, in the folder of the code under test, with:
-PATHSTORM_CASE      id of the order to play
+PATHSTORM_KIND      what to play: one of the kinds
+PATHSTORM_AT        id of the write right after which it happens
+PATHSTORM_WRITER    second-writer: id of the writer that comes
+PATHSTORM_CASE      id of the order: "clerk@charged", or the id you gave it
 PATHSTORM_CALM      "1": the same work without the disturbance; the control run
 PATHSTORM_EVIDENCE  file to append one line per event to
 PATHSTORM_TMP       an empty folder of this run
@@ -103,6 +80,7 @@ It ends red when the rule is broken, green when it holds.
 Lines of evidence:
 $LINES
 
+Ctrl-C ends it with exit code 130 (another signal: 128 and its number). Then there is no result, and nothing stays behind.
 How to write the test: $guide
 """
 }

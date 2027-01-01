@@ -4,10 +4,12 @@ namespace pathstorm.plan
 
 /// The plan in this text, or everything that is wrong with it. Nobody has looked at its words yet.
 priv fn parsed(text: str) -> Result<PlanFile, Vec<Sentence>> {
-    let v = std.json.Value.parse(text) catch {
+    // Some editors put a mark at the beginning that nobody sees.
+    let bare = text.strip_prefix("\u{FEFF}") catch { NotFound { .. } => text.clone() }
+    let v = std.json.Value.parse(bare) catch {
         std.json.Bad { at, expected, found, .. } => {
             let need = needed(expected, found)
-            return .Err([Sentence { en: "no JSON: line ${line_of(text, at)} needs ${need.en}", tr: "JSON değil: ${line_of(text, at)}. satırda ${need.tr} gerekiyor" }])
+            return .Err([Sentence { en: "no JSON: line ${line_of(bare, at)} needs ${need.en}", tr: "JSON değil: ${line_of(bare, at)}. satırda ${need.tr} gerekiyor" }])
         }
     }
     let wrong: Vec<Sentence> = []
@@ -18,7 +20,10 @@ priv fn parsed(text: str) -> Result<PlanFile, Vec<Sentence>> {
 }
 /// What a line of a broken file needs, in words for people. Only "str" is a word of Blood: it stands for a key, and for a text with a wrong \ in it.
 priv fn needed(expected: str, found: std.json.Token) -> Sentence {
-    if expected != "str" { return both(expected, expected) }
+    if expected != "str" {
+        let tr = match expected { "a JSON value" => "bir JSON değeri", "the end of the input" => "dosyanın sonu", _ => expected.replace(" or ", " ya da ").replace("at most ", "en çok ").replace("levels of nesting", "iç içe düzey") }
+        return both(expected, tr)
+    }
     match found {
         .Str => both("\\\\ in place of \\ in its text", "metindeki \\ yerine \\\\"),
         // An object can be empty, so only a comma in front of the end asks for one more key.

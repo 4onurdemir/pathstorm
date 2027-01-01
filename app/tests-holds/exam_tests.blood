@@ -2,7 +2,7 @@
 namespace pathstorm.holds
 
 /// The shop's settings with some parts replaced or added. `change`: an object.
-priv fn shop_with(change: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn shop_with(change: str) -> std.json.Value needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let all = std.json.Value.parse(std.sys.Fs.read_text("tests-holds/shop.json")?)?
     let other = std.json.Value.parse(change)?
     let parts: Vec<(str, std.json.Value)> = [ (k.clone(), at_key(other, k)) for k in keys_of(other) ]
@@ -10,7 +10,9 @@ priv fn shop_with(change: str) -> std.json.Value needs { std.sys.Fs } fails { st
     object_value(move parts)
 }
 priv fn shop(folder: str, change: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    for code in ["old", "good", "takeover", "stuck", "test"] { copy_tree("../tests/holds/shop/$code", "$folder/$code", .None) ?? () }
+    for code in ["old", "good", "takeover", "stuck"] { copy_tree("../tests/holds/shop/$code", "$folder/$code", .None) ?? () }
+    std.sys.Fs.make_dir_all("$folder/test")?
+    std.sys.write_text("$folder/test/pay.mjs", std.sys.Fs.read_text("tests-holds/shop/pay.mjs")?)?
     std.sys.write_text("$folder/holds.json", std.json.encode(shop_with(change)?))?
 }
 /// The result of a whole command as JSON.
@@ -101,8 +103,9 @@ test "unstable, always red, hanging and failing for another reason are never hel
 test "what nobody spoke of is named, and too little is not enough" {
     provide { std.sys.Host } {
         let r = exam("{\"notPossible\": {}}", ["--only", "twice"])?
-        assert text_at(r, "breaking.old.kind") == "not-run" && reasons_of(r) == "oldNotRed newNotGreen only important important important important few"
-        assert text_at(r, "gaps.4.what") == "expires"
+        assert text_at(r, "breaking.old.kind") == "not-run" && reasons_of(r) == "oldNotRed newNotGreen only encounters few"
+        assert text_at(r, "encounters.tried") == "0" && text_at(r, "encounters.of") == "6"
+        assert text_at(r, "gaps.0.what") == "checkout@charged" && text_at(r, "gaps.6.what") == "expires"
     }
 }
 test "mistakes of the caller come back together, with exit code 2, and nothing runs" {
@@ -116,7 +119,30 @@ test "mistakes of the caller come back together, with exit code 2, and nothing r
     }
 }
 
-/// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0.
+test "settings that begin with the mark of an editor are read, and a long wait is refused and not a crash" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("mark-")?
+        defer t.close()?
+        shop(t.path(), "{\"timeoutSeconds\": 99999999999999}")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 2 && r.text.ends_with("- timeoutSeconds: at most 86400, which is a day")
+        shop(t.path(), "{}")?
+        std.sys.write_text("${t.path()}/holds.json", "\u{FEFF}${std.sys.Fs.read_text("${t.path()}/holds.json")?}")?
+        assert holds_command(["holds.json", "--only", "twice"], t.path(), "en").code == 4
+    }
+}
+test "a result that cannot be kept is told all the same" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("full-")?
+        defer t.close()?
+        shop(t.path(), "{}")?
+        std.sys.write_text("${t.path()}/.pathstorm", "a file where the folder should be")?
+        let r = holds_command(["holds.json"], t.path(), "en")
+        assert r.code == 0 && r.text.starts_with("HELD") && r.text.contains("\n\nThis result could not be kept, so there is no page for it: ") && !r.text.contains("pathstorm open") && r.json.contains("\"notKept\":\"")
+    }
+}
+
+/// The words and the shape of a result are a promise. The files in golden/ were written by version 0.4.0, and what 0.5 adds was read by hand.
 test "the whole result stays as it was, in both languages and as JSON" {
     provide { std.sys.Host } {
         for (lang, kind) in [("en", "result.json"), ("en", "result.en.txt"), ("tr", "result.tr.txt")] {
@@ -124,7 +150,9 @@ test "the whole result stays as it was, in both languages and as JSON" {
             defer t.close()?
             shop(t.path(), std.sys.Fs.read_text("tests-holds/golden/holds.json")?)?
             let r = holds_command(["holds.json"], t.path(), lang)
-            let got = if kind.ends_with(".json") { r.json } else { r.text }
+            // The stamps of the files are those of this run.
+            let cut = r.json.find(",\"files\":{") ?? { fail std.NotFound {} }
+            let got = if kind.ends_with(".json") { "${r.json[..cut]}${r.json[(r.json.find_from("}", cut)?) + 1..]}" } else { r.text }
             let files = std.sys.Fs.list("${t.path()}/.pathstorm/holds")?
             let id = files[files.len() - 1].name.replace(".json", "")
             std.r#test.assert_eq(kind, "${got.replace(id, "<ID>")}\n", std.sys.Fs.read_text("tests-holds/golden/$kind")?)
@@ -133,11 +161,12 @@ test "the whole result stays as it was, in both languages and as JSON" {
 }
 
 priv fn a_side(state: State) -> Side { Side { state, runs: 2, ..nothing() } }
-/// The verdict and the reasons for the shop when its neighbours came to `new`, and the old code broke.
+/// The verdict and the reasons for the shop when its neighbours came to `new`, all that the tool made held, and the old code broke.
 priv fn weighed(new: Vec<State>, change: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let s = settings_of(shop_with(change)?).0
     let tried = [ Tried { order: s.neighbours[i].clone(), new: a_side(new[i]), old: .None } for i in 0..new.len() ]
-    let r = weigh(s, Tried { order: s.breaking.clone(), new: a_side(.Holds), old: .Some(a_side(.Broken)) }, tried, [], false)
+    for o in s.made_orders(.En) { tried.push(Tried { order: o.clone(), new: a_side(.Holds), old: .None }) }
+    let r = weigh(s, Tried { order: s.breaking.clone(), new: a_side(.Holds), old: .Some(a_side(.Broken)) }, tried, [], [], false)
     "${r.verdict.name()} ${std.text.join([ x.key() for x in r.reasons ], " ")}"
 }
 test "what counts, what is important, and how much is enough" {
@@ -145,15 +174,22 @@ test "what counts, what is important, and how much is enough" {
         assert weighed([.Holds, .Holds, .Holds, .Holds], "{}")? == "held "
         assert weighed([.Holds, .StuckBefore, .Holds, .Holds], "{}")? == "held "
         assert weighed([.Holds, .Broken, .Holds, .Holds], "{}")? == "not-held "
-        assert weighed([.Holds, .Empty, .Holds, .Holds], "{}")? == "unknown important"
+        assert weighed([.Holds, .Empty, .Holds, .Holds], "{}")? == "unknown encounters"
         assert weighed([.Holds, .Holds, .Holds, .Hung], "{}")? == "unknown important unclear"
         assert weighed([.Holds, .Holds, .Holds], "{}")? == "unknown important"
         assert weighed([.Holds, .Holds, .Holds, .Holds], "{\"sample\": true}")? == "unknown sample"
         // One of three further kinds is too little, one of two is enough.
         let more = "\"neighbours\": [{\"id\": \"a\", \"kind\": \"late\", \"at\": \"charged\", \"steps\": [\"x\"]}]"
-        let out = "\"dies:charged\": \"never here\", \"dies:marked\": \"never here\", \"twice\": \"never here\", \"second-writer:retry-job\": \"never here\""
+        let out = "\"dies:charged\": \"never here\", \"dies@marked\": \"never here\", \"twice\": \"never here\""
         assert weighed([.Holds], "{$more, \"notPossible\": {$out, \"expires\": \"never here\"}}")? == "unknown few"
         assert weighed([.Holds], "{$more, \"notPossible\": {$out, \"expires\": \"never here\", \"leftover\": \"never here\"}}")? == "held "
+    }
+}
+test "what was seen while the files changed is no verdict, not even a bad one" {
+    provide { std.sys.Host } {
+        let s = settings_of(shop_with("{}")?).0
+        let of = Tried { order: s.breaking.clone(), new: a_side(.Broken), old: .Some(a_side(.Broken)) }
+        assert weigh(s, of, [], [], [], false).verdict == .NotHeld && weigh(s, of, [], [], ["src/pay.mjs"], false).verdict == .Unknown
     }
 }
 test "the shortest order: broken before stuck, then fewer steps, then fewer events" {
@@ -163,4 +199,33 @@ test "the shortest order: broken before stuck, then fewer steps, then fewer even
     let quiet = Tried { order: of.clone(), new: a_side(.Broken), old: .None }
     let stuck = Tried { order: of, new: a_side(.Stuck), old: .None }
     assert shorter(short, long) is .Less && shorter(quiet, short) is .Less && shorter(long, stuck) is .Less
+}
+
+/// Runs the settings of editor/: a job translates a page and takes credits while an editor writes the same page by hand.
+priv fn editor(edit: str -> str, more: Vec<str>) -> Outcome needs { World } fails { std.sys.IoError, std.Malformed } {
+    let t = std.r#test.TempDir.with_prefix("editor-")?
+    defer t.close()?
+    for part in ["old", "fixed", "careful", "test"] { copy_tree("tests-holds/editor/$part", "${t.path()}/$part", .None) ?? () }
+    std.sys.write_text("${t.path()}/holds.json", edit(std.sys.Fs.read_text("tests-holds/editor/holds.json")?))?
+    let args: Vec<str> = ["holds.json"]
+    args.append_cloned(more)
+    holds_command(args, t.path(), "tr")
+}
+test "the editor's text is overwritten while the money is right: did not hold, and it says who lost it since when" {
+    provide { std.sys.Host } {
+        let r = editor({ s => s.clone() }, [])?
+        assert r.code == 1 && r.text.starts_with("TUTMADI\n") && r.text.contains("\nKural tutuyor ama editor yazdığını kaybetti: editor-saves\n") && r.text.contains("\nEski kodda da bozuktu, düzeltme bunu kapatmıyor: editor-saves\n")
+        // The same orders, but the old code looked before it wrote.
+        let since = editor({ s => s.replace("\"old\": \"old\"", "\"old\": \"careful\"") }, ["--only", "editor-saves"])?
+        assert since.code == 1 && since.text.contains("\nEski kodda sorunsuzdu, düzeltmeyle bozuldu: editor-saves\n")
+        assert editor({ s => s.replace("\"new\": \"fixed\"", "\"new\": \"careful\"") }, [])?.code == 0
+    }
+}
+test "a test that does not look at the editor's text gets no verdict, and a reason makes the loss visible but right" {
+    provide { std.sys.Host } {
+        let r = editor({ s => s.replace("play.mjs", "play.mjs silent") }, [])?
+        assert r.code == 4 && r.text.contains("araya giren editor işinin sonunda yerinde durup durmadığını test söylemiyor")
+        let allowed = editor({ s => s.replace("\"writer\": \"editor\",", "\"writer\": \"editor\", \"mayLose\": \"the machine has the last word here\",") }, [])?
+        assert allowed.code == 0 && allowed.text.contains("- editor-saves: araya giren, yazdığını kaybedebilir: the machine has the last word here") && allowed.json.contains("\"mayLose\":\"the machine has the last word here\"")
+    }
 }

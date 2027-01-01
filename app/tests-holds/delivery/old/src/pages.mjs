@@ -1,0 +1,11 @@
+/** The worker: takes the credits for a page and keeps its translation until it is delivered. */
+export function charge(store, page) {
+  store.credits.push(page)
+  store.write(page, { result: 'by the machine' })
+  return 'charged'
+}
+/** A command of its own, often hours later: puts the translation into the document. */
+export function deliver(store, page) {
+  store.write(page, { text: store.read(page).result })
+  return 'delivered'
+}

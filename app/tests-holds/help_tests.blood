@@ -1,0 +1,23 @@
+/// An agent copies from the help of `holds`, so everything a settings file and a test can say has to stand there.
+namespace pathstorm.holds
+
+priv fn help_of(lang: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, pathstorm.cli.Work } {
+    match pathstorm.cli.reply_to(["holds", "--help", "--lang", lang.clone()], ".", "/nobody") { .Say { out, .. } => out, .Serve => "" }
+}
+test "holds --help has a whole settings file, every field and every line of evidence" {
+    provide { std.sys.Host, pathstorm.follow.Groups, pathstorm.follow.Clones, pathstorm.cli.Work.Live } {
+        for lang in ["en", "tr"] {
+            let help = help_of(lang)
+            for field in TOP { if field != "sample" { assert help.contains(field) } }
+            for field in ORDER { assert help.contains(field) }
+            for kind in KINDS { assert help.contains(kind.name()) }
+            for line in LINES.split("\n") { assert help.contains(line) }
+            for name in ["PATHSTORM_KIND", "PATHSTORM_AT", "PATHSTORM_WRITER", "PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE", "PATHSTORM_TMP", "PATHSTORM_OLD", "130"] { assert help.contains(name) }
+            assert help.contains(SETTINGS_EXAMPLE) && !help.contains("$$")
+        }
+        let (s, bad) = settings_of(std.json.Value.parse(SETTINGS_EXAMPLE)?)
+        assert bad.is_empty() && s.may_lose.len() == 1 && s.writes.any({ w => w.together.is_some() })
+        // 4 writers and a death after 5 writes, without the reported order, the one with a reason, and the four behind "log".
+        assert s.made_orders(.En).len() == 4 * 5 + 5 - 1 - 1 - 4
+    }
+}

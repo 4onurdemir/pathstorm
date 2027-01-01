@@ -8,7 +8,7 @@ pub struct Summary { pub word: str, pub situations: u64, pub cut: u64, pub cases
 pub fn Word.shown(w: Word) -> str { match w { .Breaks => "BREAKS", .Hole => "HOLE", .Disagree => "DISAGREE", .NeverEnds => "NEVER ENDS", .Unsure => "UNSURE", .Holds => "HOLDS" } }
 pub fn Doubt.kind(d: Doubt) -> str {
     match d {
-        .NoPromise => "noPromise", .NoProductStep => "noStep", .Stopped { .. } => "stopped", .NotTried { .. } => "untried", .StopsStep { .. } => "stuckStep", .StopsNote { .. } => "stuckNote",
+        .NoPromise => "noPromise", .NoProductStep => "noStep", .Stopped { .. } => "stopped", .NotTried { .. } => "untried", .StopsStep { .. } => "stuckStep", .StopsNote { .. } => "stuckNote", .Unspoken { .. } => "unspoken",
         .NoEnd { .. } => "noEnd", .Unused { .. } => "unused", .NotNoticed { .. } => "unnoticed", .StoppedWithout { .. } => "stoppedWithout", .StoppedWrong { .. } => "stoppedWrong",
         .StoppedHearing { .. } => "stoppedHearing", .NeverBreaks { .. } => "neverBreaks", .NotForIts { .. } => "forNothing", .UnusedNote { .. } => "unusedNote",
     }

@@ -1,9 +1,9 @@
-/// What `--init typescript` writes: a copy of templates/holds/typescript, so that the program needs no files beside it. A test compares the two.
+/// What `--init typescript` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const TYPESCRIPT_PLAY: str = r#"/**
  * Plays one order of events on the real code. `pathstorm holds` starts it once per order, in the folder of the old or
- * the new code. As it stands it plays the small example in sample/. Change the three places marked CHANGE, then delete
+ * the new code. As it stands it plays the small example in sample/. Change the places marked CHANGE, then delete
  * sample/. Node runs this file as it is; if your code needs a loader, change "command", for example to "npx tsx ...".
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -12,7 +12,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const env = process.env as Record<string, string>
-const CASE = env.PATHSTORM_CASE, CALM = env.PATHSTORM_CALM === '1', EVIDENCE = env.PATHSTORM_EVIDENCE, TMP = env.PATHSTORM_TMP
+// KIND, AT and WRITER say what to play: WRITER comes right after the write AT, or (dies) the process dies there. CASE is the name of an order of your own.
+const { PATHSTORM_CASE: CASE = '', PATHSTORM_KIND: KIND = '', PATHSTORM_AT: AT = '', PATHSTORM_WRITER: WRITER = '' } = env
+const CALM = env.PATHSTORM_CALM === '1', EVIDENCE = env.PATHSTORM_EVIDENCE, TMP = env.PATHSTORM_TMP
 const say = (line: string) => appendFileSync(EVIDENCE, `${line}\n`)
 const said = (line: string) => readFileSync(EVIDENCE, 'utf8').split('\n').includes(line)
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -27,7 +29,7 @@ function connect() {
   db.exec('PRAGMA busy_timeout = 5000')
   return db
 }
-const freshData = () => connect().exec('CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL); INSERT INTO orders VALUES (1, 0)')
+const freshData = () => connect().exec('CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL, receipt TEXT); INSERT INTO orders VALUES (1, 0, NULL)')
 /** Stand-in for the payment service. Like the real one it takes the money once per key. */
 const bank = {
   file: join(TMP, 'charges'),
@@ -38,23 +40,53 @@ const bank = {
   },
 }
 
-// ---- CHANGE 2: call the real entry points; stand('<write id>') right behind each write ----------------------------
+// ---- CHANGE 2: the whole work, one line for each process, in the order in which they run ---------------------------
+// `writes`: ids from the settings, in the order in which this process makes them. Leave no process out because it "comes much later": a worker takes the
+// money, a command delivers hours after it, and in that time the others come. `again`: what really starts when the process has died.
+const WORK = [
+  { who: 'checkout', writes: ['charged', 'marked'], again: 'retry-job' },
+  { who: 'receipts', writes: ['receipt'], again: 'receipts' },
+]
+
+// ---- CHANGE 3: call the real entry points; stand('<write id>') right behind each write ----------------------------
 // If your code awaits its calls, let the stand-ins be async and use `await sleep(10)` in stand().
-async function act(_who: string): Promise<string> {
-  const { pay } = await load('pay.ts'), db = connect()
-  // Wraps the connection, so that the code itself stays as it is. Here "checkout" and "retry-job" call the same function.
-  return pay({
-    get: (sql: string, ...v: number[]) => db.prepare(sql).get(...v),
-    run: (sql: string, ...v: number[]) => { db.prepare(sql).run(...v); if (sql.startsWith('UPDATE orders')) stand('marked') },
-  }, bank, 1)
+async function act(who: string): Promise<string> {
+  const { pay, writeReceipts, editReceipt } = await load('pay.ts'), real = connect()
+  // Wraps the connection, so that the code itself stays as it is.
+  const db = {
+    get: (sql: string, ...v: (string | number)[]) => real.prepare(sql).get(...v),
+    run(sql: string, ...v: (string | number)[]) {
+      real.prepare(sql).run(...v)
+      if (sql.startsWith('UPDATE orders SET paid')) stand('marked')
+      if (sql.startsWith('UPDATE orders SET receipt')) stand('receipt')
+    },
+  }
+  switch (who) {
+    case 'checkout': case 'retry-job': return pay(db, bank, 1) // in this example both call the same function
+    case 'receipts': return writeReceipts(db)
+    case 'clerk': return editReceipt(db, 1, 'by hand')
+    default: throw new Error(`who is ${who}?`)
+  }
 }
 
-// ---- CHANGE 3: read the stored result -----------------------------------------------------------------------------
+// ---- CHANGE 4: read what is stored, freshly, when everything is over ----------------------------------------------
 function result(): boolean {
-  const taken = bank.charges().length, paid = (connect().prepare('SELECT paid FROM orders').get() as { paid: number }).paid, broken = taken > 1
+  const taken = bank.charges().length, order = connect().prepare('SELECT paid, receipt FROM orders').get() as { paid: number; receipt: string | null }
+  const broken = taken > 1
   say(`rule ${broken ? 'broken' : 'holds'} charges=${taken}`)
-  say(paid ? 'work finished the order is marked as paid' : 'work stuck the order is not paid')
+  say(order.paid && order.receipt ? 'work finished the order is paid and has a receipt' : `work stuck paid=${order.paid} receipt=${order.receipt}`)
+  // Is what WRITER wrote still there? Ask for its own work (the text it typed, the address it changed), not for yours. If it was turned away and told so:
+  // 'theirs refused <what it was told>'.
+  if (KIND === 'second-writer' && !CALM) {
+    if (WRITER === 'clerk') say(`theirs ${order.receipt === 'by hand' ? 'kept' : 'lost'} the receipt says "${order.receipt}"`)
+    else say(`theirs ${order.paid ? 'kept' : 'lost'} paid=${order.paid}`) // whoever pays wants a paid order
+  }
   return broken
+}
+
+// ---- CHANGE 5: orders of your own, by their id. The tool makes those of "second-writer" and "dies" itself ---------
+const OWN: Record<string, () => Promise<unknown>> = {
+  'comes-twice': async () => { await run('w1', 'checkout'); await run('b', 'checkout'); await run('w2', 'receipts') },
 }
 
 // ---- The rest can stay --------------------------------------------------------------------------------------------
@@ -70,28 +102,33 @@ function start(name: string, who: string, stop = '-'): Started {
   const child = spawn(process.execPath, [...process.execArgv, import.meta.filename, 'act', name, who, stop], { stdio: 'inherit' })
   return { child, ended: new Promise((done) => child.on('exit', (_c, signal) => done(signal))) }
 }
+const run = (name: string, who: string) => start(name, who).ended
 async function until(line: string, a: Started) { while (!said(line) && a.child.exitCode === null) await sleep(10) }
-async function overlap(stop: string, second: string) {
-  const a = start('a', 'checkout', stop); await until(`at a ${stop}`, a)
-  const b = start('b', second)
-  // Otherwise it is done in a fraction of that time.
-  if (await Promise.race([b.ended.then(() => false), sleep(3000).then(() => true)])) say('waited b')
-  writeFileSync(join(TMP, 'go-a'), '')
-  await a.ended; await b.ended
-}
-async function dies(stop: string) {
-  const a = start('a', 'checkout', stop); await until(`at a ${stop}`, a)
-  a.child.kill('SIGKILL')
-  if (await a.ended === 'SIGKILL') say('killed a SIGKILL')
-  await start('a2', 'retry-job').ended // what really starts again in your program
-}
-const once = () => start('a', 'checkout').ended
-const PLAYS: Record<string, () => Promise<unknown>> = {
-  'two-clicks': () => overlap('charged', 'checkout'),
-  'job-meets-click': () => overlap('charged', 'retry-job'),
-  'dies-charged': () => dies('charged'),
-  'dies-marked': () => dies('marked'),
-  'comes-twice': async () => { await once(); await start('b', 'checkout').ended },
+
+/** All processes, one after the other, and at the write AT somebody comes in between or the process dies. */
+async function story(at: string) {
+  for (const [i, { who, writes, again }] of WORK.entries()) {
+    const name = `w${i + 1}`
+    if (!writes.includes(at)) { await run(name, who); continue }
+    if (KIND === 'second-writer' && at === writes.at(-1) && i + 1 < WORK.length) {
+      // This process is over and the next one has not begun. Nothing is locked now, for minutes or for days: the moment that is forgotten most.
+      await run(name, who); say(`at ${name} ${at}`); await run('b', WRITER)
+      continue
+    }
+    const a = start(name, who, at)
+    await until(`at ${name} ${at}`, a)
+    if (KIND === 'dies') {
+      a.child.kill('SIGKILL')
+      if (await a.ended === 'SIGKILL') say(`killed ${name} SIGKILL`)
+      await run(`${name}-again`, again)
+    } else {
+      const b = start('b', WRITER)
+      // Done in a fraction of that time, unless it waits for a lock. Waiting is an answer as well: then it cannot come in between here.
+      if (await Promise.race([b.ended.then(() => false), sleep(3000).then(() => true)])) say('waited b')
+      writeFileSync(join(TMP, `go-${name}`), '')
+      await a.ended; await b.ended
+    }
+  }
 }
 
 if (process.argv[2] === 'act') {
@@ -101,22 +138,47 @@ if (process.argv[2] === 'act') {
   process.exit(0)
 }
 freshData()
-await (CALM ? once() : PLAYS[CASE!]!())
+if (CALM) await story('')
+else if (OWN[CASE]) await OWN[CASE]!()
+else if (KIND === 'second-writer' || KIND === 'dies') await story(AT)
+else throw new Error(`no play for ${CASE}`)
 process.exit(result() ? 1 : 0)
 "#
 
-pub const TYPESCRIPT_OLD: str = r#"export function pay(db: any, bank: any, order: number): string {
+pub const TYPESCRIPT_OLD: str = r#"/** The pay button, and the job that tries unpaid orders again. */
+export function pay(db: any, bank: any, order: number): string {
   if (db.get('SELECT paid FROM orders WHERE id = ?', order).paid) return 'paid already'
   bank.charge(order)
   db.run('UPDATE orders SET paid = 1 WHERE id = ?', order)
   return 'paid'
 }
+/** A command of its own, some minutes later. */
+export function writeReceipts(db: any): string {
+  db.run("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL")
+  return 'written'
+}
+/** The page on which a clerk writes the receipt by hand. */
+export function editReceipt(db: any, order: number, text: string): string {
+  db.run('UPDATE orders SET receipt = ? WHERE id = ?', text, order)
+  return 'saved'
+}
 "#
 
-pub const TYPESCRIPT_NEW: str = r#"export function pay(db: any, bank: any, order: number): string {
+pub const TYPESCRIPT_NEW: str = r#"/** The pay button, and the job that tries unpaid orders again. */
+export function pay(db: any, bank: any, order: number): string {
   if (db.get('SELECT paid FROM orders WHERE id = ?', order).paid) return 'paid already'
   bank.charge(order, `order-${order}`)
   db.run('UPDATE orders SET paid = 1 WHERE id = ?', order)
   return 'paid'
+}
+/** A command of its own, some minutes later. */
+export function writeReceipts(db: any): string {
+  db.run("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL")
+  return 'written'
+}
+/** The page on which a clerk writes the receipt by hand. */
+export function editReceipt(db: any, order: number, text: string): string {
+  db.run('UPDATE orders SET receipt = ? WHERE id = ?', text, order)
+  return 'saved'
 }
 "#

@@ -37,6 +37,7 @@ pub fn Tool.next(t: Tool, plan: str, lang: pathstorm.plan.Lang) -> str {
 pub fn Because.text(b: Because, lang: pathstorm.plan.Lang) -> str {
     match b {
         .PlanHolds => lang.say("the plan was tried and holds, and its code is written", "plan denendi ve tutuyor, kodu da yazıldı"),
+        .PlanChanged => lang.say("the plan has changed since it was tried, so that result counts no more; first run again: pathstorm plan <file>", "plan denendikten sonra değişti, o sonuç artık geçersiz; önce yeniden çalıştır: pathstorm plan <dosya>"),
         .PlanNotTried => lang.say("there is no result yet that says this plan holds; first run: pathstorm plan <file>", "bu planın tuttuğunu söyleyen bir sonuç yok; önce şunu çalıştır: pathstorm plan <dosya>"),
         .OrderAndHarm => lang.say("the order of things decides what comes out, and a mistake does harm", "sonuç işlerin sırasına bağlı ve bir hata zarar verir"),
         .StillOpen => lang.say("after a second reading it is still open, and a mistake could do harm", "ikinci okumadan sonra da belirsiz ve bir hata zarar verebilir"),

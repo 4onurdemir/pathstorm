@@ -1,10 +1,10 @@
-/// What `--init php` writes: a copy of templates/holds/php, so that the program needs no files beside it. A test compares the two.
+/// What `--init php` writes. It stands here so that the program needs no files beside it.
 namespace pathstorm.holds
 
 pub const PHP_PLAY: str = r#"<?php
 /**
  * Plays one order of events on the real code. `pathstorm holds` starts it once per order, in the folder of the old or
- * the new code. As it stands it plays the small example in sample/. Change the three places marked CHANGE, then delete sample/.
+ * the new code. As it stands it plays the small example in sample/. Change the places marked CHANGE, then delete sample/.
  *
  * Laravel: put this at the top of act() and result(), and "vendor" into "carry" of the settings (never a link to it):
  *   require getcwd().'/vendor/autoload.php';
@@ -18,6 +18,11 @@ pub const PHP_PLAY: str = r#"<?php
 error_reporting(E_ALL);
 define('EVIDENCE', getenv('PATHSTORM_EVIDENCE'));
 define('TMP', getenv('PATHSTORM_TMP'));
+define('CALM', getenv('PATHSTORM_CALM') === '1');
+// KIND, AT and WRITER say what to play: WRITER comes right after the write AT, or (dies) the process dies there.
+define('KIND', getenv('PATHSTORM_KIND'));
+define('AT', getenv('PATHSTORM_AT'));
+define('WRITER', getenv('PATHSTORM_WRITER'));
 [$mode, $me, $role, $stopAt] = array_slice($argv, 1) + ['play', '', '', '-'];
 
 function say(string $line): void { file_put_contents(EVIDENCE, $line."\n", FILE_APPEND | LOCK_EX); }
@@ -32,10 +37,11 @@ class Db
     public function run(string $sql, ...$values): void
     {
         $this->pdo->prepare($sql)->execute($values);
-        if (str_starts_with($sql, 'UPDATE orders')) stand('marked');
+        if (str_starts_with($sql, 'UPDATE orders SET paid')) stand('marked');
+        if (str_starts_with($sql, 'UPDATE orders SET receipt')) stand('receipt');
     }
 }
-function fresh_data(): void { (new Db())->pdo->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL); INSERT INTO orders VALUES (1, 0)'); }
+function fresh_data(): void { (new Db())->pdo->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY, paid INTEGER NOT NULL, receipt TEXT); INSERT INTO orders VALUES (1, 0, NULL)'); }
 
 /** Stand-in for the payment service. Like the real one it takes the money once per key. */
 class Bank
@@ -48,23 +54,47 @@ class Bank
     }
 }
 
-// ---- CHANGE 2: call the real entry points; stand('<write id>') right behind each write ----------------------------
+// ---- CHANGE 2: the whole work, one line for each process, in the order in which they run ---------------------------
+// 'writes': ids from the settings, in the order in which this process makes them. Leave no process out because it "comes much later": a worker takes the
+// money, a command delivers hours after it, and in that time the others come. 'again': what really starts when the process has died.
+const WORK = [
+    ['who' => 'checkout', 'writes' => ['charged', 'marked'], 'again' => 'retry-job'],
+    ['who' => 'receipts', 'writes' => ['receipt'], 'again' => 'receipts'],
+];
+
+// ---- CHANGE 3: call the real entry points; stand('<write id>') right behind each write ----------------------------
 function act(string $who): string
 {
     require getcwd().'/pay.php';   // the code under test, never the folder of this file
-    // $who is "checkout" or "retry-job"; in this example both call the same function
-    return pay(new Db(), new Bank(), 1);
+    return match ($who) {
+        'checkout', 'retry-job' => pay(new Db(), new Bank(), 1),   // in this example both call the same function
+        'receipts' => write_receipts(new Db()),
+        'clerk' => edit_receipt(new Db(), 1, 'by hand'),
+    };
 }
 
-// ---- CHANGE 3: read the stored result -----------------------------------------------------------------------------
+// ---- CHANGE 4: read what is stored, freshly, when everything is over ----------------------------------------------
 function result(): bool
 {
     $taken = count(Bank::charges());
     $paid = (new Db())->value('SELECT paid FROM orders');
+    $receipt = (new Db())->value('SELECT receipt FROM orders');
     $broken = $taken > 1;
     say('rule '.($broken ? 'broken' : 'holds')." charges=$taken");
-    say($paid ? 'work finished the order is marked as paid' : 'work stuck the order is not paid');
+    say($paid && $receipt ? 'work finished the order is paid and has a receipt' : "work stuck paid=$paid receipt=$receipt");
+    // Is what WRITER wrote still there? Ask for its own work (the text it typed, the address it changed), not for yours. If it was turned away and
+    // told so: 'theirs refused <what it was told>'.
+    if (KIND === 'second-writer' && !CALM) {
+        if (WRITER === 'clerk') say('theirs '.($receipt === 'by hand' ? 'kept' : 'lost')." the receipt says \"$receipt\"");
+        else say('theirs '.($paid ? 'kept' : 'lost')." paid=$paid");   // whoever pays wants a paid order
+    }
     return $broken;
+}
+
+// ---- CHANGE 5: orders of your own, by their id. The tool makes those of "second-writer" and "dies" itself ---------
+function own(): array
+{
+    return ['comes-twice' => function (): void { run('w1', 'checkout'); run('b', 'checkout'); run('w2', 'receipts'); }];
 }
 
 // ---- The rest can stay --------------------------------------------------------------------------------------------
@@ -86,25 +116,35 @@ function ended($child, float $seconds = 1e9): ?array
     for ($from = microtime(true); microtime(true) - $from < $seconds; usleep(10000)) { $s = proc_get_status($child); if (!$s['running']) return $s; }
     return null;
 }
+function run(string $name, string $who): void { ended(start($name, $who)); }
 function until(string $line, $child): void { while (!said($line) && proc_get_status($child)['running']) usleep(10000); }
-function overlap(string $stop, string $second): void
+
+/** All processes, one after the other, and at the write $at somebody comes in between or the process dies. */
+function story(string $at): void
 {
-    $a = start('a', 'checkout', $stop);
-    until("at a $stop", $a);
-    $b = start('b', $second);
-    if (ended($b, 3) === null) say('waited b');   // otherwise it is done in a fraction of that time
-    touch(TMP.'/go-a');
-    ended($a); ended($b);
+    foreach (WORK as $i => ['who' => $who, 'writes' => $writes, 'again' => $again]) {
+        $name = 'w'.($i + 1);
+        if (!in_array($at, $writes, true)) { run($name, $who); continue; }
+        if (KIND === 'second-writer' && $at === end($writes) && $i + 1 < count(WORK)) {
+            // This process is over and the next one has not begun. Nothing is locked now, for minutes or for days: the moment that is forgotten most.
+            run($name, $who); say("at $name $at"); run('b', WRITER);
+            continue;
+        }
+        $a = start($name, $who, $at);
+        until("at $name $at", $a);
+        if (KIND === 'dies') {
+            proc_terminate($a, 9);
+            if ((ended($a)['termsig'] ?? 0) === 9) say("killed $name SIGKILL");
+            run("$name-again", $again);
+        } else {
+            $b = start('b', WRITER);
+            // Done in a fraction of that time, unless it waits for a lock. Waiting is an answer as well: then it cannot come in between here.
+            if (ended($b, 3) === null) say('waited b');
+            touch(TMP."/go-$name");
+            ended($a); ended($b);
+        }
+    }
 }
-function dies(string $stop): void
-{
-    $a = start('a', 'checkout', $stop);
-    until("at a $stop", $a);
-    proc_terminate($a, 9);
-    if ((ended($a)['termsig'] ?? 0) === 9) say('killed a SIGKILL');
-    ended(start('a2', 'retry-job'));   // what really starts again in your program
-}
-function once(): void { ended(start('a', 'checkout')); }
 
 if ($mode === 'act') {
     say("begin $me $role");
@@ -113,18 +153,16 @@ if ($mode === 'act') {
     exit(0);
 }
 fresh_data();
-if (getenv('PATHSTORM_CALM') === '1') once();
-else match (getenv('PATHSTORM_CASE')) {
-    'two-clicks' => overlap('charged', 'checkout'),
-    'job-meets-click' => overlap('charged', 'retry-job'),
-    'dies-charged' => dies('charged'),
-    'dies-marked' => dies('marked'),
-    'comes-twice' => [once(), ended(start('b', 'checkout'))],
-};
+$case = (string) getenv('PATHSTORM_CASE');
+if (CALM) story('');
+elseif (isset(own()[$case])) own()[$case]();
+elseif (in_array(KIND, ['second-writer', 'dies'], true)) story(AT);
+else throw new Exception("no play for $case");
 exit(result() ? 1 : 0);
 "#
 
 pub const PHP_OLD: str = r#"<?php
+/** The pay button, and the job that tries unpaid orders again. */
 function pay($db, $bank, int $order): string
 {
     if ($db->value('SELECT paid FROM orders WHERE id = ?', $order)) return 'paid already';
@@ -132,9 +170,22 @@ function pay($db, $bank, int $order): string
     $db->run('UPDATE orders SET paid = 1 WHERE id = ?', $order);
     return 'paid';
 }
+/** A command of its own, some minutes later. */
+function write_receipts($db): string
+{
+    $db->run("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL");
+    return 'written';
+}
+/** The page on which a clerk writes the receipt by hand. */
+function edit_receipt($db, int $order, string $text): string
+{
+    $db->run('UPDATE orders SET receipt = ? WHERE id = ?', $text, $order);
+    return 'saved';
+}
 "#
 
 pub const PHP_NEW: str = r#"<?php
+/** The pay button, and the job that tries unpaid orders again. */
 function pay($db, $bank, int $order): string
 {
     if ($db->value('SELECT paid FROM orders WHERE id = ?', $order)) return 'paid already';
@@ -142,9 +193,21 @@ function pay($db, $bank, int $order): string
     $db->run('UPDATE orders SET paid = 1 WHERE id = ?', $order);
     return 'paid';
 }
+/** A command of its own, some minutes later. */
+function write_receipts($db): string
+{
+    $db->run("UPDATE orders SET receipt = 'Thank you' WHERE paid = 1 AND receipt IS NULL");
+    return 'written';
+}
+/** The page on which a clerk writes the receipt by hand. */
+function edit_receipt($db, int $order, string $text): string
+{
+    $db->run('UPDATE orders SET receipt = ? WHERE id = ?', $text, $order);
+    return 'saved';
+}
 "#
 
-/// templates/holds/settings.json
+/// The settings file for all languages; the marks in capital letters are filled in.
 pub const SETTINGS_PATTERN: str = r#"{
   "sample": true,
   "mustNotHappen": "One order is charged twice.",
@@ -156,17 +219,16 @@ pub const SETTINGS_PATTERN: str = r#"{
   "data": ["charge"],
   "writes": [
     { "id": "charged", "at": "pay.EXT:CHARGE", "what": "the payment service takes the money" },
-    { "id": "marked", "at": "pay.EXT:MARK", "what": "the order is marked as paid" }
+    { "id": "marked", "at": "pay.EXT:MARK", "what": "the order is marked as paid" },
+    { "id": "receipt", "at": "pay.EXT:RECEIPT", "what": "a command of its own writes the receipt, minutes later" }
   ],
   "writers": [
     { "id": "checkout", "at": "pay.EXT:PAY", "what": "the pay button" },
-    { "id": "retry-job", "at": "pay.EXT:PAY", "what": "the job that tries unpaid orders again" }
+    { "id": "retry-job", "at": "pay.EXT:PAY", "what": "the job that tries unpaid orders again" },
+    { "id": "clerk", "at": "pay.EXT:EDIT", "what": "somebody writes the receipt by hand" }
   ],
   "breaking": { "id": "two-clicks", "kind": "second-writer", "at": "charged", "writer": "checkout", "steps": ["The first click takes the money", "A second click pays the same order", "The first click goes on"] },
   "neighbours": [
-    { "id": "job-meets-click", "kind": "second-writer", "at": "charged", "writer": "retry-job", "steps": ["A click takes the money", "The retry job picks up the same order", "The click goes on"] },
-    { "id": "dies-charged", "kind": "dies", "at": "charged", "steps": ["The money is taken, then the program dies", "The retry job starts again"] },
-    { "id": "dies-marked", "kind": "dies", "at": "marked", "steps": ["The order is marked, then the program dies", "The retry job starts again"] },
     { "id": "comes-twice", "kind": "twice", "steps": ["The order is paid", "The same request comes once more"] }
   ],
   "notPossible": {

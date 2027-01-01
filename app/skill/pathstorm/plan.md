@@ -31,13 +31,15 @@
 }
 ```
 
+The example is cut short, so it gets HOLE: no step leads to `Asked`, and no entry says what the worker does with an open or a paid order. `pathstorm plan --init` writes the whole of it, with the bank as a fact of its own. "Nobody would notice if AC2 were missing" means that a promise is missing, such as "in the end no payment is asked for and unpaid".
+
 - **`status`**: when the entry applies. A value, a list of values, `{ "not": ... }`, or `{ "as": "other" }` (the same as another fact now).
 - **`next`**: what changes. A value, `{ "as": "other" }`, or `{ "after": "taken" }` (the value after the present one). In notes also `{ "said": "part" }`.
 - **Every situation needs an entry**, also "nothing happens" (an entry without `response` and `next`). That is how the tool finds what the plan forgot. Do not fill holes with "nothing happens" to make them go away; ask whether that is what the plan says.
-- **`others`**: changes outside the product without a criterion of their own. On a step of the product: what follows outside from its answer, such as a bank that remembers the key.
+- **`others`**: changes outside the product without a criterion of their own. On a step of the product: what follows outside from its answer, such as a bank that remembers the key. Name what goes out as the answer of that step. The tool dies between the two either way.
 - **`dies`**: `forgets` lists the facts that live only in memory. Rows, files and what others know are not forgotten. `{ "cannot": "reason" }` only if the process really cannot stop halfway.
 - **An answer and a write in one entry** are two moments. The tool dies in between, both ways round. `"first": "answer"` or `"write"` says which one the code does first; `"together": "reason"` says that nothing can come in between, for example one database transaction without anybody outside.
-- **`source`**: the number and the line in `plan.md`. The tool checks both.
+- **`source`**: the number and the line in `plan.md`. The tool checks both. Each sentence begins with a number of its own (`- **AC5** ...`), and no number begins two sentences. The result lists the numbers it saw; compare that list with the plan.
 - **`words`**: names for people, in the user's language. Results are read by the user.
 
 ## Questions before you trust HOLDS

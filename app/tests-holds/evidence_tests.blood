@@ -2,7 +2,7 @@
 namespace pathstorm.holds
 
 priv fn an_order(kind: Kind) -> Order {
-    Order { id: "x", kind, steps: ["plays"], at: .Some("w"), writer: .Some("cron"), attempts: 2, hold: .None, written: .Null }
+    Order { id: "x", kind, steps: ["plays"], at: .Some("w"), writer: .Some("cron"), attempts: 2, hold: .None, may_lose: .None, made: false, written: .Null }
 }
 priv fn ended(code: u8) -> Finished { Finished { code: .Some(code), signal: .None, late: false, text: "" } }
 /// For each kind a run in which the disturbance took place.
@@ -18,19 +18,21 @@ priv fn good_run(kind: Kind) -> Vec<str> {
     }
 }
 priv fn with_end(run: Vec<str>) -> Vec<str> { let all = run.clone(); all.push("rule holds n=1"); all.push("work finished done"); all }
+/// The same with a word about whoever came in between, where one is asked for.
+priv fn whole(kind: Kind, run: Vec<str>) -> Vec<str> { let all = with_end(run); if kind == .SecondWriter { all.push("theirs kept its row") }; all }
 priv fn state_of(kind: Kind, lines: Vec<str>) -> State { judge(an_order(kind), ended(0), lines, false).state }
 priv fn why_of(kind: Kind, lines: Vec<str>) -> str { std.text.join((judge(an_order(kind), ended(0), lines, false).why ?? .Hung).key(), ":") }
 
 test "every kind has a run that counts, and not without each of its events" {
     for kind in KINDS {
         let run = good_run(kind)
-        assert state_of(kind, with_end(run)) == .Holds
+        assert state_of(kind, whole(kind, run)) == .Holds
         for i in 0..run.len() {
             let (verb, _) = split_word(run[i])
             if !(verb is "at" | "killed" | "expired" | "arrived" | "exhausted" | "left" | "waited") { continue }
             let less = run.clone()
             let _ = less.remove(i)?
-            assert state_of(kind, with_end(less)) != .Holds
+            assert state_of(kind, whole(kind, less)) != .Holds
         }
     }
 }
@@ -90,4 +92,58 @@ test "the other one has to get somewhere while the first stands still" {
 test "lines that say nothing are named" {
     for line in ["hello", "begin a", "expired", "rule maybe x", "work lost x", "left somehow x", "end a one\u{2028}two"] { assert why_of(.Twice, [line.clone()]) == "badLine:$line" }
     assert state_of(.Twice, with_end(["begin   a \t job", "end a ok", "begin b job", "end b ok"])) == .Holds
+}
+
+/// A second writer came in between; `theirs`: what the test says about its work.
+priv fn beside(theirs: Vec<str>) -> Vec<str> { let all = with_end(good_run(.SecondWriter)); all.append_cloned(theirs); all }
+test "whoever came in between: its work is there, it was turned away, or it lost what it wrote" {
+    assert state_of(.SecondWriter, beside(["theirs kept the text of the editor"])) == .Holds
+    assert state_of(.SecondWriter, beside(["theirs refused told to wait"])) == .Holds
+    let gone = beside(["theirs lost the text of the editor"])
+    assert state_of(.SecondWriter, gone) == .Lost && why_of(.SecondWriter, gone) == "theirsLost:cron"
+    // Red or green: the line counts, not the colour.
+    assert judge(an_order(.SecondWriter), ended(1), gone, false).state == .Lost
+    let both = good_run(.SecondWriter)
+    both.append_move(["rule broken n=2", "theirs lost x", "work stuck x"])
+    assert judge(an_order(.SecondWriter), ended(1), both, false).state == .Broken
+}
+test "a test that does not say what became of the other one's work has not looked" {
+    let silent = beside([])
+    assert state_of(.SecondWriter, silent) == .NoVerdict && why_of(.SecondWriter, silent) == "noTheirs:cron"
+    // What broke is never hidden behind a missing line.
+    let broken = good_run(.SecondWriter)
+    broken.push("rule broken n=2")
+    assert judge(an_order(.SecondWriter), ended(1), broken, false).state == .Broken
+    let allowed = Order { may_lose: .Some("a cancel replaces the payment"), ..an_order(.SecondWriter) }
+    assert judge(allowed, ended(0), silent, false).state == .Holds && judge(allowed, ended(0), beside(["theirs lost x"]), false).state == .Holds
+}
+test "the other orders need no such line, but one that says lost counts" {
+    for kind in KINDS { if kind != .SecondWriter { assert state_of(kind, with_end(good_run(kind))) == .Holds } }
+    let late = with_end(good_run(.Late))
+    late.push("theirs lost the order is paid again after the cancel")
+    assert state_of(.Late, late) == .Lost && why_of(.Late, late) == "theirsLost:"
+}
+test "the other one's work is looked at when all is over, and not in the control run" {
+    let early = good_run(.SecondWriter)
+    early.insert(4, "theirs kept x")?
+    assert why_of(.SecondWriter, with_end(early)) == "ruleTooEarly"
+    assert judge(an_order(.SecondWriter), ended(0), with_end(["begin a web", "end a ok", "theirs lost nobody wrote"]), true).state == .Holds
+    assert why_of(.SecondWriter, beside(["theirs somehow x"])) == "badLine:theirs somehow x" && why_of(.SecondWriter, beside(["theirs kept"])) == "badLine:theirs kept"
+}
+
+/// The same, and the lines at the end that every second writer needs.
+priv fn why_between(run: Vec<str>) -> str { let all = with_end(run); all.push("theirs kept x"); why_of(.SecondWriter, all) }
+test "between two processes: the first has ended, the other one comes, and then the work goes on" {
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin w1 worker", "end w1 ok", "at w1 w", "begin b cron", "end b ok", "begin w2 command", "end w2 ok"])) == .Holds
+    // Nothing came after the other one, so nobody can say that it came in between.
+    assert why_between(["begin w1 worker", "end w1 ok", "at w1 w", "begin b cron", "end b ok"]) == "noOverlap"
+    assert why_between(["begin w1 worker", "end w1 ok", "at w1 w", "begin w2 command", "end w2 ok", "begin b cron", "end b ok"]) == "noOverlap"
+    // It was there before the write.
+    assert why_between(["begin w1 worker", "begin b cron", "end b ok", "end w1 ok", "at w1 w", "begin w2 command", "end w2 ok"]) == "noOverlap"
+    // The first was let go too early: when the other one came, the next write may have been done already. What follows later does not help.
+    assert why_between(["begin w1 worker", "at w1 w", "end w1 ok", "begin b cron", "end b ok", "begin w2 command", "end w2 ok"]) == "noOverlap"
+}
+test "one that has to wait for a lock has been tried" {
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin a web", "at a w", "begin b cron", "waited b", "end a ok", "end b ok"])) == .Holds
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin a web", "at a w", "begin b cron", "waited b", "end a ok", "end b locked"])) == .Holds
 }

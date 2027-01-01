@@ -3,7 +3,9 @@ namespace pathstorm.holds
 
 /// `again`: the command that plays all orders again.
 pub fn Report.text(r: Report, s: Settings, l: Lang, again: str) -> str {
-    let out: Vec<str> = [r.verdict.text(l), "${say(l, "Must not happen", "Ne olmamalı")}: ${s.must_not_happen}"]
+    let out: Vec<str> = [r.verdict.text(count_of(r.table), l)]
+    out.append_move(r.missed_text(s, l))
+    out.push("${say(l, "Must not happen", "Ne olmamalı")}: ${s.must_not_happen}")
     out.append_move(r.notes(l))
     out.push("")
     if r.shortest is .Some(t) { out.append_move(shortest_text(t, l, again, t.order.id == s.breaking.id)) }
@@ -16,9 +18,12 @@ pub fn Report.text(r: Report, s: Settings, l: Lang, again: str) -> str {
     out.push("- ${Code.Old.text(l)} (${s.old}): ${(r.breaking.old.clone() ?? nothing()).text(l)}")
     out.push("- ${Code.New.text(l)} (${s.new}): ${r.breaking.new.text(l)}")
     out.push("")
-    out.push(say(l, "Neighbouring orders on the new code:", "Yeni kodda komşu sıralar:"))
-    if r.neighbours.is_empty() { out.push(say(l, "- none given", "- verilmemiş")) }
-    for t in r.neighbours {
+    out.append_move(r.table_text(l))
+    out.push(say(l, "Other orders on the new code:", "Yeni kodda öteki sıralar:"))
+    // What the tool made and simply holds stands in the table.
+    let own = r.neighbours.filter { t => !t.order.made || t.new.state != .Holds }
+    if own.is_empty() { out.push(say(l, "- none", "- yok")) }
+    for t in own {
         let before = if t.new.state == .StuckBefore { say(l, ". Was already so in the old code, so it is not counted against the fix", ". Eski kodda da böyleydi, düzeltmenin aleyhine sayılmadı") } else { "" }
         out.push("- ${t.order.id}, ${s.what_text(t.order.covers(), l)}: ${t.new.text(l)}$before")
     }
@@ -45,17 +50,84 @@ pub fn claim(l: Lang) -> str {
         "Bu sonuç yalnız yukarıdaki sıralar için ve bu bilgisayarda geçerlidir. Kanıt satırlarını testin kendisi yazar, bu yüzden testi de okuyun. Kodun doğru olduğunu söylemez.")
 }
 
+/// What nobody has seen yet, before anything else: it is where the next bug sits.
+fn Report.missed_text(r: Report, s: Settings, l: Lang) -> Vec<str> {
+    let n = count_of(r.table)
+    let out: Vec<str> = []
+    if r.verdict != .Held { out.push(say(l, "${n.tried} of ${n.of} encounters were tried: somebody else writes, or the process dies, right after one of the writes.", "${n.of} karşılaşmadan ${n.tried} tanesi denendi: bir yazmanın hemen ardından başka biri yazıyor ya da süreç ölüyor.")) }
+    if n.out > 0 { out.push(say(l, "${n.out} more cannot happen, says the author of the test, and gives the reasons below.", "${n.out} tanesi daha olamaz diyor testi yazan; gerekçeleri aşağıda.")) }
+    if n.tried == n.of { return out }
+    out.push(say(l, "Nobody has seen what happens when one of these comes:", "Şunlardan biri gelince ne olduğunu kimse görmedi:"))
+    for w in s.writes {
+        let who = [ if c.who == "dies" { say(l, "the process dies", "sürecin ölmesi") } else { c.who.clone() } for c in r.table if c.at == w.id && c.met == .Missed ]
+        if !who.is_empty() { out.push(say(l, "- right after \"${w.id}\" (${w.what}): ${std.text.join(who, ", ")}", "- \"${w.id}\" (${w.what}) hemen ardından: ${std.text.join(who, ", ")}")) }
+    }
+    out
+}
+/// Who comes in between from above to below, the writes from left to right.
+fn Report.table_text(r: Report, l: Lang) -> Vec<str> {
+    let writes: Vec<str> = []
+    let whos: Vec<str> = []
+    for c in r.table { if !writes.contains(c.at) { writes.push(c.at.clone()) }; if !whos.contains(c.who) { whos.push(c.who.clone()) } }
+    let rows: Vec<Vec<str>> = [[""]]
+    for w in writes { rows[0].push(w.clone()) }
+    for who in whos {
+        let row: Vec<str> = [if who == "dies" { say(l, "the process dies", "süreç ölüyor") } else { who.clone() }]
+        for c in r.table { if c.who == who { row.push(c.text(l)) } }
+        rows.push(row)
+    }
+    let out: Vec<str> = [say(l, "Encounters on the new code, right after each write:", "Yeni kodda karşılaşmalar, her yazmanın hemen ardından:")]
+    for row in rows {
+        let line = " "
+        for i in 0..row.len() {
+            let wide = 0u64
+            for other in rows { wide = std.num.max(wide, length(other[i])) }
+            line.push(" ${row[i]}${std.text.repeat(" ", wide - length(row[i]) + 1)}")
+        }
+        out.push(std.text.trim_end(line))
+    }
+    out.push("")
+    out
+}
+/// One word for a cell.
+fn Cell.text(c: Cell, l: Lang) -> str {
+    match c.met {
+        .RuledOut => say(l, "cannot happen", "olamaz"),
+        .Missed => say(l, "NOT TRIED", "DENENMEDİ"),
+        .Tried => match c.state {
+            .Broken => say(l, "BROKEN", "BOZULDU"),
+            .Lost => say(l, "LOST WORK", "İŞ KAYBOLDU"),
+            .Stuck => say(l, "STUCK", "ORTADA KALDI"),
+            .StuckBefore => say(l, "stuck before", "eskiden de ortada"),
+            _ => say(l, "holds", "tuttu"),
+        },
+    }
+}
+
 priv fn ids_of(all: Vec<Tried>) -> str { std.text.join([ t.order.id.clone() for t in all ], ", ") }
 /// Did the fix leave it as it was, or did the fix make it?
 fn Report.notes(r: Report, l: Lang) -> Vec<str> {
     let out: Vec<str> = []
     let before = r.neighbours.filter { t => t.new.state == .StuckBefore }
     let bad = r.neighbours.filter { t => is_bad(t.new.state) }
-    let was = bad.filter { t => t.old is .Some(o) && (o.state == .Broken || o.state == t.new.state) }
+    let was = bad.filter { t => t.old is .Some(o) && is_bad(o.state) && rank(o.state) <= rank(t.new.state) }
     let fresh = bad.filter { t => t.old is .Some(o) && o.state == .Holds }
     if !before.is_empty() { out.push(say(l, "NOTE: the rule holds, but work is still left with nobody in: ${ids_of(before)}. The old code did the same, so this is not counted against the fix.", "DİKKAT: kural tutuyor ama şu sırada iş hâlâ ortada kalıyor: ${ids_of(before)}. Eski kod da aynısını yapıyordu, bu yüzden düzeltmenin aleyhine sayılmadı.")) }
+    let played: Vec<Tried> = [r.breaking.clone()]
+    played.append_cloned(bad)
+    let lost = played.filter { t => t.new.state == .Lost }
+    for w in writers_of(lost) {
+        let ids = ids_of(lost.filter { t => t.order.writer == .Some(w.clone()) })
+        out.push(say(l, "The rule holds, but $w lost what it wrote: $ids", "Kural tutuyor ama $w yazdığını kaybetti: $ids"))
+    }
     if !was.is_empty() { out.push(say(l, "Went wrong on the old code too, and the fix does not close it: ${ids_of(was)}", "Eski kodda da bozuktu, düzeltme bunu kapatmıyor: ${ids_of(was)}")) }
     if !fresh.is_empty() { out.push(say(l, "Held on the old code, and goes wrong since the fix: ${ids_of(fresh)}", "Eski kodda sorunsuzdu, düzeltmeyle bozuldu: ${ids_of(fresh)}")) }
+    out
+}
+/// Everybody who came in between in one of these, once.
+priv fn writers_of(all: Vec<Tried>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in all { if t.order.writer is .Some(w) && !out.contains(w) { out.push(w.clone()) } }
     out
 }
 priv fn shortest_text(t: Tried, l: Lang, again: str, reported: bool) -> Vec<str> {
@@ -69,19 +141,19 @@ priv fn shortest_text(t: Tried, l: Lang, again: str, reported: bool) -> Vec<str>
     out.push("")
     out
 }
-/// "dies:charged (dies and starts again @ src/pay.mjs:4)"
+/// "dies@charged (dies and starts again right after src/pay.mjs:4)"
 fn Settings.what_text(s: Settings, what: str, l: Lang) -> str {
-    let parts = what.split(":")
-    let kind = Kind.from_name(parts[0]) ?? .Twice
-    if parts.len() < 2 { return "$what (${kind.text(l)})" }
-    let place = s.places().find { p => p.id == parts[1] }
-    "$what (${kind.text(l)} @ ${if place is .Some(p) { p.at.clone() } else { parts[1].clone() }})"
+    let .Some((who, at)) = sides_of(what) else {
+        // "second-writer:cancel" comes from settings of version 0.5 and before.
+        let kind = Kind.from_name(what.split(":")[0]) ?? .Twice
+        return "$what (${kind.text(l)})"
+    }
+    let write = s.writes.find { w => w.id == at }
+    let line = if write is .Some(w) { w.at.clone() } else { at }
+    let kind: Kind = if who == "dies" { .Dies } else { .SecondWriter }
+    say(l, "$what (${kind.text(l)}, right after $line)", "$what (${kind.text(l)}, $line satırının hemen ardından)")
 }
 fn Gap.text(g: Gap, s: Settings, l: Lang) -> str {
-    if !g.points.is_empty() {
-        let points = std.text.join(g.points, ", ")
-        return say(l, "${g.what} came in between only at some points, not at: $points", "${g.what} araya yalnız bazı noktalarda girdi, şuralarda girmedi: $points")
-    }
     let parts: Vec<str> = []
     if g.failed is .Some(t) { parts.push(say(l, "\"${t.order.id}\" was run but does not count: ${t.new.text(l)}", "\"${t.order.id}\" koşuldu ama sayılmaz: ${t.new.text(l)}")) }
     if g.reason is .Some(why) { parts.push(why.clone()) }
@@ -89,13 +161,25 @@ fn Gap.text(g: Gap, s: Settings, l: Lang) -> str {
     "${s.what_text(g.what, l)}: ${std.text.join(parts, "; ")}"
 }
 fn Report.ruled_out(r: Report, s: Settings, l: Lang) -> Vec<str> {
-    if s.not_possible.is_empty() { return [] }
+    let orders: Vec<Order> = [s.breaking.clone()]
+    orders.append_cloned(s.neighbours)
+    let may_lose = orders.filter { o => o.may_lose.is_some() && reason_in(s.may_lose, o.covers()) is .None }
+    if s.not_possible.is_empty() && s.not_writers.is_empty() && may_lose.is_empty() && s.may_lose.is_empty() && !s.writes.any({ w => w.together.is_some() }) { return [] }
     let out: Vec<str> = [say(l, "Ruled out by the author of the test; this tool did not check it:", "Testi yazan \"olamaz\" dedi; araç bunu denetlemedi:")]
     for b in s.not_possible {
         let again = if reason_in(r.doubts, b.name) is .Some(at) { say(l, " (LOOK AGAIN: $at seems to speak of it)", " (YENİDEN BAK: $at bundan söz ediyor gibi)") } else { "" }
         out.push("- ${s.what_text(b.name, l)}: ${b.why}$again")
     }
+    for w in s.writes {
+        let why = w.together.clone() ?? { continue }
+        out.push(say(l, "- nobody right after \"${w.id}\": $why", "- \"${w.id}\" ardından kimse: $why"))
+    }
     for b in s.not_writers { out.push("- ${b.name}: ${b.why}") }
+    for b in s.may_lose { out.push(say(l, "- ${b.name} may lose what it wrote: ${b.why}", "- ${b.name} yazdığını kaybedebilir: ${b.why}")) }
+    for o in may_lose {
+        let why = o.may_lose.clone() ?? ""
+        out.push(say(l, "- ${o.id}: whoever comes in between may lose what it wrote: $why", "- ${o.id}: araya giren, yazdığını kaybedebilir: $why"))
+    }
     out.push("")
     out
 }

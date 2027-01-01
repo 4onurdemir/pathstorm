@@ -185,8 +185,14 @@ pub struct Look {
     priv stuck_steps: Vec<u64> = []
     priv stuck_lines: Vec<u64> = []
     priv joined: Vec<Joined> = []
-    /// A silent step of the product that changes facts in a process that can die, and a line of the notes that writes there.
-    priv silent: Vec<(u64, u64)> = []
+    /// The silent steps that change facts in a process that can die, and where a line of the notes writes. Did something go out there?
+    priv silent: Vec<u64> = []
+    /// Such a step of others, and a line of a promise that breaks if the process dies there before the write.
+    priv lost: Vec<(u64, u64)> = []
+    /// A step that writes several facts in one moment, and the lines of the promises that break if a death can come between them.
+    priv torn: Vec<(u64, Vec<u64>)> = []
+    /// A step of others, the entry that makes it stop, and the fact that has come to the end of its list.
+    priv ends: Vec<(u64, u64, u64)> = []
 }
 pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
     let l = Look { used: [false for _ in n.rules] }
@@ -196,13 +202,17 @@ pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
             let table = p.tables[step]
             let place = w.to(n, table, id, 0)
             let now = w.whole.at(id).to_vec()
-            if place == .Cut && !l.stuck_steps.contains(step) && !w.tables[table].stops_others(n, now) { l.stuck_steps.push(step) }
+            if place == .Cut {
+                // A step of others may stop by itself, and that is a choice of the plan. The product never just does nothing.
+                let others_stop = !n.product[step] && w.tables[table].stops_others(n, now)
+                if others_stop { w.tables[table].stops_at(n, now, step, mut l.ends) } else if !l.stuck_steps.contains(step) { l.stuck_steps.push(step) }
+            }
             if place is .To(_) { w.look_at_step(n, id, step, table, now, mut l) }
             let .Goes(d) = w.deed(n, table, w.facts_of[id]) else { continue }
             if place is .To(_) {
                 w.stuck_at(n, id, step, d.reply, mut l)
-                if n.forgets.is_some() && n.product[step] && w.replies.at(d.reply)[0] == SILENT && d.after != w.facts_of[id] {
-                    for line in w.writers(n, id, step, d.reply) { if !l.silent.contains((step, line)) { l.silent.push((step, line)) } }
+                if n.forgets.is_some() && w.replies.at(d.reply)[0] == SILENT && d.after != w.facts_of[id] {
+                    if !l.silent.contains(step) && !w.writers(n, id, step, d.reply).is_empty() { l.silent.push(step) }
                 }
             }
             if w.to(n, table, id, 2) is .To(_) { w.stuck_at(n, id, step, SILENT, mut l) }
@@ -216,6 +226,12 @@ pub fn World.look(mut w: World, n: Numbers, p: Product, r: Walk) -> Look {
 /// Does an entry of `others` ask for the value after the last one here? Then others stop by themselves, and that is a choice of the plan.
 priv fn asks_too_much(n: Numbers, r: Rule, now: [u64]) -> bool { r.next.any({ g => value_of(now, g.give, n.slots[g.slot]).is_none() }) }
 pub fn Table.stops_others(t: Table, n: Numbers, now: [u64]) -> bool { t.rules.any({ r => r.criterion.is_none() && fits(now, r.status) && asks_too_much(n, r, now) }) }
+pub fn Table.stops_at(t: Table, n: Numbers, now: [u64], step: u64, mut ends: Vec<(u64, u64, u64)>) {
+    for r in t.rules {
+        if r.criterion.is_some() || !fits(now, r.status) { continue }
+        for g in r.next { if g.give is .After(slot) && value_of(now, g.give, n.slots[g.slot]).is_none() && !ends.contains((step, r.id, slot)) { ends.push((step, r.id, slot)) } }
+    }
+}
 /// Looks at the entries of a step that happens here.
 priv fn World.look_at_step(w: World, n: Numbers, id: u64, step: u64, table: u64, now: Vec<u64>, mut l: Look) {
     let rules: Vec<u64> = []

@@ -8,3 +8,28 @@ fn holds_try(settings: str, only: Vec<str>, init: Option<str>, lang: pathstorm.p
     let done = pathstorm.holds.holds_command(args, ".", if lang == .Tr { "tr" } else { "en" })
     Outcome { code: done.code, text: done.text, json: done.json }
 }
+
+/// A result of `holds` as it may be shown today: with one of its files changed it says so, and there is no verdict any more. Other results stay as they are.
+fn holds_today(move stored: Stored, project: Project) -> Stored needs { std.sys.Fs } {
+    if stored.kind != "holds" { return stored }
+    let record = field_in(stored.result, "settings").is_object()
+    let inner = if record { field_in(stored.result, "result") } else { stored.result.clone() }
+    let note = if pathstorm.holds.stamps_in(inner) is .Some(stamps) {
+        let changed = std.text.join(pathstorm.holds.changed_since(project.root, stamps), ", ")
+        if changed.is_empty() { return stored }
+        both("Changed or gone since this result was made: $changed. It counts no more; run holds again.", "Bu sonuçtan sonra değişen ya da silinen: $changed. Artık geçerli değil; holds komutunu yeniden çalıştır.")
+    } else {
+        both("An older version made this result. Nobody can tell whether the code is still the same; run holds again.", "Bu sonucu eski bir sürüm yazdı. Kod hâlâ aynı mı, kimse bilemez; holds komutunu yeniden çalıştır.")
+    }
+    let reasons: Vec<str> = [note]
+    for r in list_in(inner, "reasons") { reasons.push(r.encode()) }
+    let now = with_member(with_member(inner, "verdict", "\"unknown\""), "reasons", array(reasons))
+    Stored { result: if record { with_member(stored.result, "result", now.encode()) } else { now }, ..move stored }
+}
+/// A sentence in both languages, as JSON.
+fn both(en: str, tr: str) -> str { let w = Writing.new(); w.text("en", en); w.text("tr", tr); w.done() }
+fn with_member(v: std.json.Value, key: str, raw: str) -> std.json.Value {
+    let out = Writing.new()
+    for m in members_of(v) { if m.0 == key { out.raw(key, raw) } else { out.raw(m.0, m.1.encode()) } }
+    std.json.Value.parse(out.done()) ?? .Null
+}

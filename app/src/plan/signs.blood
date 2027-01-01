@@ -1,0 +1,218 @@
+/// Which numbered sentences stand in a plan in words? People write them in many ways, and one that is not seen would never be missed.
+namespace pathstorm.plan
+
+/// How a number stands in its line. `Begins`: a sentence begins with it. `Bold`: it stands somewhere in the line, in bold letters, or the line begins with it
+/// like any other word. That counts only if nothing else has this number. `Mentioned`: anything else, also in code and in remarks.
+@derive(Copy, Eq)
+priv enum Standing { Begins, Bold, Mentioned }
+/// `number`: as `AC5`, however it is written. `words`: how many words come after it in its line.
+priv struct Sign { priv number: str, priv line: u64, priv standing: Standing, priv words: u64 }
+
+/// A line as the codes of its letters, and where the reading stands.
+pub struct Codes { priv codes: Vec<u32>, priv at: u64 }
+priv fn codes_of(line: str) -> Codes { let codes: Vec<u32> = []; for c in line.chars() { let code: u32 = c; codes.push(code) }; Codes { codes, at: 0 } }
+pub fn Codes.code(r: Codes, ahead: u64) -> u32 { if r.at + ahead < r.codes.len() { r.codes[r.at + ahead] } else { 0 } }
+pub fn Codes.sees(r: Codes, text: str) -> bool {
+    let i: u64 = 0
+    for c in text.chars() { let code: u32 = c; if r.code(i) != code { return false }; i += 1 }
+    true
+}
+pub fn Codes.rest(r: Codes) -> str { let text = ""; for i in r.at..r.codes.len() { std.text.push_scalar(mut text, r.codes[i]) }; text }
+
+priv fn is_digit(c: u32) -> bool { c >= 48 && c <= 57 }
+priv fn is_big_letter(c: u32) -> bool { c >= 65 && c <= 90 }
+priv fn is_blank(c: u32) -> bool { c == 32 || c == 9 || c == 13 || c == 0xa0 }
+/// Signs that are no letters although they are no ASCII: dashes, quotes, bullets, arrows, pictures, and the marks of other scripts for "." and ":".
+priv fn is_sign_far_away(c: u32) -> bool { c >= 0x80 && c < 0xc0 || c >= 0x2000 && c < 0x2c00 || c >= 0x3000 && c < 0x3040 || c >= 0xfe00 && c < 0xfe10 || c == 0xfeff || c >= 0xff00 && c < 0xff10 || c >= 0xff1a && c < 0xff21 || c >= 0x1f000 }
+priv fn is_word_code(c: u32) -> bool { is_digit(c) || is_big_letter(c) || c >= 97 && c <= 122 || c >= 0x80 && !is_sign_far_away(c) }
+
+/// The tags that people put around a number.
+priv const TAGS: Vec<str> = ["<b>", "</b>", "<strong>", "</strong>", "<em>", "</em>", "<i>", "</i>", "<li>", "<p>", "<code>", "</code>", "<td>", "</td>", "<tr>"]
+/// Goes over everything that only decorates: signs of a list, a quote, a heading, a table or a task, brackets, quotes, tags, and the number of a list. True: there was something else than blanks.
+pub fn Codes.decoration(mut r: Codes) -> bool {
+    let seen = false
+    while r.at < r.codes.len() {
+        let c = r.code(0)
+        if is_blank(c) { r.at += 1; continue }
+        let tag = TAGS.find({ t => r.sees(t) })
+        if tag is .Some(t) { r.at += t.len(); seen = true; continue }
+        // "[x]" of a list of tasks.
+        if c == 91 && r.code(2) == 93 && (r.code(1) == 120 || r.code(1) == 88) { r.at += 3; seen = true; continue }
+        if c < 0x80 && "#>|*_+-`~\"'()[]".contains(std.text.from_scalar(c)) || is_sign_far_away(c) { r.at += 1; seen = true; continue }
+        // "12." and "3)"
+        let n: u64 = 0
+        while is_digit(r.code(n)) { n += 1 }
+        if n > 0 && (r.code(n) == 46 || r.code(n) == 41) && is_blank(r.code(n + 1)) { r.at += n + 1; seen = true; continue }
+        break
+    }
+    seen
+}
+/// A number that begins here, such as `AC5`, `AC 5`, `p-4`, `U#12`, `AC1.2` or `AC7a`, as `AC5`. It goes over it. `.None`: there is none, and nothing was gone over.
+pub fn Codes.number(mut r: Codes) -> Option<str> {
+    let n: u64 = 0
+    let letters = ""
+    while letters.len() < 5 && (is_big_letter(r.code(n)) || r.code(n) >= 97 && r.code(n) <= 122) { std.text.push_scalar(mut letters, r.code(n)); n += 1 }
+    let prefix = std.text.ascii_upper_str(letters)
+    // Small letters only for the two that every plan uses.
+    if letters == "" || letters.len() > 4 || letters != prefix && prefix != "AC" && prefix != "P" { return .None }
+    if !is_digit(r.code(n)) && ("-_#".contains(std.text.from_scalar(std.num.max(r.code(n), 1))) || is_blank(r.code(n)) && (prefix == "AC" || prefix == "P")) { n += 1 }
+    if !is_digit(r.code(n)) { return .None }
+    while is_digit(r.code(n)) || r.code(n) == 46 && is_digit(r.code(n + 1)) { std.text.push_scalar(mut prefix, r.code(n)); n += 1 }
+    if r.code(n) >= 97 && r.code(n) <= 122 && !is_word_code(r.code(n + 1)) { std.text.push_scalar(mut prefix, r.code(n)); n += 1 }
+    if is_word_code(r.code(n)) { return .None }
+    r.at += n
+    .Some(prefix)
+}
+/// The capital letters of `AC5`. Empty: it is no such number.
+priv fn letters_of(number: str) -> str { number[0..std.text.skip_bytes(number, 0, { b => std.text.is_ascii_upper(b) })].clone() }
+/// The number of a source or a criterion in the same form. Empty: it is a name and no number.
+priv fn number_in(text: str) -> str { let r = codes_of(text.trim()); let found = r.number() ?? ""; if r.at == r.codes.len() { found } else { "" } }
+
+/// The numbers that a line begins with, and the rest of it: the sentence. "AC4, P4" are two, "AC1–AC4" is no beginning of anything.
+priv fn beginning(line: str) -> (Vec<str>, bool, str) {
+    let r = codes_of(line)
+    let decorated = r.decoration()
+    let found: Vec<str> = []
+    while true {
+        let before = r.at
+        // "P 4" in the middle of nothing is a letter and a number.
+        let .Some(number) = r.number() else { break }
+        if !decorated && found.is_empty() && is_blank(r.codes[before + letters_of(number).len()]) { return ([], false, line.clone()) }
+        found.push(number)
+        let end = r.at
+        let _ = r.decoration()
+        let gap = codes_between(r, end)
+        let dash = gap.any({ c => c == 45 || c == 0x2013 || c == 0x2014 })
+        let joint = r.code(0)
+        // , / & + ;
+        if joint == 44 || joint == 47 || joint == 38 || joint == 43 || joint == 59 { r.at += 1 } else { for word in ["and ", "ve ", "or ", "ya da "] { if r.sees(word) { r.at += letters(word); break } } }
+        let _ = r.decoration()
+        let next = Codes { codes: r.codes.clone(), at: r.at }
+        if next.number() is .Some(_) && r.at > end { if dash && r.at == end + gap.len() { return ([], false, line.clone()) }; continue }
+        r.at = end
+        break
+    }
+    if found.is_empty() { return ([], false, line.clone()) }
+    let c = r.code(0)
+    let parted = c == 58 || c == 46 || c == 41 || c == 124 || is_blank(c) && (r.code(1) == 45 || r.code(1) == 0x2013 || r.code(1) == 0x2014)
+    (found, decorated || parted, r.rest())
+}
+priv fn codes_between(r: Codes, from: u64) -> Vec<u32> { [r.codes[i] for i in from..std.num.min(r.at, r.codes.len())] }
+priv fn words_of(text: str) -> u64 { let n: u64 = 0; for w in text.split(" ") { let letters: u64 = 0; for c in w.chars() { let code: u32 = c; if is_word_code(code) && !is_digit(code) { letters += 1 } }; if letters > 1 { n += 1 } }; n }
+
+/// For each line: does it stand in a block of code, or in a remark that nobody sees? A block that is never closed is none.
+priv fn hidden_lines(lines: Vec<str>) -> Vec<bool> {
+    let hidden: Vec<bool> = [false for _ in lines]
+    let i: u64 = 0
+    while i < lines.len() {
+        let text = lines[i].trim()
+        let (mark, size) = fence(text)
+        let remark = text.starts_with("<!--")
+        if !remark && (size == 0 || text[size..text.len()].contains(std.text.repeat(mark, 3))) { i += 1; continue }
+        let end = i
+        if !(remark && text.contains("-->")) {
+            let k = i + 1
+            while k < lines.len() && (if remark { !lines[k].contains("-->") } else { let (other, n) = fence(lines[k].trim()); other != mark || n < size || lines[k].trim().len() != n }) { k += 1 }
+            if k == lines.len() { i += 1; continue }
+            end = k
+        }
+        for k in i..end + 1 { hidden[k] = true }
+        i = end + 1
+    }
+    hidden
+}
+/// The sign of a block of code and how often it stands there, as in "```". 0: no such block begins or ends here.
+priv fn fence(text: str) -> (str, u64) {
+    for mark in ["`", "~"] { let n = std.text.skip_bytes(text, 0, { b => b == mark.byte(0) }); if n >= 3 { return (mark.clone(), n) } }
+    ("", 0)
+}
+
+/// Every number in these words.
+priv fn signs_in(doc: PlanDoc) -> Vec<Sign> {
+    let lines = doc.text.lines()
+    let hidden = hidden_lines(lines)
+    let all: Vec<Sign> = []
+    for i in 0..lines.len() {
+        let (begins, strong, rest) = beginning(lines[i])
+        if !hidden[i] { for number in begins { all.push(Sign { number: number.clone(), line: i + 1, standing: if strong { .Begins } else { .Bold }, words: words_of(rest) }) } }
+        let r = codes_of(lines[i])
+        while r.at < r.codes.len() {
+            let free = r.at == 0 || !is_word_code(r.codes[r.at - 1])
+            let bold = r.at >= 2 && (r.codes[r.at - 1] == 42 && r.codes[r.at - 2] == 42 || r.codes[r.at - 1] == 95 && r.codes[r.at - 2] == 95)
+            let start = r.at
+            if free && is_big_letter(r.code(0)) && r.number() is .Some(number) {
+                // "P 4" in a text is most often something else.
+                if !bold && is_blank(r.codes[start + letters_of(number).len()]) { continue }
+                if hidden[i] || !begins.contains(number) { all.push(Sign { number, line: i + 1, standing: if bold && !hidden[i] { .Bold } else { .Mentioned }, words: 0 }) }
+            } else { r.at += 1 }
+        }
+    }
+    all
+}
+
+/// The numbered sentences that nobody tries. An AC needs an entry or a single case, and a P a promise: that a step or a note names it says nothing about it.
+/// Other letters, as in U1, count if the data uses them. `Source.line` 0 is never given.
+priv fn unplaced(p: PlanFile, doc: PlanDoc) -> Vec<Source> {
+    let rules: Vec<(str, u64)> = [(number_in(c.source.number), c.source.line) for c in p.cases]
+    for f in p.flows { for e in f.entries { rules.push((number_in(e.source.number), e.source.line)) } }
+    let promises = [(number_in(x.source.number), x.source.line) for x in p.promises]
+    let anywhere = [(number_in(s.1.number), s.1.line) for s in sources_in(p)]
+    let signs = signs_in(doc)
+    let found: Vec<Source> = []
+    for s in signs {
+        let prefix = letters_of(s.number)
+        let used: view Vec<(str, u64)> = match prefix { "AC" => rules, "P" => promises, _ => anywhere }
+        if prefix != "AC" && prefix != "P" && !anywhere.any({ x => letters_of(x.0) == prefix }) { continue }
+        if used.contains((s.number.clone(), s.line)) || found.any({ x => x.number == s.number && (x.line == s.line || s.standing != .Begins) }) { continue }
+        let known = used.any({ x => x.0 == s.number })
+        let missing = match s.standing {
+            // A few words behind a number that has its sentence already are a remark about it, such as the name of a test.
+            .Begins => !known || s.words >= 4,
+            .Bold => !known && !signs.any({ x => x.number == s.number && x.standing == .Begins }),
+            .Mentioned => false,
+        }
+        if missing { found.push(Source { number: s.number.clone(), line: s.line }) }
+    }
+    found
+}
+/// The reasons for them. A number that has another sentence already needs to be told apart.
+priv fn open_sentences(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
+    let known = [(number_in(s.1.number), s.1.line) for s in sources_in(p) if s.0.starts_with("flows") || s.0.starts_with("cases") || s.0.starts_with("promises")]
+    [if known.any({ k => k.0 == s.number && k.1 != s.line }) { second_sentence(s) } else { unplaced_sentence(s) } for s in unplaced(p, doc)]
+}
+
+/// What the tool saw in the plan in words, so that a reader notices what it didn't see.
+pub fn seen_numbers(p: PlanFile, doc: PlanDoc) -> Vec<Sentence> {
+    let signs = signs_in(doc)
+    let used = [letters_of(number_in(s.1.number)) for s in sources_in(p)]
+    let begun = [s.number.clone() for s in signs if s.standing == .Begins && (letters_of(s.number) == "AC" || letters_of(s.number) == "P" || used.contains(letters_of(s.number)))]
+    let all = once(begun)
+    all.sort_by { a, b => if letters_of(a) == letters_of(b) { value_of_number(a).cmp(value_of_number(b)) } else { letters_of(a).cmp(letters_of(b)) } }
+    let out: Vec<Sentence> = []
+    if all.is_empty() { out.push(both("no numbered sentence was seen in ${p.doc}", "${p.doc} içinde numaralı hiçbir cümle görülmedi")) }
+    else { out.push(both("${counted(all.len(), "numbered sentence was", "numbered sentences were")} seen in ${p.doc}, and nothing else counts as one: ${ranges(all)}", "${p.doc} içinde ${all.len()} numaralı cümle görüldü, başka hiçbir şey cümle sayılmadı: ${ranges(all)}")) }
+    let others = once([s.number.clone() for s in signs if !all.contains(s.number)])
+    if !others.is_empty() { out.push(both("these numbers stand in ${p.doc}, too, and nobody tried them: ${std.text.join(others, ", ")}", "şu numaralar da ${p.doc} içinde geçiyor ama denenmedi: ${std.text.join(others, ", ")}")) }
+    out
+}
+/// `AC1, AC2, AC3, P1` is `AC1–AC3, P1`.
+priv fn ranges(all: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    let i: u64 = 0
+    while i < all.len() {
+        let k = i
+        while k + 1 < all.len() && follows(all[k], all[k + 1]) { k += 1 }
+        parts.push(if k >= i + 2 { "${all[i]}–${all[k]}" } else { all[i].clone() })
+        i = if k >= i + 2 { k + 1 } else { i + 1 }
+    }
+    std.text.join(parts, ", ")
+}
+/// The digits behind the letters, up to the first other sign.
+priv fn value_of_number(number: str) -> u64 { let n = letters_of(number).len(); let end = std.text.skip_bytes(number, n, { b => std.text.is_ascii_digit(b) }); std.num.parse_u64(number[n..end]) ?? 0 }
+priv fn follows(one: str, next: str) -> bool {
+    let n = letters_of(one).len()
+    if letters_of(one) != letters_of(next) { return false }
+    let a: Option<u64> = try std.num.parse_u64(one[n..one.len()])
+    let b: Option<u64> = try std.num.parse_u64(next[n..next.len()])
+    if a is .Some(x) && b is .Some(y) { y == x + 1 } else { false }
+}

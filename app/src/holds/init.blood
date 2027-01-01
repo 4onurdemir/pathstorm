@@ -26,7 +26,8 @@ pub fn guess_language(project: str) -> Option<str> needs { std.sys.Fs } {
 /// The files it wrote, from the project folder, the settings last. Never writes over a file.
 pub fn write_skeleton(project: str, language: str) -> Vec<str> needs { std.sys.Fs } fails { BadSettings, std.sys.IoError } {
     let .Some(p) = pattern_of(language) else { fail BadSettings { message: "--init: one of $LANGUAGES" } }
-    let marks: Vec<(str, str)> = [("COMMAND", p.command.clone()), ("EXT", p.ext.clone()), ("CHARGE", line_with(p.new, "charge(")), ("MARK", line_with(p.new, "UPDATE")), ("PAY", line_with(p.new, "pay("))]
+    let marks: Vec<(str, str)> = [("COMMAND", p.command.clone()), ("EXT", p.ext.clone()), ("CHARGE", line_with(p.new, "charge(")), ("MARK", line_with(p.new, "SET paid")),
+        ("RECEIPT", line_with(p.new, "SET receipt = '")), ("PAY", line_with(p.new, "pay(")), ("EDIT", line_with(p.new, "SET receipt = ?"))]
     let files: Vec<(str, str)> = [
         ("tests/holds/play.${p.ext}", p.play.clone()), ("tests/holds/sample/old/pay.${p.ext}", p.old.clone()), ("tests/holds/sample/new/pay.${p.ext}", p.new.clone()),
         ("tests/holds/holds.json", filled(SETTINGS_PATTERN, marks)),

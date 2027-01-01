@@ -18,7 +18,7 @@ test "a write that is handed to others is a thing that nobody checked" {
             } } }
         }?
         assert r.word == .Holds
-        assert says(r, "AC2 (line 5), \"First pays\", \"Second pays\": this changes outside, because of the answer, and the product doesn't write it: paid")
+        assert says(r, "AC2 (line 5), \"First pays\", \"Second pays\": this changes outside, because of what goes out at this step, and the product doesn't write it: paid")
     }
 }
 test "a step of the product that is given to others stands there by its name, with what it changes" {
@@ -32,24 +32,6 @@ test "a step of the product that is given to others stands there by its name, wi
         }?
         assert r.word == .Holds
         assert says(r, "others do these steps, and not the product: \"Request comes\", \"Same request comes again\", \"First pays\", \"Second pays\"; so nobody blames the product for: paid")
-    }
-}
-test "an answer that is left out hides the death behind it, so the step is named" {
-    provide { std.sys.SystemFs } {
-        let r = lied() { p =>
-            for f in mut p.flows { for e in mut f.entries { e.response = .None } }
-            let line = p.lines[0].clone()
-            line.response = .None
-            p.lines = []
-            for (step, fact) in [("FirstPays", "first"), ("SecondPays", "second")] {
-                let one = line.clone()
-                one.steps = [step.clone()]
-                one.status = [Condition { name: fact.clone(), negate: false, any: [.Is(.Text("Checked"))] }]
-                p.lines.push(one)
-            }
-        }?
-        assert r.word == .Holds
-        assert says(r, "P1 (line 6), \"First pays\", \"Second pays\": the notes count this step, but it has no answer")
     }
 }
 test "what a death loses, single cases, a criterion where nothing happens and one without a promise all stand there" {

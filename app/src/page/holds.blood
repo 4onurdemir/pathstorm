@@ -17,6 +17,8 @@ fn holds_sheet(whole: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> S
     }
     if !rule.is_empty() && rule != "null" { sheet.lead.push(lang.say("Must not happen: $rule", "Olmaması gereken: $rule")) }
 
+    // The whole at a glance, before the single orders.
+    encounter_blocks(pathstorm.cli.field_in(r, "encounters"), lang, mut sheet)
     let breaking = pathstorm.cli.field_in(r, "breaking")
     sheet.blocks.push(.Sides {
         title: lang.say("The order that broke it", "Hatayı çıkaran sıra"), lead: ""
@@ -27,13 +29,28 @@ fn holds_sheet(whole: std.json.Value, name: str, lang: pathstorm.plan.Lang) -> S
     shortest_blocks(r, breaking, lang, mut sheet.blocks)
     let rows = neighbour_rows(r, lang)
     if !rows.is_empty() {
-        sheet.blocks.push(.Sides { title: lang.say("Neighbouring orders on the new code", "Yeni kodda komşu sıralar"), lead: "", left: lang.say("What happens", "Ne oluyor"), right: lang.say("New code", "Yeni kod"), rows })
+        sheet.blocks.push(.Sides { title: lang.say("Other orders on the new code", "Yeni kodda öteki sıralar"), lead: "", left: lang.say("What happens", "Ne oluyor"), right: lang.say("New code", "Yeni kod"), rows })
     }
     for x in pathstorm.cli.list_in(r, "reasons") { sheet.untried.push(reason_text(x, lang)) }
-    for g in pathstorm.cli.list_in(r, "gaps") { sheet.untried.push(gap_text(g, lang)) }
+    for g in pathstorm.cli.list_in(r, "gaps") {
+        // Those of the table stand there already, one line for each write.
+        if !pathstorm.cli.text_in(g, "what").contains("@") { sheet.untried.push(gap_text(g, lang)) }
+    }
     for m in pairs_of(pathstorm.cli.field_in(said, "notPossible"), lang) { sheet.assumed.push(lang.say("cannot happen here, says the test: ${kind_text(m.0, lang)}, because ${m.1}", "testi yazan \"olamaz\" diyor: ${kind_text(m.0, lang)}, nedeni: ${m.1}")) }
     for m in pairs_of(pathstorm.cli.field_in(said, "notWriters"), lang) { sheet.assumed.push(lang.say("does not write this data, says the test: ${m.0}, because ${m.1}", "testi yazan \"bu veriye yazmıyor\" diyor: ${m.0}, nedeni: ${m.1}")) }
+    for o in orders_of(r) {
+        let why = pathstorm.cli.text_in(o, "mayLose")
+        let who = pathstorm.cli.text_in(o, "writer")
+        let id = pathstorm.cli.text_in(o, "id")
+        if !why.is_empty() { sheet.assumed.push(lang.say("$who may lose what it writes in \"$id\", because $why", "$who \"$id\" sırasında yazdığını kaybedebilir, nedeni: $why")) }
+    }
     sheet
+}
+/// Every order of this result, the reported one first.
+fn orders_of(r: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = [pathstorm.cli.field_in(pathstorm.cli.field_in(r, "breaking"), "order")]
+    for t in pathstorm.cli.list_in(r, "neighbours") { out.push(pathstorm.cli.field_in(t, "order")) }
+    out
 }
 
 fn holds_word(verdict: str, lang: pathstorm.plan.Lang) -> str {
@@ -56,18 +73,53 @@ fn order_steps(tried: std.json.Value) -> Vec<Step> {
 
 fn went_wrong(side: std.json.Value) -> bool {
     let kind = pathstorm.cli.text_in(side, "kind")
-    kind == "broken" || kind == "stuck"
+    kind == "broken" || kind == "lost" || kind == "stuck"
 }
 
 fn side_rows(old: std.json.Value, new: std.json.Value, lang: pathstorm.plan.Lang) -> Vec<Row> {
     let rows = [Row { what: lang.say("result", "sonuç"), left: state_text(old, lang), right: state_text(new, lang), bad: went_wrong(new) }]
     // Only the line that made it wrong is marked.
-    for part in [("seen", lang.say("what was seen", "görülen"), "broken"), ("work", lang.say("the work", "iş"), "stuck")] {
+    for part in [("seen", lang.say("what was seen", "görülen"), "broken"), ("work", lang.say("the work", "iş"), "stuck"), ("theirs", lang.say("the other one's work", "araya girenin işi"), "lost")] {
         let left = pathstorm.cli.text_in(old, part.0)
         let right = pathstorm.cli.text_in(new, part.0)
         if !left.is_empty() || !right.is_empty() { rows.push(Row { what: part.1.clone(), left, right, bad: pathstorm.cli.text_in(new, "kind") == part.2 }) }
     }
     rows
+}
+
+/// Who comes right after which write, and what came of it. Results of older versions have no such table.
+fn encounter_blocks(e: std.json.Value, lang: pathstorm.plan.Lang, mut sheet: Sheet) {
+    let cells = pathstorm.cli.list_in(e, "table")
+    if cells.is_empty() { return }
+    let columns: Vec<str> = []
+    let names: Vec<str> = []
+    for c in cells {
+        let (at, who) = (pathstorm.cli.text_in(c, "at"), pathstorm.cli.text_in(c, "who"))
+        if !columns.contains(at) { columns.push(at) }
+        if !names.contains(who) { names.push(who) }
+    }
+    let rows = [(who_text(n, lang), [cell_mark(c, lang) for c in cells if pathstorm.cli.text_in(c, "who") == n]) for n in names]
+    let (tried, of) = (pathstorm.cli.count_in(e, "tried") ?? 0, pathstorm.cli.count_in(e, "of") ?? 0)
+    sheet.blocks.push(.Grid {
+        title: lang.say("Who comes right after which write", "Hangi yazmanın hemen ardından kim geliyor")
+        lead: lang.say("$tried of $of were tried on the new code.", "$of karşılaşmadan $tried tanesi yeni kodda denendi."), columns: columns.clone(), rows
+    })
+    for at in columns {
+        let missing = [who_text(pathstorm.cli.text_in(c, "who"), lang) for c in cells if pathstorm.cli.text_in(c, "at") == at && pathstorm.cli.text_in(c, "state") == "not-tried"]
+        if !missing.is_empty() { sheet.untried.push(lang.say("nobody has seen what happens when one of these comes right after \"$at\": ${std.text.join(missing, ", ")}", "\"$at\" hemen ardından şunlardan biri gelince ne olduğunu kimse görmedi: ${std.text.join(missing, ", ")}")) }
+    }
+}
+fn who_text(who: str, lang: pathstorm.plan.Lang) -> str { if who == "dies" { lang.say("the process dies", "süreç ölüyor") } else { who.clone() } }
+fn cell_mark(c: std.json.Value, lang: pathstorm.plan.Lang) -> Mark {
+    match pathstorm.cli.text_in(c, "state") {
+        "holds" => Mark { text: lang.say("holds", "tuttu"), tone: .Some(.Good) },
+        "broken" => Mark { text: lang.say("BROKEN", "BOZULDU"), tone: .Some(.Bad) },
+        "lost" => Mark { text: lang.say("lost its work", "işi kayboldu"), tone: .Some(.Bad) },
+        "stuck" => Mark { text: lang.say("stuck", "ortada kaldı"), tone: .Some(.Bad) },
+        "stuck-before" => Mark { text: lang.say("stuck, as before", "eskisi gibi ortada"), tone: .Some(.Open) },
+        "not-possible" => Mark { text: lang.say("cannot happen", "olamaz"), note: pathstorm.cli.text_in(c, "why") },
+        _ => Mark { text: lang.say("not tried", "denenmedi"), tone: .Some(.Open), note: state_text(c, lang) },
+    }
 }
 
 /// Only when the new code breaks in another order than the first one.
@@ -88,6 +140,8 @@ fn neighbour_rows(r: std.json.Value, lang: pathstorm.plan.Lang) -> Vec<Row> {
         let order = pathstorm.cli.field_in(t, "order")
         let new = pathstorm.cli.field_in(t, "new")
         let old = pathstorm.cli.field_in(t, "old")
+        // What the tool made and simply holds is a cell of the table.
+        if pathstorm.cli.yes_in(order, "made") && pathstorm.cli.text_in(new, "kind") == "holds" { continue }
         let right = state_text(new, lang)
         if old.is_object() { right.push(lang.say("; the old code: ${state_text(old, lang)}", "; eski kod: ${state_text(old, lang)}")) }
         rows.push(Row { what: pathstorm.cli.text_in(order, "id"), left: std.text.join(strings_in(order, "steps"), " → "), right, bad: went_wrong(new) })
@@ -97,8 +151,12 @@ fn neighbour_rows(r: std.json.Value, lang: pathstorm.plan.Lang) -> Vec<Row> {
 
 /// What a run showed, in words.
 fn state_text(side: std.json.Value, lang: pathstorm.plan.Lang) -> str {
+    let why = strings_in(side, "why")
+    let who = why.get(1) ?? ""
+    if (why.get(0) ?? "") == "noTheirs" { return lang.say("does not count: the test does not say whether the work of $who, who came in between, was still there at the end", "sayılmaz: araya giren $who işinin sonunda yerinde durup durmadığını test söylemiyor") }
     match pathstorm.cli.text_in(side, "kind") {
         "holds" => lang.say("holds", "tutuyor"), "broken" => lang.say("BROKEN", "BOZULDU"),
+        "lost" => if who.is_empty() { lang.say("whoever came in between lost what it wrote", "araya giren, yazdığını kaybetti") } else { lang.say("$who lost what it wrote", "$who yazdığını kaybetti") },
         "stuck" => lang.say("the rule holds, but the work is stuck", "kural tutuyor ama iş ortada kaldı"),
         "stuck-before" => lang.say("stuck, as in the old code", "iş ortada kalıyor, eski kodda da öyle"),
         "empty" => lang.say("does not count, the disturbance did not happen", "sayılmaz, araya girmesi gereken şey olmadı"),
@@ -112,6 +170,10 @@ fn state_text(side: std.json.Value, lang: pathstorm.plan.Lang) -> str {
 
 /// "dies:charge" in words.
 fn kind_text(what: str, lang: pathstorm.plan.Lang) -> str {
+    if what.contains("@") {
+        let sides = what.split("@")
+        return if sides[0] == "dies" { lang.say("the process dying right after \"${sides[1]}\"", "sürecin \"${sides[1]}\" hemen ardından ölmesi") } else { lang.say("${sides[0]} right after \"${sides[1]}\"", "\"${sides[1]}\" hemen ardından ${sides[0]}") }
+    }
     let parts = what.split(":")
     let said = match parts[0] {
         "dies" => lang.say("dying and starting again", "ölüp yeniden başlama"), "twice" => lang.say("the same work coming twice", "aynı işin iki kez gelmesi"),
@@ -132,6 +194,7 @@ fn reason_text(x: std.json.Value, lang: pathstorm.plan.Lang) -> str {
     match pathstorm.cli.text_in(x, "key") {
         "oldNotRed" => lang.say("the old code was not shown to break: $why", "eski kodun bozulduğu gösterilemedi: $why"),
         "newNotGreen" => lang.say("the breaking order gives no clear answer on the new code: $why", "hatayı çıkaran sıra yeni kodda net bir cevap vermiyor: $why"),
+        "encounters" => lang.say("only $first of $second encounters were tried", "$second karşılaşmadan yalnız $first tanesi denendi"),
         "important" => lang.say("an important neighbour was not tried: ${kind_text(first, lang)}", "önemli bir komşu sıra denenmedi: ${kind_text(first, lang)}"),
         "few" => lang.say("only $first of $second further kinds that can happen here were tried", "burada olabilecek öteki $second türden yalnız $first tanesi denendi"),
         "noNeighbour" => lang.say("no neighbouring order was tried", "hiçbir komşu sıra denenmedi"),

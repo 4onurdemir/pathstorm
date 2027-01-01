@@ -70,7 +70,7 @@ test "Ctrl-C ends the test and removes the folders" {
         let from = std.sys.Clock.now()
         let before = folders_in(std.sys.temp_dir())?
         let r = holds_command(["holds.json"], t.path(), "en")
-        assert r.code == 130 && r.error && r.json == "{\"code\":130,\"error\":\"stopped\"}"
+        assert r.code == 130 && r.error && r.json == "{\"code\":130,\"error\":\"Stopped. There is no result, and nothing was left behind.\"}"
         assert std.sys.Clock.now() - from < 10000 * MILLI
         assert folders_in(std.sys.temp_dir())? == before && !is_there("${t.path()}/.pathstorm")
         assert !runs_somewhere("sleep 63.17")?

@@ -88,8 +88,8 @@ test "results are kept, found by name, by file and as the newest" {
     provide { std.sys.Host } { std.test.with_temp_dir("ps-results") { dir =>
         let p = Project { root: dir.clone() }
         assert (try { load_result(p, .None)?.id } catch { n => n.text(.En) }).contains("no result yet")
-        let one = keep_result(p, "plan", "$dir/a.json", Outcome { code: OK, text: "", json: "{\"findings\":[],\"word\":\"Holds\"}" }) ?? ""
-        let two = keep_result(p, "plan", "$dir/b.json", Outcome { code: FOUND, text: "", json: "{\"findings\":[],\"word\":\"Breaks\"}" }) ?? ""
+        let one = keep_result(p, "plan", "$dir/a.json", Outcome { code: OK, text: "", json: "{\"findings\":[],\"word\":\"Holds\"}" }).ok() ?? ""
+        let two = keep_result(p, "plan", "$dir/b.json", Outcome { code: FOUND, text: "", json: "{\"findings\":[],\"word\":\"Breaks\"}" }).ok() ?? ""
         assert one != two
         assert load_result(p, .None)?.id == two
         assert load_result(p, .Some(one.clone()))?.code == 0
@@ -104,6 +104,56 @@ test "results are kept, found by name, by file and as the newest" {
     }? }
 }
 
+test "two runs never get the same name, however close they are, and the newest one is the last" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-names") { dir =>
+        let p = Project { root: dir.clone() }
+        // Somebody else has taken the name between the look and the write: every place of this second is full already, one by one.
+        let names: Map<str, u64> = Map.new()
+        for i in 0..120 {
+            let id = keep_result(p, "plan", "$dir/p$i.json", Outcome { code: OK, text: "", json: "{\"findings\":[],\"n\":$i}" }).ok() ?? ""
+            assert id != "" && !names.contains(id)
+            names.insert(id, i)
+        }
+        for (id, i) in names.entries() { assert count_in(load_result(p, .Some(id.clone()))?.result, "n") == .Some(i) }
+        assert count_in(load_result(p, .None)?.result, "n") == .Some(119)
+        // A name that is taken is never written over, also if it was taken just now.
+        let taken = free_place(p, "plan-20270101-000000", "one")?
+        let next = free_place(p, "plan-20270101-000000", "two")?
+        assert taken == "plan-20270101-000000" && next == "plan-20270101-000000-2"
+        assert std.sys.Fs.read_text("${results_dir(p)}/$taken.json")? == "one"
+    }? }
+}
+test "a result that could not be kept is still told, and so is that nobody will find it again" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-kept") { dir =>
+        // A file stands where the folder should be.
+        std.sys.write_text("$dir/.pathstorm", "no folder")?
+        let s = say(["plan", "breaks.json"], dir)
+        assert s.code == FOUND && s.out.contains("could not be kept")
+        let j = std.json.Value.parse(say(["plan", "breaks.json", "--json"], dir).out)?
+        assert count_in(j, "code") == .Some(1) && !text_in(j, "notKept").is_empty() && text_in(j, "result").is_empty()
+    }? }
+}
+test "--json is JSON, whatever was asked" {
+    provide { std.sys.Host } {
+        for line in ["--json", "--help --json", "--version --json", "-v --json", "--json --version", "plan --help --json", "holds --json -h", "plan --json", "plan p.json --json=1", "--json=yes", "plam --json", "plan --json --json", "plan a b --json", "mcp --help --json"] {
+            let s = say(line.split(" "), "/h")
+            let j = std.json.Value.parse(s.out) ?? std.json.Value.Null
+            std.test.assert_msg(j.is_object() && s.err == "", line)
+            std.test.assert_msg(count_in(j, "code") == .Some(s.code.to_u64()), line)
+            std.test.assert_msg(!"${text_in(j, "text")}${text_in(j, "error")}".is_empty(), line)
+        }
+        assert text_in(std.json.Value.parse(say(["--version", "--json"], "/h").out)?, "version") == VERSION
+        assert say(["plan", "--help", "--json"], "/h").code == OK && say(["--json"], "/h").code == USAGE
+    }
+}
+test "--init takes nothing beside it, and says so" {
+    provide { std.sys.Host } {
+        for line in ["plan p.json --init --long", "follow f.json --init node --only a", "follow f.json --init node --status", "holds s.json --init php --only a"] {
+            let s = say(line.split(" "), "/h")
+            std.test.assert_msg(s.code == USAGE && s.err.contains("--init"), line)
+        }
+    }
+}
 test "plan --init writes a plan that holds, in both languages, and never writes over a file" {
     provide { std.sys.Host } { std.test.with_temp_dir("ps-init") { dir =>
         for lang in [pathstorm.plan.Lang.En, pathstorm.plan.Lang.Tr] {
@@ -113,6 +163,8 @@ test "plan --init writes a plan that holds, in both languages, and never writes 
             assert tried.code == OK
             assert text_in(std.json.Value.parse(tried.json)?, "word") == "Holds"
             assert plan_init(file, lang).code == USAGE
+            // What somebody adds with >> begins on a line of its own.
+            for end in ["json", "md"] { assert std.sys.Fs.read_text("$dir/${lang.say("en", "tr")}/pay.$end")?.ends_with("\n") }
             // Every place of the data finds its sentence.
             for s in list_in(std.json.Value.parse(tried.json)?, "sentences") { assert text_in(s, "text").len() > 20 }
         }
@@ -122,7 +174,9 @@ test "plan --init writes a plan that holds, in both languages, and never writes 
         let bad = plan_try("$dir/tr/bad.json", false, .Tr)
         assert bad.code == USAGE && bad.text.contains("kullanılamıyor. Hiçbir şey denenmedi.")
         assert bad.text.contains("- steps[0].source: pay.md dosyasının 4. satırında \"AC1\" geçmiyor; geçtiği satır: 3")
-        assert plan_try("$dir/none.json", false, .Tr).text.contains("böyle bir dosya yok")
+        assert plan_try("$dir/none.json", false, .Tr).text.contains("böyle bir dosya ya da klasör yok")
+        assert plan_try(dir, false, .Tr).text.contains("bir klasör")
+        assert pathstorm.pick.pick(.Some("$dir/none.json"), Project { root: dir.clone() }, .Tr).text.contains("böyle bir dosya ya da klasör yok")
     }? }
 }
 
@@ -143,13 +197,49 @@ test "plan quotes the sentence of each promise, and not only its number and its 
     }
 }
 
+/// An agent says that the code of this plan is written.
+fn code_written(plan: str) -> str { "{\"work\":{\"answer\":\"written\",\"plan\":${std.json.encode(plan)},\"why\":\"the code of the payment is written now\"}}" }
+
+test "pick and open know when the plan has changed since its last result" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-stale") { dir =>
+        let p = Project { root: dir.clone() }
+        let file = "$dir/plan.json"
+        assert plan_init(file, .En).code == OK
+        assert pathstorm.pick.judge(code_written(file), p, .En).text.contains("there is no result yet")
+        let kept = keep_result(p, "plan", file, plan_try(file, false, .En))
+        assert kept is .Ok(_)
+        assert pathstorm.pick.judge(code_written(file), p, .En).text.contains("the plan was tried and holds")
+        let sheet = pathstorm.page.sheet_of(of_today(load_result(p, .None)?), .En) ?? pathstorm.page.Sheet { lang: .En, kind: "", name: "", tone: .Open, word: "", said: "", limits: "" }
+        assert sheet.word == "HOLDS"
+        // Now the same file says something else, and nobody has tried that.
+        std.sys.write_text(file, std.sys.Fs.read_text(file)?.replace("\"first\": \"answer\"", "\"first\": \"write\""))?
+        let picked = pathstorm.pick.judge(code_written(file), p, .En)
+        assert picked.code == UNSURE && picked.text.contains("the plan has changed since it was tried") && !picked.text.contains("holds")
+        for gone in [false, true] {
+            if gone { std.sys.Fs.remove(file)? }
+            let old = pathstorm.page.sheet_of(of_today(load_result(p, .None)?), .En) ?? sheet
+            assert old.word == "UNSURE" && old.tone == .Open && old.blocks.is_empty()
+            assert old.untried == ["The plan has changed since this result, or it is gone, so the result counts no more. Run: pathstorm plan $file"]
+        }
+    }? }
+}
+test "a result that comes from a loose file says that nobody compared it with the plan of today" {
+    provide { std.sys.Host } { std.test.with_temp_dir("ps-loose") { dir =>
+        let file = "$dir/plan.json"
+        assert plan_init(file, .En).code == OK
+        std.sys.write_text("$dir/out.json", plan_try(file, false, .En).json)?
+        let old = pathstorm.page.sheet_of(of_today(load_result(Project { root: "$dir/other" }, .Some("$dir/out.json"))?), .Tr)
+        let .Some(sheet) = old else { assert false; return }
+        assert sheet.word == "TUTUYOR" && sheet.untried.any({ x => x.contains("kimse bakmadı") })
+    }? }
+}
 test "an old result counts only for the plan it was made from" {
     provide { std.sys.Host } { std.test.with_temp_dir("ps-status") { dir =>
         let p = Project { root: dir.clone() }
         let file = "$dir/plan.json"
         assert plan_init(file, .En).code == OK
         assert plan_status(file, p, .En).code == UNSURE
-        assert keep_result(p, "plan", file, plan_try(file, false, .En)).is_some()
+        assert keep_result(p, "plan", file, plan_try(file, false, .En)).is_ok()
         assert plan_status(file, p, .En).code == OK
         // One word of the plan is enough.
         let words = std.sys.Fs.read_text("$dir/plan.md")?

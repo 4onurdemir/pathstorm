@@ -8,7 +8,7 @@ test "the settings of the shop and those of the help are valid" {
     provide { std.sys.Host } {
         let (s, bad) = shop_settings("{}")?
         assert bad.is_empty() && s.writes.len() == 2 && s.neighbours.len() == 4 && s.breaking.kind == .SecondWriter && s.repeats == 2 && s.parallel == 1
-        assert s.wanted() == ["dies:charged", "dies:marked", "twice", "second-writer:checkout", "second-writer:retry-job", "expires", "exhausted", "late", "leftover"]
+        assert s.wanted() == ["checkout@charged", "retry-job@charged", "dies@charged", "checkout@marked", "retry-job@marked", "dies@marked", "twice", "expires", "exhausted", "late", "leftover"]
         let (help, wrong) = settings_of(std.json.Value.parse(SETTINGS_EXAMPLE)?)
         assert wrong.is_empty() && help.old == "HEAD~1"
     }
@@ -17,13 +17,15 @@ test "each mistake is named with its place" {
     provide { std.sys.Host } {
         assert mistakes("{\"mustNotHappen\": \" \"}")? == "mustNotHappen: a text is needed"
         assert mistakes("{\"writes\": [{\"id\": \"-a\", \"at\": \"x\"}]}")?.starts_with("writes[0].what: a text is needed; writes[0].id: letters, digits, _ . and - only; writes[0].at: write file:line; breaking.at: the id of one of \"writes\" is needed")
-        assert mistakes("{\"notPossible\": {\"late\": \"short\", \"other\": \"long enough\"}}")?.starts_with("notPossible.late: a reason is needed; notPossible.other: unknown; possible: dies:charged, ")
+        assert mistakes("{\"notPossible\": {\"late\": \"short\", \"other\": \"long enough\"}}")?.starts_with("notPossible.late: a reason is needed; notPossible.other: unknown; possible: twice, expires, exhausted, late, leftover, dies@<id of a write>, <id of a writer>@<id of a write>")
         assert mistakes("{\"neighbours\": [{\"id\": \"overlap\", \"kind\": \"exhausted\", \"steps\": []}]}")? == "neighbours[0].steps: the events in words are needed; neighbours[0].attempts: how many tries does the code allow?; the order \"overlap\" is there twice"
         assert mistakes("{\"repeats\": 1, \"timeoutSeconds\": 2.5}")? == "repeats: a whole number of at least 2 is needed; timeoutSeconds: a whole number of at least 1 is needed"
         assert mistakes("{\"repeats\": 3.0}")? == ""
+        assert mistakes("{\"timeoutSeconds\": 99999999999999}")? == "timeoutSeconds: at most 86400, which is a day" && mistakes("{\"timeoutSeconds\": 86400}")? == ""
         assert mistakes("{\"parallel\": 2, \"sharesNothing\": \"too short\"}")?.starts_with("parallel: say in \"sharesNothing\"")
         assert mistakes("{\"parallel\": 5, \"sharesNothing\": \"ığüşöç ığüşöç ığ\"}")? == "parallel: at most 4"
         assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"hold\": {\"near\": \"x\"}}}")? == "breaking.hold: {\"before\": \"<regex>\"} or {\"after\": \"<regex>\"}; breaking.hold: needs \"mysql\"; breaking.hold: needs \"at\""
+        assert mistakes("{\"breaking\": {\"id\": \"a\", \"kind\": \"twice\", \"steps\": [\"x\"], \"mayLose\": \"short\"}}")? == "breaking.mayLose: a reason is needed; breaking.mayLose: only where somebody else comes in between: second-writer, late, expires"
     }
 }
 
@@ -56,16 +58,18 @@ test "nothing is carried through a link that leads out of the copy" {
         std.sys.Fs.symlink("$at/own", "$at/copy/test")?
         let bad = (try carry_into("$at/root", ["test/in"], "$at/copy")).err()
         assert bad == .Some(BadSettings { message: "carry: test/in goes through a link out of the copy" })
+        // Nothing is made on the other side of the link, not even an empty folder.
+        std.sys.Fs.make_dir_all("$at/root/test/new/deep")?
+        assert (try carry_into("$at/root", ["test/new/deep"], "$at/copy")).is_err() && !is_there("$at/own/new")
         carry_into("$at/root", ["test"], "$at/copy")?
         assert std.sys.Fs.read_text("$at/copy/test/in/x")? == "new" && std.sys.Fs.read_text("$at/own/x")? == "mine"
     }
 }
 
-test "the patterns of --init are those of templates/holds, and nothing is written over" {
+test "--init writes a pattern for each language and nothing over a file that is there" {
     provide { std.sys.Host } {
         for language in ["php", "python", "typescript"] {
             let p = pattern_of(language) ?? { fail std.NotFound {} }
-            for f in [("play", p.play.clone()), ("old/pay", p.old.clone()), ("new/pay", p.new.clone())] { assert std.sys.Fs.read_text("../templates/holds/$language/${f.0}.${p.ext}")? == f.1 }
             let t = std.r#test.TempDir.with_prefix("init-")?
             defer t.close()?
             let at = t.path()
@@ -77,9 +81,36 @@ test "the patterns of --init are those of templates/holds, and nothing is writte
             assert bad.is_empty() && s.sample && bad_places(Settings { carry: [], ..s }, "$at/tests/holds/sample/new").is_empty()
             assert holds_command(["--init=$language"], at, "en").text.starts_with("--init writes over nothing; already there: tests/holds/play.")
         }
-        assert std.sys.Fs.read_text("../templates/holds/settings.json")? == SETTINGS_PATTERN
     }
 }
+/// The pattern runs as it is, with real deaths, and only the example keeps it from being called held.
+priv fn pattern_runs(language: str, program: str) needs { World } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let found = std.sys.Process.run_status(std.sys.shell_command(program))?
+    if !(found.status is .Code { code: 0 }) { return }
+    let t = std.r#test.TempDir.with_prefix("runs-")?
+    defer t.close()?
+    let file = "${t.path()}/tests/holds/holds.json"
+    assert holds_command(["--init", language.clone()], t.path(), "en").code == 0
+    std.sys.write_text(file, std.sys.Fs.read_text(file)?.replace("\"sample\": true,", "\"sample\": true, \"repeats\": 2,"))?
+    let r = std.json.Value.parse(holds_command([file], t.path(), "en").json)?
+    assert at_key(r, "reasons").len() == 1 && std.json.encode(r).contains("\"key\":\"sample\"") && std.json.encode(r).contains("killed w1 SIGKILL") && std.json.encode(at_key(r, "encounters")).starts_with("{\"tried\":12,\"of\":12,") && std.json.encode(r).contains("theirs kept")
+}
+test "the pattern finds the command that writes over what somebody typed in the meantime" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("found-")?
+        defer t.close()?
+        assert holds_command(["--init", "python"], t.path(), "en").code == 0
+        let code = "${t.path()}/tests/holds/sample/new/pay.py"
+        std.sys.write_text(code, std.sys.Fs.read_text(code)?.replace(" AND receipt IS NULL", ""))?
+        if std.sys.Process.run_status(std.sys.shell_command("python3 -c 'import sqlite3'"))?.status is .Code { code: 0 } {
+            let r = holds_command(["tests/holds/holds.json"], t.path(), "en")
+            assert r.code == 1 && r.text.contains("The rule holds, but clerk lost what it wrote: clerk@charged, clerk@marked\n")
+        }
+    }
+}
+test "the pattern for typescript runs" { provide { std.sys.Host } { pattern_runs("typescript", "node --version")? } }
+test "the pattern for python runs" { provide { std.sys.Host } { pattern_runs("python", "python3 -c 'import sqlite3'")? } }
+test "the pattern for php runs" { provide { std.sys.Host } { pattern_runs("php", "php -r 'exit(extension_loaded(\"pdo_sqlite\") ? 0 : 1);'")? } }
 test "a result is kept in a file of its own, outside the repository of the project" {
     provide { std.sys.Host } {
         let t = std.r#test.TempDir.with_prefix("store-")?
@@ -103,5 +134,7 @@ test "the project is the nearest folder with results, else the repository, else 
         assert project_of("$at/repo/a/b") == "$at/repo"
         std.sys.Fs.make_dir_all("$at/repo/a/.pathstorm")?
         assert project_of("$at/repo/a/b") == "$at/repo/a"
+        // The command line says "." for the folder it was started in.
+        assert holds_command(["no/such.json"], ".", "en").text == "${std.sys.Fs.resolve(".")?}/no/such.json does not exist"
     }
 }

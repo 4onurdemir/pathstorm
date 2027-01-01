@@ -1,0 +1,64 @@
+/// The guide that agents read names only commands, flags and files that are there.
+namespace pathstorm.cli
+
+const PAGES: [str; 7] = ["skill/pathstorm/SKILL.md", "skill/pathstorm/plan.md", "skill/pathstorm/follow.md", "skill/pathstorm/holds.md", "skill/pathstorm/orders.md", "README.md", "README_TR.md"]
+
+/// What stands between these two marks, each time.
+priv fn between(text: str, from: str, to: str) -> Vec<str> {
+    let parts = text.split(from)
+    [ p.split(to)[0].clone() for p in parts[1..] if p.contains(to) ]
+}
+test "every link of the guide leads to a file" {
+    provide { std.sys.Host } {
+        for page in PAGES {
+            let folder = std.path.parent(page) ?? ""
+            for link in between(std.sys.Fs.read_text(page)?, "](", ")") {
+                if link.starts_with("http") { continue }
+                if !there(std.path.join(folder, link)) { std.r#test.assert_eq("$page links to", link, "a file that is there") }
+            }
+        }
+    }
+}
+test "every command and every flag of the guide exists" {
+    provide { std.sys.Host } {
+        let seen = 0u64
+        for page in PAGES {
+            let text = std.sys.Fs.read_text(page)?
+            // Commands stand in backticks or in blocks of code, one on a line.
+            for c in text.split("pathstorm ") {
+                let line = c.split("\n")[0].split("`")[0].split(" && ")[0].split("   #")[0]
+                let words = std.text.split_whitespace(line)
+                let Option.Some(command) = command_named(words.get(0) ?? "") else { continue }
+                seen += 1
+                for w in words {
+                    if !w.starts_with("--") { continue }
+                    let flags = [f.name.clone() for f in command.flags]
+                    for f in move common_flags() { flags.push(f.name) }
+                    let name = (std.text.strip_prefix(w, "--") ?? "").split("=")[0].clone()
+                    if !flags.contains(name) { std.r#test.assert_eq("$page: pathstorm ${command.name}", w, "a flag of this command") }
+                }
+            }
+        }
+        assert seen > 20
+    }
+}
+/// An agent copies the names of fields and the words of evidence from the guide.
+test "every field and every line of evidence in the guide of holds is known to the program" {
+    provide { std.sys.Host } {
+        let help = pathstorm.holds.holds_help("")
+        let fields = 0u64
+        for word in std.text.split_whitespace(std.sys.Fs.read_text("skill/pathstorm/holds.md")?.replace("`", " ").replace("\"", " ").replace("(", " ").replace(")", " ").replace(",", " ").replace(".", " ").replace(":", " ")) {
+            // Written likeThis: a name of a field.
+            let bytes = std.bytes.of_str(word)
+            if !std.text.is_ascii_lower(bytes[0]) || !bytes.any({ b => std.text.is_ascii_upper(b) }) || !bytes.all({ b => std.text.is_ascii_alnum(b) }) { continue }
+            fields += 1
+            if !help.contains(word) { std.r#test.assert_eq("holds.md names", word, "a field of the settings") }
+        }
+        assert fields > 5
+        for line in between(std.sys.Fs.read_text("skill/pathstorm/orders.md")?, "| `", "` |") {
+            let verb = line.split(" ")[0]
+            if verb.is_empty() || verb.starts_with("PATHSTORM_") { continue }
+            if !pathstorm.holds.LINES.split("\n").any({ l => l.starts_with("$verb ") }) { std.r#test.assert_eq("orders.md names", verb, "a line of evidence") }
+        }
+    }
+}
