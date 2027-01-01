@@ -3,7 +3,7 @@ namespace pathstorm.holds
 
 priv struct Reader { all: std.json.Value, bad: Vec<str> }
 
-const TOP: [str; 20] = ["mustNotHappen", "whyNotOneConstraint", "old", "new", "command", "carry", "data", "writes", "writers", "notWriters", "breaking", "neighbours", "notPossible", "notTried", "repeats", "timeoutSeconds", "mysql", "parallel", "sharesNothing", "sample"]
+const TOP: [str; 21] = ["mustNotHappen", "whyNotOneConstraint", "old", "new", "command", "carry", "data", "writes", "writers", "notWriters", "breaking", "neighbours", "notPossible", "notTried", "mayLose", "repeats", "timeoutSeconds", "mysql", "parallel", "sharesNothing", "sample"]
 const MOST_SECONDS: u64 = 86400
 const ORDER: [str; 8] = ["id", "kind", "steps", "at", "writer", "attempts", "hold", "mayLose"]
 
@@ -71,12 +71,19 @@ priv fn Reader.reasons(mut r: Reader, key: str) -> Vec<Because> {
     for name in keys_of(v) {
         let why = at_key(v, name).as_str() ?? ""
         if length(bare(why)) < 8 { r.bad.push("$key.$name: a reason is needed") }
-        if reason_in(out, name) is .None { out.push(Because { name: name.clone(), why }) }
+        // "dies:charged" is how it was written up to version 0.5.
+        let now = if name.starts_with("dies:") { "dies@${name[5..]}" } else { name.clone() }
+        if reason_in(out, now) is .None { out.push(Because { name: now, why }) }
     }
     out
 }
 priv fn Reader.known_kinds(mut r: Reader, key: str, given: Vec<Because>, all: Vec<str>) {
-    for b in given { if !all.contains(b.name) { r.bad.push("$key.${b.name}: unknown; possible: ${std.text.join(all, ", ")}") } }
+    for b in given {
+        // Up to version 0.5 a writer could be ruled out as a whole. That is still read, but it says nothing about a single moment.
+        if all.contains(b.name) || (b.name.starts_with("second-writer:") && all.any({ k => k.starts_with("${b.name[14..]}@") })) { continue }
+        let others = [ k.clone() for k in all if !k.contains("@") ]
+        r.bad.push("$key.${b.name}: unknown; possible: ${std.text.join(others, ", ")}, dies@<id of a write>, <id of a writer>@<id of a write>")
+    }
 }
 priv fn Reader.whole(mut r: Reader, key: str, default: u64, least: u64) -> u64 {
     let v = at_key(r.all, key)
@@ -102,10 +109,51 @@ priv fn Reader.places(mut r: Reader, key: str) -> Vec<Place> {
         let one = Place { id: r.text_in(all[i], "id", place), at: r.text_in(all[i], "at", place), what: r.text_in(all[i], "what", place) }
         if !one.id.is_empty() && !is_id(one.id) { r.bad.push("${place}id: letters, digits, _ . and - only") }
         if !one.at.is_empty() && !is_place(one.at) { r.bad.push("${place}at: write file:line") }
+        if key == "writes" {
+            one.hold = r.hold(all[i], "$key[$i]")
+            one.together = r.together(all[i], place)
+        }
         out.push(one)
     }
     r.once(key, [ p.id.clone() for p in out ])
     out
+}
+/// A reason with the line of code that shows it. Each has to lead to a write that does stand alone, or a pair of them would rule out each other.
+priv fn Reader.together(mut r: Reader, given: std.json.Value, place: str) -> Option<str> {
+    if given.get_view("together") is .None { return .None }
+    let why = said(at_key(given, "together")) ?? ""
+    if line_in(why) is .None { r.bad.push("${place}together: say with which other write and where it stands, as in \"one transaction with closed, src/pay.ts:40\"") }
+    .Some(why)
+}
+/// The first "file:line" in a text.
+pub fn line_in(text: str) -> Option<Place> {
+    for word in std.text.split_whitespace(text.replace("(", " ").replace(")", " ").replace(",", " ").replace(";", " ").replace("\"", " ")) {
+        let w = if word.ends_with(".") || word.ends_with(":") { word[..word.len() - 1].clone() } else { word.clone() }
+        if is_place(w) { return .Some(Place { id: "", at: w, what: "" }) }
+    }
+    .None
+}
+/// Does `text` speak of the write with this id, as a word of its own?
+priv fn speaks_of_write(text: str, id: str) -> bool { std.text.split_whitespace(text.replace(",", " ").replace("\"", " ").replace(";", " ").replace(".", " ")).contains(id.replace(".", " ")) }
+priv fn Reader.lead_somewhere(mut r: Reader, writes: Vec<Place>) {
+    for i in 0..writes.len() {
+        let at = i
+        let steps = 0u64
+        while writes[at].together is .Some(why) {
+            let next = writes.find_index({ w => w.id != writes[at].id && speaks_of_write(why, w.id) })
+            steps += 1
+            if next is .Some(n) && steps <= writes.len() { at = n; continue }
+            r.bad.push("writes[$i].together: name another of the \"writes\" that does stand alone")
+            break
+        }
+    }
+}
+/// For each encounter a reason of its own, with the line that shows it. `.None`: fine.
+priv fn Reader.encounter_reasons(mut r: Reader, given: Vec<Because>) {
+    for b in given {
+        let .Some((who, _)) = sides_of(b.name) else { continue }
+        if who != "dies" && line_in(b.why) is .None { r.bad.push("notPossible.${b.name}: name the line of code that makes it impossible, as file:line") }
+    }
 }
 priv fn Reader.once(mut r: Reader, key: str, ids: Vec<str>) {
     for i in 0..ids.len() { if (ids.index_of(ids[i]) ?? i) < i { r.bad.push("$key: \"${ids[i]}\" is there twice") } }
@@ -127,7 +175,7 @@ priv fn written_id(o: Order) -> Option<str> {
 }
 
 priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: Vec<Place>, writers: Vec<Place>) -> Order {
-    let none = Order { id: "", kind: .Twice, steps: [], at: .None, writer: .None, attempts: 0, hold: .None, may_lose: .None, written: given.clone() }
+    let none = Order { id: "", kind: .Twice, steps: [], at: .None, writer: .None, attempts: 0, hold: .None, may_lose: .None, made: false, written: given.clone() }
     if !given.is_object() { r.bad.push("$place: an object is needed"); return none }
     for k in keys_of(given) { if !ORDER.any({ x => x == k }) { r.bad.push("$place.$k: unknown") } }
     let id = r.text_in(given, "id", "$place.")
@@ -149,7 +197,7 @@ priv fn Reader.order(mut r: Reader, given: std.json.Value, place: str, writes: V
         if !(kind is .Some(.SecondWriter) | .Some(.Late) | .Some(.Expires)) { r.bad.push("$place.mayLose: only where somebody else comes in between: second-writer, late, expires") }
     }
     // The test is told the id as it is written.
-    Order { id: at_key(given, "id").as_str() ?? "", kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, may_lose, written: given.clone() }
+    Order { id: at_key(given, "id").as_str() ?? "", kind: kind ?? .Twice, steps, at, writer, attempts: std.num.max(attempts, 0).to_u64(), hold, may_lose, made: false, written: given.clone() }
 }
 priv fn names(all: Vec<Place>, id: Option<str>) -> bool { id is .Some(x) && all.any { p => p.id == x } }
 /// Empty if one of them is not a text.
@@ -179,13 +227,12 @@ priv fn Reader.mysql(mut r: Reader) -> Option<str> {
     if !v.is_object() || keys.any({ k => k != "schema" }) || (!keys.is_empty() && !schema.is_str()) { r.bad.push("mysql: {} or {\"schema\": \"<file.sql>\"}") }
     .Some(schema.as_str() ?? "")
 }
-priv fn Reader.shares_nothing(mut r: Reader, mysql: bool) -> str {
+priv fn Reader.shares_nothing(mut r: Reader) -> str {
     let why = at_key(r.all, "sharesNothing").as_str() ?? ""
     // Also a number that is refused, like 2.5 or "3", asks for more than one.
     let given = at_key(r.all, "parallel")
     let parallel = given.as_f64() ?? std.num.parse_f64(given.as_str() ?? "") ?? 1.0
     if parallel > 4.0 { r.bad.push("parallel: at most 4") }
-    if parallel > 1.0 && mysql { r.bad.push("parallel: not with \"mysql\"; all runs use the one server") }
     if parallel > 1.0 && length(bare(why)) < 15 { r.bad.push("parallel: say in \"sharesNothing\" why two runs at once cannot meet: no common port, database, queue or file outside PATHSTORM_TMP") }
     why
 }
@@ -210,13 +257,20 @@ pub fn settings_of(all: std.json.Value) -> (Settings, Vec<str>) {
     let not_tried = r.reasons("notTried")
     r.known_kinds("notPossible", not_possible, wanted(writes, writers))
     r.known_kinds("notTried", not_tried, wanted(writes, writers))
+    r.encounter_reasons(not_possible)
+    r.lead_somewhere(writes)
+    let may_lose = r.reasons("mayLose")
+    for b in may_lose { if !encounters_of(writes, writers).contains(b.name) || b.name.starts_with("dies@") { r.bad.push("mayLose.${b.name}: <id of a writer>@<id of a write> is needed") } }
+    // A reason for an encounter counts for the order that the author wrote for it as well.
+    for o in mut neighbours { if o.may_lose is .None { o.may_lose = reason_in(may_lose, o.covers()) } }
+    if breaking.may_lose is .None { breaking.may_lose = reason_in(may_lose, breaking.covers()) }
     let mysql = r.mysql()
     let parallel = r.whole("parallel", 1, 1)
-    let shares_nothing = r.shares_nothing(mysql.is_some())
+    let shares_nothing = r.shares_nothing()
     let sample = r.sample()
     let settings = Settings {
         must_not_happen: r.text("mustNotHappen"), why_not_one_constraint: r.text("whyNotOneConstraint"), old: r.text("old"), new: r.text("new"), command: r.text("command"),
-        carry: r.texts("carry", false), data: r.texts("data", true), writes, writers, not_writers: r.reasons("notWriters"), breaking, neighbours, not_possible, not_tried,
+        carry: r.texts("carry", false), data: r.texts("data", true), writes, writers, not_writers: r.reasons("notWriters"), breaking, neighbours, not_possible, not_tried, may_lose,
         repeats: r.whole("repeats", 3, 2), timeout_seconds: r.seconds(), mysql, parallel, shares_nothing, sample,
     }
     (settings, r.bad)

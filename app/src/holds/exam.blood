@@ -2,7 +2,7 @@
 namespace pathstorm.holds
 
 /// Set anew for every run, so whatever this program was given under these names stays out.
-const OURS: [str; 6] = ["PATHSTORM_CASE", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE", "PATHSTORM_TMP", "PATHSTORM_OLD",
+const OURS: [str; 9] = ["PATHSTORM_CASE", "PATHSTORM_KIND", "PATHSTORM_AT", "PATHSTORM_WRITER", "PATHSTORM_CALM", "PATHSTORM_EVIDENCE", "PATHSTORM_TMP", "PATHSTORM_OLD",
     // A test runner inside a test runner of Node would report to the outer one.
     "NODE_TEST_CONTEXT"]
 
@@ -20,18 +20,20 @@ pub fn examine(s: Settings, settings: Stamp, folder: str, only: Option<Vec<str>>
     if old == new { fail BadSettings { message: "\"old\" and \"new\" are the same code" } }
     let wrong = bad_places(s, new)
     if !wrong.is_empty() { fail BadSettings { message: std.text.join([ "- $w" for w in wrong ], "\n") } }
-    let ids = [ o.id.clone() for o in s.neighbours ]
+    let others = s.neighbours.clone()
+    others.append_move(s.made_orders(lang))
+    let ids = [ o.id.clone() for o in others ]
     ids.push(s.breaking.id.clone())
-    if only is .Some(some) { ids = known(s, some)? }
+    if only is .Some(some) { ids = known(ids, some)? }
 
     let own_db = s.mysql.is_some()
     let env = [ "${v.0}=${v.1}" for v in std.sys.Env.vars() if !OURS.any({ o => o == v.0 }) && !(own_db && v.0.starts_with("PATHSTORM_DB_")) ]
     let x = Exam { settings: s.clone(), lang, old, new, work: work.clone(), env, count: 0, db: Vec.new_linear<pathstorm.holds.mysql.Database>() }
     defer x.close()
-    if s.mysql is .Some(schema) { x.db.push(pathstorm.holds.mysql.Database.start(if schema.is_empty() { "" } else { anchor(root, schema) }, "$work/my", watch)?) }
+    if s.mysql is .Some(schema) { for i in 0..s.parallel { x.db.push(pathstorm.holds.mysql.Database.start(if schema.is_empty() { "" } else { anchor(root, schema) }, "$work/my$i", "$work/empty", watch)?) } }
     let first = ids.contains(s.breaking.id)
-    let breaking = Tried { order: s.breaking.clone(), old: .Some(if first { x.side(s.breaking, .Old, watch)? } else { nothing() }), new: if first { x.side(s.breaking, .New, watch)? } else { nothing() } }
-    let tried = x.neighbours([ o.clone() for o in s.neighbours if ids.contains(o.id) ], watch)?
+    let breaking = Tried { order: s.breaking.clone(), old: .Some(if first { x.side(s.breaking, .Old, nothing(), watch)? } else { nothing() }), new: if first { x.side(s.breaking, .New, nothing(), watch)? } else { nothing() } }
+    let tried = x.others([ o.clone() for o in others if ids.contains(o.id) ], watch)?
     let maybe = maybe_writers(s, x.new)
     let changed = changed_since(root, stamps)
     changed.append_move(changed_since(root, around))
@@ -41,10 +43,8 @@ pub fn examine(s: Settings, settings: Stamp, folder: str, only: Option<Vec<str>>
     report
 }
 
-/// The ids, if all of them are orders of these settings.
-priv fn known(s: Settings, ids: Vec<str>) -> Vec<str> fails { BadSettings } {
-    let all: Vec<str> = [s.breaking.id.clone()]
-    for o in s.neighbours { all.push(o.id.clone()) }
+/// The ids, if all of them are among these.
+priv fn known(all: Vec<str>, ids: Vec<str>) -> Vec<str> fails { BadSettings } {
     let strange = [ i.clone() for i in ids if !all.contains(i) ]
     if !strange.is_empty() { fail BadSettings { message: "there is no order \"${std.text.join(strange, ", ")}\"; there are: ${std.text.join(all, ", ")}" } }
     ids.clone()
@@ -53,7 +53,12 @@ priv fn known(s: Settings, ids: Vec<str>) -> Vec<str> fails { BadSettings } {
 /// What is wrong with the lines the settings name. A line that is not there means the agent did not look at the code it speaks of.
 pub fn bad_places(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs } {
     let bad: Vec<str> = []
-    for p in s.places() {
+    // A reason that names a line is worth something only if the line is there.
+    let reasons = [ line_in(b.why) ?? Place { id: "", at: "", what: "" } for b in s.not_possible if sides_of(b.name) is .Some((who, _)) && who != "dies" ]
+    for w in s.writes { if w.together is .Some(why) { reasons.push(line_in(why) ?? Place { id: "", at: "", what: "" }) } }
+    let places = s.places()
+    places.append_move(move reasons)
+    for p in places {
         let path = anchor(code, p.file())
         if !is_inside(code, path) { bad.push("${p.at} is outside the code"); continue }
         if !(kind_at(path) is .Some(.File)) { bad.push("${p.at}: there is no such file in the new code"); continue }
@@ -67,31 +72,40 @@ pub fn bad_places(s: Settings, code: str) -> Vec<str> needs { std.sys.Fs } {
 
 /// One order on one code, repeated, and nothing beside it.
 fn Exam.alone(mut x: Exam, order: Order, code: Code, calm: bool, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
-    let all = x.play_all([Job { order: order.clone(), code, calm, tell: false }], 1, watch)?
+    let all = x.play_all([Job { order: order.clone(), code, calm, times: x.settings.repeats, tell: false }], 1, watch)?
     all[0].clone()
 }
 /// What an order is worth on one code. What looks broken counts only if the same work, undisturbed, is fine: else the test or the code is wrong every time.
-fn Exam.side(mut x: Exam, order: Order, code: Code, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
+/// `before`: what it came to when it was played before, side by side or once. If it looked bad then and does not now, nobody can rely on it.
+fn Exam.side(mut x: Exam, order: Order, code: Code, before: Side, watch: std.sys.SignalWatcher) -> Side needs { World } fails { Stopped, Trouble } {
     let side = x.alone(order, code, false, watch)?
     if is_bad(side.state) {
         let c = x.alone(order, code, true, watch)?
         let fine = c.state == .Holds || (side.state != .Stuck && c.state == .Stuck)
         if !fine { side.why = c.why.clone(); side.state = if c.state == side.state { .AlwaysBroken } else { .NoControl } }
         side.calm = .Some(Calm { state: c.state, why: c.why, seen: c.seen })
+    } else if side.state == .Holds && is_bad(before.state) {
+        side = Side { state: .Unstable, runs: side.runs + before.runs, counts: [(before.state, before.runs), (.Holds, side.runs)], broken_seen: side.broken_seen || before.broken_seen, ..before.clone() }
     }
     x.tell(order, code, side)
     side
 }
 
-/// The neighbouring orders on the new code; what breaks there is played on the old code as well.
-fn Exam.neighbours(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) -> Vec<Tried> needs { World } fails { Stopped, Trouble } {
+/// The other orders on the new code; what breaks there is played on the old code as well.
+/// What the tool made itself is played once: there are many of them, and most hold. Whatever does not simply hold is played again and looked at closely.
+fn Exam.others(mut x: Exam, list: Vec<Order>, watch: std.sys.SignalWatcher) -> Vec<Tried> needs { World } fails { Stopped, Trouble } {
     // Side by side only what goes well counts. Everything else is played again, alone, before anything is said about it.
     let width = x.settings.parallel
-    let early = if width > 1 { x.play_all([ Job { order: o.clone(), code: .New, calm: false, tell: true } for o in list ], width, watch)? } else { [ nothing() for _ in list ] }
+    let first = [ i for i in 0..list.len() if list[i].made || width > 1 ]
+    let early = [ nothing() for _ in list ]
+    let sides = x.play_all([ Job { order: list[i].clone(), code: .New, calm: false, times: if list[i].made { 1 } else { x.settings.repeats }, tell: true } for i in first ], width, watch)?
+    for n in 0..first.len() { early[first[n]] = sides[n].clone() }
     let out: Vec<Tried> = []
     for i in 0..list.len() {
-        let new = if early[i].state == .Holds { early[i].clone() } else { x.side(list[i], .New, watch)? }
-        let old: Option<Side> = if is_bad(new.state) { .Some(x.side(list[i], .Old, watch)?) } else { .None }
+        let was = early[i].clone()
+        // One that gave no answer until its time was up would only cost the same time again.
+        let new = if was.state == .Holds || (list[i].made && was.state == .Hung) { was } else { x.side(list[i], .New, was, watch)? }
+        let old: Option<Side> = if is_bad(new.state) { .Some(x.side(list[i], .Old, nothing(), watch)?) } else { .None }
         if new.state == .Stuck && old is .Some(o) && o.state == .Stuck { new.state = .StuckBefore }
         out.push(Tried { order: list[i].clone(), new, old })
     }

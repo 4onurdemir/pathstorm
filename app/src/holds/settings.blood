@@ -22,6 +22,8 @@ pub struct Settings {
     pub neighbours: Vec<Order>
     pub not_possible: Vec<Because>
     pub not_tried: Vec<Because>
+    /// "cancel@charged": why it is right that this one loses what it wrote there.
+    pub may_lose: Vec<Because>
     pub repeats: u64
     pub timeout_seconds: u64
     /// The file with the tables; empty: a server without tables.

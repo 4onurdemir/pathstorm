@@ -109,15 +109,27 @@ priv fn missing(o: Order, all: Vec<Event>) -> Option<Why> {
         .Leftover => { let left = places_of(all, .Left); if !left.is_empty() && left[0] < begins[0] { .None } else { .Some(.NothingLeft) } },
     }
 }
-/// The other path begins, and gets somewhere, before the one that stands still comes to its end.
+/// The other path gets somewhere right after the write: while the first one stands still, or, when that one has ended already, before somebody
+/// else goes on with the work. The second is the long time between two processes: a worker takes the money, a command delivers hours later.
 priv fn second_writer(all: Vec<Event>, begins: Vec<u64>, stands: Vec<u64>, writer: str) -> Option<Why> {
     let others = [ b for b in begins if split_word(all[b].rest).0 == writer ]
     if others.is_empty() { return .Some(.WriterNeverBegan(writer.clone())) }
     for a in stands {
         let end = end_of(all, all[a].name)
-        if end != NEVER && others.any({ b => all[b].name != all[a].name && b < end && moved(all, all[b].name, a, end) }) { return .None }
+        for b in others {
+            let name = all[b].name
+            if name == all[a].name { continue }
+            if end > a { if end != NEVER && b < end && moved(all, name, a, end) { return .None } }
+            else if b > a && last_end_but(all, name) > end_of(all, name) { return .None }
+        }
     }
     .Some(.NoOverlap)
+}
+/// The last end of somebody else.
+priv fn last_end_but(all: Vec<Event>, name: str) -> u64 {
+    let last = 0u64
+    for i in places_of(all, .End) { if all[i].name != name { last = i } }
+    last
 }
 priv fn dies(all: Vec<Event>, begins: Vec<u64>, stands: Vec<u64>, at: str) -> Option<Why> {
     let kills = places_of(all, .Killed)

@@ -2,7 +2,7 @@
 namespace pathstorm.holds
 
 priv fn an_order(kind: Kind) -> Order {
-    Order { id: "x", kind, steps: ["plays"], at: .Some("w"), writer: .Some("cron"), attempts: 2, hold: .None, may_lose: .None, written: .Null }
+    Order { id: "x", kind, steps: ["plays"], at: .Some("w"), writer: .Some("cron"), attempts: 2, hold: .None, may_lose: .None, made: false, written: .Null }
 }
 priv fn ended(code: u8) -> Finished { Finished { code: .Some(code), signal: .None, late: false, text: "" } }
 /// For each kind a run in which the disturbance took place.

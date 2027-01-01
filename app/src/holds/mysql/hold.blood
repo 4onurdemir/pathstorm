@@ -28,11 +28,12 @@ struct Play { a: Proxy, b: Proxy, phase: Phase, at: str, evidence: str, looked: 
 /// `play`: the run that is going on; none or one.
 pub struct Database { server: Server, schema: Vec<str>, play: Vec<Play> }
 
-/// `schema`: the file with the tables, or empty. `folder`: for the server.
-pub fn Database.start(schema: str, folder: str, watch: std.sys.SignalWatcher) -> Database needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
+/// `schema`: the file with the tables, or empty. `folder`: for the server. `empty`: where an empty set of data lies, made
+/// by the first server; copying it is quicker than making it again.
+pub fn Database.start(schema: str, folder: str, empty: str, watch: std.sys.SignalWatcher) -> Database needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Signals, std.sys.Unix } fails { pathstorm.holds.Trouble, pathstorm.holds.Stopped, std.sys.IoError } {
     let statements = if schema.is_empty() { [] } else { statements_of(pathstorm.holds.read_lossy(schema)?) }
     std.sys.Fs.make_dir_all(folder)?
-    Database { server: Server.start(folder, watch)?, schema: statements, play: Vec.new_linear<Play>() }
+    Database { server: Server.start(folder, empty, watch)?, schema: statements, play: Vec.new_linear<Play>() }
 }
 pub fn Database.stop(move d: Database) needs { std.sys.Net, std.sys.Process } {
     d.end_play()

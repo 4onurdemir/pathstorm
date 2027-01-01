@@ -56,7 +56,7 @@ pub fn Why.text(w: Why, l: Lang) -> str {
         .NeverAt(place) => say(l, "nobody stood still at \"$place\"", "kimse \"$place\" noktasında durmadı"),
         .NeverEnded(names) => say(l, "no \"end\" line for $names", "$names için \"end\" satırı yok"),
         .WriterNeverBegan(writer) => say(l, "no \"begin <name> $writer\" line", "\"begin <ad> $writer\" satırı yok"),
-        .NoOverlap => say(l, "the other one did not get anywhere while the first stood still (no end, at or waited line in between)", "ilki dururken öteki hiçbir yere varmadı (arada end, at ya da waited satırı yok)"),
+        .NoOverlap => say(l, "the other one did not get anywhere in between (no end, at or waited line while the first stood still, and none between its end and the next process)", "öteki arada hiçbir yere varmadı (ilki dururken ya da onun bitişi ile sonraki süreç arasında end, at ya da waited satırı yok)"),
         .NotKilled => say(l, "nobody was killed", "kimse öldürülmedi"),
         .EndedAnyway => say(l, "the killed one had already ended", "öldürülen zaten bitmişti"),
         .NotADeath(how) => say(l, "\"$how\" is not a death: cleanup code still runs", "\"$how\" ölüm sayılmaz: temizlik kodu yine çalışır"),

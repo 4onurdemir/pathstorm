@@ -1,0 +1,21 @@
+{
+  "mustNotHappen": "Credits are taken twice for one page.",
+  "whyNotOneConstraint": "The credits are kept by another service.",
+  "old": "old",
+  "new": "fixed",
+  "command": "node test/play.mjs",
+  "carry": ["test"],
+  "data": ["pages"],
+  "writes": [
+    {"id": "charged", "at": "src/pages.mjs:4", "what": "the credits are taken"},
+    {"id": "delivered", "at": "src/pages.mjs:10", "what": "the translation stands in the document"}
+  ],
+  "writers": [{"id": "editor-save", "at": "src/pages.mjs:9", "what": "somebody writes the page by hand"}],
+  "breaking": {"id": "comes-twice", "kind": "twice", "steps": ["The worker takes the credits", "The same job comes again"]},
+  "neighbours": [
+    {"id": "save-after-delivery", "kind": "second-writer", "at": "delivered", "writer": "editor-save", "steps": ["The command writes the document", "Somebody saves the page", "The command ends"]}
+  ],
+  "notPossible": {"dies:charged": "only for this example", "dies:delivered": "only for this example", "expires": "only for this example", "exhausted": "only for this example", "late": "only for this example", "leftover": "only for this example"},
+  "repeats": 2,
+  "timeoutSeconds": 20
+}

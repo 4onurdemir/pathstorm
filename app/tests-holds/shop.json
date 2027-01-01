@@ -14,9 +14,9 @@
     {"id": "checkout", "at": "src/pay.mjs:1", "what": "button"},
     {"id": "retry-job", "at": "src/pay.mjs:1", "what": "job"}
   ],
-  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout", "mayLose": "this old test does not look"},
+  "breaking": {"id": "overlap", "steps": ["plays overlap"], "kind": "second-writer", "at": "charged", "writer": "checkout"},
   "neighbours": [
-    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job", "mayLose": "this old test does not look"},
+    {"id": "job", "steps": ["plays job"], "kind": "second-writer", "at": "charged", "writer": "retry-job"},
     {"id": "dies-charged", "steps": ["x"], "kind": "dies", "at": "charged"},
     {"id": "dies-marked", "steps": ["x"], "kind": "dies", "at": "marked"},
     {"id": "twice", "steps": ["x"], "kind": "twice"}

@@ -2,9 +2,10 @@
 namespace pathstorm.holds
 
 pub fn Verdict.name(v: Verdict) -> str { match v { .Held => "held", .NotHeld => "not-held", .Unknown => "unknown" } }
-pub fn Verdict.text(v: Verdict, l: Lang) -> str {
+/// `n`: the encounters. The word alone would say more than was seen.
+pub fn Verdict.text(v: Verdict, n: Count, l: Lang) -> str {
     match v {
-        .Held => say(l, "HELD, in the orders that were tried", "TUTTU, denenen sıralarda"),
+        .Held => say(l, "HELD, in ${n.tried} of ${n.of} encounters and in the other orders that were tried", "TUTTU: ${n.of} karşılaşmadan ${n.tried} tanesi ve öteki sıralar denendi"),
         .NotHeld => say(l, "DID NOT HOLD", "TUTMADI"),
         .Unknown => say(l, "UNKNOWN", "BİLMİYORUM"),
     }
@@ -27,6 +28,7 @@ pub fn Reason.key(r: Reason) -> str {
         .NewNotGreen(_) => "newNotGreen",
         .Sample => "sample",
         .Only => "only",
+        .Encounters(_) => "encounters",
         .Important(_) => "important",
         .Few { .. } => "few",
         .NoNeighbour => "noNeighbour",
@@ -41,6 +43,7 @@ pub fn Reason.text(r: Reason, l: Lang) -> str {
         .NewNotGreen(side) => say(l, "the breaking order gives no clear answer on the new code: ${side.text(l)}", "hatayı çıkaran sıra yeni kodda net bir cevap vermiyor: ${side.text(l)}"),
         .Sample => say(l, "this is the example that --init wrote, not your code; put your code in, then take \"sample\" out of the settings", "bu, --init komutunun yazdığı örnek, senin kodun değil; kendi kodunu koy, sonra ayardan \"sample\" satırını çıkar"),
         .Only => say(l, "only a part of the orders was run", "sıraların yalnız bir kısmı koşuldu"),
+        .Encounters(n) => say(l, "${n.of - n.tried} of ${n.of} encounters were neither tried nor given a reason; they stand above", "${n.of} karşılaşmadan ${n.of - n.tried} tanesi ne denendi ne gerekçelendirildi; yukarıda yazıyor"),
         .Important(what) => say(l, "an important neighbour was not tried: $what", "önemli bir komşu sıra denenmedi: $what"),
         .Few { did, of } => say(l, "of $of further kinds that can happen here, $did were tried", "burada olabilecek öteki $of türden $did tanesi denendi, en az yarısı gerekir"),
         .NoNeighbour => say(l, "no neighbouring order was tried", "hiçbir komşu sıra denenmedi"),

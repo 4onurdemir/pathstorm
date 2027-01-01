@@ -5,9 +5,9 @@ namespace pathstorm.holds
 pub enum Verdict { Held, NotHeld, Unknown }
 
 /// Why the answer is not "held".
-pub enum Reason { OldNotRed(Side), NewNotGreen(Side), Sample, Only, Important(str), Few { did: u64, of: u64 }, NoNeighbour, Unclear { id: str, side: Side }, Writers(str), Changed(str) }
-/// A kind, or a kind at one place, that nobody tried. `points`: only at these writes.
-pub struct Gap { pub what: str, pub reason: Option<str>, pub failed: Option<Tried>, pub points: Vec<str> }
+pub enum Reason { OldNotRed(Side), NewNotGreen(Side), Sample, Only, Encounters(Count), Important(str), Few { did: u64, of: u64 }, NoNeighbour, Unclear { id: str, side: Side }, Writers(str), Changed(str) }
+/// An encounter or another kind that nobody tried.
+pub struct Gap { pub what: str, pub reason: Option<str>, pub failed: Option<Tried> }
 
 pub struct Report {
     pub verdict: Verdict
@@ -16,6 +16,8 @@ pub struct Report {
     pub neighbours: Vec<Tried>
     pub reasons: Vec<Reason>
     pub gaps: Vec<Gap>
+    /// Who meets whom after which write, and what came of it.
+    pub table: Vec<Cell>
     pub maybe_writers: Vec<str>
     /// Kinds that were ruled out although the code has a word for them.
     pub doubts: Vec<Because>
@@ -28,7 +30,7 @@ pub struct Report {
 priv fn counted(s: State) -> bool { s is .Holds | .Broken | .Lost | .Stuck | .StuckBefore }
 priv fn is_bad(s: State) -> bool { s is .Broken | .Lost | .Stuck }
 /// Must be tried or ruled out; of the other kinds half is enough.
-priv fn is_important(what: str) -> bool { what.starts_with("dies:") || what.starts_with("second-writer:") || what == "twice" }
+priv fn is_important(what: str) -> bool { what.contains("@") || what == "twice" }
 /// A broken rule comes before lost work, and that before stuck work.
 priv fn rank(s: State) -> u64 { match s { .Broken => 0, .Lost => 1, _ => 2 } }
 /// Then the order with fewer steps, then the one with fewer events.
@@ -55,12 +57,15 @@ pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, c
     if s.sample { reasons.push(.Sample) }
     if partial { reasons.push(.Only) }
 
-    let possible = [ k.clone() for k in s.wanted() if reason_in(s.not_possible, k) is .None ]
+    let table = table_of(s, played)
+    let count = count_of(table)
+    if count.tried < count.of { reasons.push(.Encounters(count)) }
+    let possible = [ k.clone() for k in s.wanted() if s.ruled_out(k) is .None ]
     let gaps: Vec<Gap> = []
     for what in possible {
         if done.contains(what) { continue }
-        gaps.push(Gap { what: what.clone(), reason: reason_in(s.not_tried, what), failed: played.find({ t => t.order.covers() == what }), points: [] })
-        if is_important(what) { reasons.push(.Important(what.clone())) }
+        gaps.push(Gap { what: what.clone(), reason: reason_in(s.not_tried, what), failed: played.find({ t => t.order.covers() == what }) })
+        if what == "twice" { reasons.push(.Important(what.clone())) }
     }
     let further = [ k.clone() for k in possible if !is_important(k) ]
     let did = further.count({ k => done.contains(k) })
@@ -68,27 +73,17 @@ pub fn weigh(s: Settings, breaking: Tried, tried: Vec<Tried>, maybe: Vec<str>, c
     if !good.any({ t => t.order.id != breaking.order.id }) { reasons.push(.NoNeighbour) }
     // Signs that must not get lost, also where another order of the same kind went well.
     for t in tried {
-        let sign = t.new.state is .Unstable | .Hung | .AlwaysBroken | .NoControl || (!counted(t.new.state) && t.new.broken_seen)
+        // An order of the tool that gave no answer is missing in the table, and that is said already.
+        let sign = t.new.state is .Unstable | .AlwaysBroken | .NoControl || (t.new.state == .Hung && !t.order.made) || (!counted(t.new.state) && t.new.broken_seen)
         if sign { reasons.push(.Unclear { id: t.order.id.clone(), side: t.new.clone() }) }
     }
     if !maybe.is_empty() { reasons.push(.Writers(first_ten(maybe))) }
-    gaps.append_move(missed_points(s, good))
     Report {
         verdict: if !changed.is_empty() { .Unknown } else if !bad.is_empty() { .NotHeld } else if !reasons.is_empty() { .Unknown } else { .Held },
-        breaking: breaking.clone(), neighbours: tried.clone(), reasons, gaps, maybe_writers: maybe.clone(), doubts: [], files: [], shortest: bad.get_cloned(0),
+        breaking: breaking.clone(), neighbours: tried.clone(), reasons, gaps, table, maybe_writers: maybe.clone(), doubts: [], files: [], shortest: bad.get_cloned(0),
     }
 }
 priv fn first_ten(all: Vec<str>) -> str {
     let shown = std.text.join(all.slice(0, std.num.min(10, all.len())), ", ")
     if all.len() > 10 { "$shown, +${all.len() - 10}" } else { shown }
-}
-/// The other path came in between, but not at each of the writes.
-priv fn missed_points(s: Settings, good: Vec<Tried>) -> Vec<Gap> {
-    let out: Vec<Gap> = []
-    for w in s.writers {
-        let at = [ t.order.at.clone() for t in good if t.order.kind == .SecondWriter && t.order.writer == .Some(w.id.clone()) ]
-        let points = [ x.id.clone() for x in s.writes if !at.contains(.Some(x.id.clone())) ]
-        if !at.is_empty() && !points.is_empty() { out.push(Gap { what: "second-writer:${w.id}", reason: .None, failed: .None, points }) }
-    }
-    out
 }
