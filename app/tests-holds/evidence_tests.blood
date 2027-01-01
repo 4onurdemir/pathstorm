@@ -130,3 +130,20 @@ test "the other one's work is looked at when all is over, and not in the control
     assert judge(an_order(.SecondWriter), ended(0), with_end(["begin a web", "end a ok", "theirs lost nobody wrote"]), true).state == .Holds
     assert why_of(.SecondWriter, beside(["theirs somehow x"])) == "badLine:theirs somehow x" && why_of(.SecondWriter, beside(["theirs kept"])) == "badLine:theirs kept"
 }
+
+/// The same, and the lines at the end that every second writer needs.
+priv fn why_between(run: Vec<str>) -> str { let all = with_end(run); all.push("theirs kept x"); why_of(.SecondWriter, all) }
+test "between two processes: the first has ended, the other one comes, and then the work goes on" {
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin w1 worker", "end w1 ok", "at w1 w", "begin b cron", "end b ok", "begin w2 command", "end w2 ok"])) == .Holds
+    // Nothing came after the other one, so nobody can say that it came in between.
+    assert why_between(["begin w1 worker", "end w1 ok", "at w1 w", "begin b cron", "end b ok"]) == "noOverlap"
+    assert why_between(["begin w1 worker", "end w1 ok", "at w1 w", "begin w2 command", "end w2 ok", "begin b cron", "end b ok"]) == "noOverlap"
+    // It was there before the write.
+    assert why_between(["begin w1 worker", "begin b cron", "end b ok", "end w1 ok", "at w1 w", "begin w2 command", "end w2 ok"]) == "noOverlap"
+    // The first was let go too early: when the other one came, the next write may have been done already. What follows later does not help.
+    assert why_between(["begin w1 worker", "at w1 w", "end w1 ok", "begin b cron", "end b ok", "begin w2 command", "end w2 ok"]) == "noOverlap"
+}
+test "one that has to wait for a lock has been tried" {
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin a web", "at a w", "begin b cron", "waited b", "end a ok", "end b ok"])) == .Holds
+    assert state_of(.SecondWriter, whole(.SecondWriter, ["begin a web", "at a w", "begin b cron", "waited b", "end a ok", "end b locked"])) == .Holds
+}

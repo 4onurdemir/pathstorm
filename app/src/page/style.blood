@@ -49,14 +49,19 @@ col.what { width: 22%; }
 tbody th { color: var(--slate); }
 .off { color: var(--hot); font-weight: 650; }
 .said { display: none; }
+.wide { overflow-x: auto; margin-top: .9rem; background: linear-gradient(to left, var(--fog) 1.2rem, transparent) right / 2.4rem 100% no-repeat local, linear-gradient(to left, var(--line), transparent) right / .8rem 100% no-repeat; }
+.grid { width: max-content; min-width: 100%; margin: 0; table-layout: auto; }
+.grid th, .grid td { white-space: nowrap; padding-right: 1.6rem; }
+.grid th:first-child { position: sticky; left: 0; background: var(--fog); }
+.grid .good { font-weight: 400; } .grid .bad { font-weight: 700; }
 pre { margin: .9rem 0 0; padding: .8rem 1rem; background: var(--cloud); border-radius: 3px; font: .84rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 footer { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--slate); font-size: .95rem; }
 @media (max-width: 40rem) {
   body { padding: 1rem 1.15rem 3rem; }
   header { margin-bottom: 1.7rem; }
   h1 { font-size: 1.7rem; }
-  table, tbody, tr, th, td { display: block; } colgroup, thead { display: none; }
-  tr { border-top: 1px solid var(--line); padding: .6rem 0; } th, td { border: 0; padding: .1rem 0; }
+  table:not(.grid), table:not(.grid) :is(tbody, tr, th, td) { display: block; } table:not(.grid) :is(colgroup, thead) { display: none; }
+  table:not(.grid) tr { border-top: 1px solid var(--line); padding: .6rem 0; } table:not(.grid) :is(th, td) { border: 0; padding: .1rem 0; }
   .said { display: block; font-size: .88rem; font-weight: 400; color: var(--slate); }
 }
 @media print { html { background: #fff; color: #000; } section { break-inside: avoid; } }

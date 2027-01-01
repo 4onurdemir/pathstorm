@@ -5,7 +5,7 @@ namespace pathstorm.holds
 
 pub const LINES: str = """
 begin <name> <what>        a path of the code starts; every start gets a name of its own (a, b, a2); <what> is a writer id, or the job that comes twice
-at <name> <write id>       it stands still right behind that write
+at <name> <write id>       that write is there for good and the next one has not begun: the process stands still, or it has ended and the next one waits
 killed <name> SIGKILL      it is gone, no cleanup ran; also: exit, abandoned. An exception does not count
 expired <name>             its lock, lease or claim ran out while it still works
 waited <name>              it was seen waiting for the other one

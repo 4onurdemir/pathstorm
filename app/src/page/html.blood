@@ -88,6 +88,22 @@ fn block_html(b: Block) -> str {
             out.push("</ol></section>\n")
             out
         }
+        .Grid { title, lead, columns, rows } => {
+            let out = "<section><h2>${escaped(title)}</h2>\n${lead_html(lead)}<div class=\"wide\" tabindex=\"0\" role=\"region\" aria-label=\"${escaped(title)}\"><table class=\"grid\"><thead><tr><th></th>"
+            for c in columns { out.push("<th scope=\"col\">${escaped(c)}</th>") }
+            out.push("</tr></thead>\n<tbody>")
+            for (name, marks) in rows {
+                out.push("<tr><th scope=\"row\">${escaped(name)}</th>")
+                for m in marks {
+                    let tone = match m.tone { .Some(.Good) => "good", .Some(.Bad) => "bad", .Some(.Open) => "open", .None => "" }
+                    let note = if m.note.is_empty() { "" } else { " title=\"${escaped(m.note)}\"" }
+                    out.push("<td class=\"$tone\"$note>${escaped(m.text)}</td>")
+                }
+                out.push("</tr>\n")
+            }
+            out.push("</tbody></table></div></section>\n")
+            out
+        }
         .Sides { title, lead, left, right, rows } => {
             let named = false
             for r in rows { if !r.what.is_empty() { named = true } }

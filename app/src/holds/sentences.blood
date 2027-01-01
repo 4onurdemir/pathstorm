@@ -74,6 +74,7 @@ fn Side.repeats_text(s: Side, l: Lang) -> str {
         let parts = std.text.join([ "${c.0.text(l)}: ${c.1}" for c in s.counts ], ", ")
         return say(l, "runs differ ($parts)", "koşular farklı ($parts)")
     }
+    if s.state.is_answer() && s.runs == 1 { return say(l, "played once", "bir kez oynatıldı") }
     if s.state.is_answer() || s.runs > 1 { say(l, "${s.runs} runs alike", "${s.runs} koşu da aynı") } else { say(l, "not repeated", "yinelenmedi") }
 }
 priv fn calm_too(l: Lang) -> str { say(l, "without the disturbance", "araya bir şey girmeden") }

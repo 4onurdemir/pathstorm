@@ -11,10 +11,16 @@ pub struct Step { pub text: str, pub notes: Vec<str> = [], pub raw: str = "", pu
 @derive(Eq, Show)
 pub struct Row { pub what: str, pub left: str, pub right: str, pub bad: bool = false }
 
+/// A word in a table of many columns. `note`: more about it, shown when the reader points at it.
+@derive(Eq, Show)
+pub struct Mark { pub text: str, pub tone: Option<Tone> = .None, pub note: str = "" }
+
 @derive(Eq, Show)
 pub enum Block {
     Steps { title: str, lead: str, steps: Vec<Step> },
     Sides { title: str, lead: str, left: str, right: str, rows: Vec<Row> },
+    /// Names from above to below, `columns` from left to right. A wide one scrolls within itself.
+    Grid { title: str, lead: str, columns: Vec<str>, rows: Vec<(str, Vec<Mark>)> },
     List { title: str, items: Vec<str> },
     /// Only the title, until the reader opens it.
     Folded { title: str, items: Vec<str> },

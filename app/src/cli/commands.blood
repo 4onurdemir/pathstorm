@@ -60,8 +60,8 @@ pub fn commands() -> Vec<Command> {
                 Flag { name: "only", value: "a,b", en: "only these orders, while you work on them; never HELD", tr: "yalnız bu sıralar, üstlerinde çalışırken; sonuç hiçbir zaman TUTTU olmaz" },
                 Flag { name: "init", value: "php|typescript|python", en: "write a test and its settings to start from", tr: "başlangıç için bir test ve ayar dosyası yaz" },
             ]
-            en: "Did the fix hold? Runs your test on the old and the new code: the order that broke it, then its neighbours."
-            tr: "Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra komşu sıralar."
+            en: "Did the fix hold? Runs your test on the old and the new code: the order that broke it, then everybody who can come, and a death, right after every write."
+            tr: "Düzeltme tuttu mu? Testini eski ve yeni kodda koşar: önce hatayı çıkaran sıra, sonra her yazmanın ardından gelebilecek herkes ve ölüm."
             more_en: pathstorm.holds.holds_help(HOLDS_GUIDE), more_tr: pathstorm.holds.holds_help(HOLDS_GUIDE)
             tool: true
         },

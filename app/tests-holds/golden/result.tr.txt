@@ -1,4 +1,5 @@
 TUTMADI
+6 karşılaşmadan 6 tanesi denendi: bir yazmanın hemen ardından başka biri yazıyor ya da süreç ölüyor.
 Ne olmamalı: One order is charged twice.
 Eski kodda da bozuktu, düzeltme bunu kapatmıyor: dies-charged
 
@@ -23,31 +24,32 @@ Ayrıca eksik kalan:
 - "always-red" sayılmayan bir sorun işareti verdi: araya bir şey girmeden de bozuk, yani neden bu sıra değil; charges=3; work finished: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: BOZULDU (charges=3)
 
 Hatayı çıkaran sıra: overlap
-- eski kod (old): BOZULDU; charges=2; work finished: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: tutuyor (charges=1)
-- yeni kod (takeover): tutuyor; charges=1; work finished: the order is marked paid; 2 koşu da aynı
+- eski kod (old): BOZULDU; charges=2; work finished: the order is marked paid; theirs kept: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: tutuyor (charges=1)
+- yeni kod (takeover): tutuyor; charges=1; work finished: the order is marked paid; theirs kept: the order is marked paid; 2 koşu da aynı
 
-Yeni kodda komşu sıralar:
-- job, second-writer:retry-job (başka bir yolun araya girip yazması @ src/pay.mjs:1): tutuyor; charges=1; work finished: the order is marked paid; 2 koşu da aynı
-- dies-charged, dies:charged (ölüp yeniden başlama @ src/pay.mjs:4): BOZULDU; charges=2; work finished: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: tutuyor (charges=1)
-- dies-marked, dies:marked (ölüp yeniden başlama @ src/pay.mjs:5): tutuyor; charges=1; work finished: the order is marked paid; 2 koşu da aynı
+Yeni kodda karşılaşmalar, her yazmanın hemen ardından:
+                charged  marked
+  checkout      tuttu    tuttu
+  retry-job     tuttu    tuttu
+  süreç ölüyor  BOZULDU  tuttu
+
+Yeni kodda öteki sıralar:
+- job, retry-job@charged (başka bir yolun araya girip yazması, src/pay.mjs:4 satırının hemen ardından): tutuyor; charges=1; work finished: the order is marked paid; theirs kept: the order is marked paid; 2 koşu da aynı
+- dies-charged, dies@charged (ölüp yeniden başlama, src/pay.mjs:4 satırının hemen ardından): BOZULDU; charges=2; work finished: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: tutuyor (charges=1)
+- dies-marked, dies@marked (ölüp yeniden başlama, src/pay.mjs:5 satırının hemen ardından): tutuyor; charges=1; work finished: the order is marked paid; 2 koşu da aynı
 - twice, twice (aynı işin iki kez gelmesi): tutuyor; charges=1; work finished: the order is marked paid; 2 koşu da aynı
-- empty, second-writer:retry-job (başka bir yolun araya girip yazması @ src/pay.mjs:1): sayılmaz, araya girmesi gereken şey olmadı; kimse "charged" noktasında durmadı; charges=1; work finished: the order is marked paid; yinelenmedi
+- empty, retry-job@charged (başka bir yolun araya girip yazması, src/pay.mjs:4 satırının hemen ardından): sayılmaz, araya girmesi gereken şey olmadı; kimse "charged" noktasında durmadı; charges=1; work finished: the order is marked paid; theirs kept: the order is marked paid; yinelenmedi
 - flaky, twice (aynı işin iki kez gelmesi): KARARSIZ; charges=3; work finished: the order is marked paid; koşular farklı (tutuyor: 1, BOZULDU: 1); sayılmayan bir koşuda kuralın bozulduğu görüldü
 - always-red, twice (aynı işin iki kez gelmesi): araya bir şey girmeden de bozuk, yani neden bu sıra değil; charges=3; work finished: the order is marked paid; 2 koşu da aynı; araya bir şey girmeden: BOZULDU (charges=3)
-- exception, dies:charged (ölüp yeniden başlama @ src/pay.mjs:4): sayılmaz, araya girmesi gereken şey olmadı; "exception" ölüm sayılmaz: temizlik kodu yine çalışır; charges=1; work stuck: the order is not paid and nobody comes back; yinelenmedi
+- exception, dies@charged (ölüp yeniden başlama, src/pay.mjs:4 satırının hemen ardından): sayılmaz, araya girmesi gereken şey olmadı; "exception" ölüm sayılmaz: temizlik kodu yine çalışır; charges=1; work stuck: the order is not paid and nobody comes back; yinelenmedi
 
 Denenmedi:
 - expires (kilidin ya da kiranın süresinin dolması): ne sırası ne nedeni verilmiş
 - late (cevabın geç gelmesi): no way to hold the answer yet
 - leftover (eski sürümün bıraktığı kayıt): ne sırası ne nedeni verilmiş
-- second-writer:checkout araya yalnız bazı noktalarda girdi, şuralarda girmedi: marked
-- second-writer:retry-job araya yalnız bazı noktalarda girdi, şuralarda girmedi: marked
 
 Testi yazan "olamaz" dedi; araç bunu denetlemedi:
 - exhausted (denemelerin tükenmesi): nothing counts the tries
-- overlap: araya giren, yazdığını kaybedebilir: this old test does not look
-- job: araya giren, yazdığını kaybedebilir: this old test does not look
-- empty: araya giren, yazdığını kaybedebilir: this old test does not look
 
 Bu sonuç yalnız yukarıdaki sıralar için ve bu bilgisayarda geçerlidir. Kanıt satırlarını testin kendisi yazar, bu yüzden testi de okuyun. Kodun doğru olduğunu söylemez.
 Sırada: kodu bu sıra için onar, sırayı testte bırak ve bütün sıraları yeniden koş.

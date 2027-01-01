@@ -47,7 +47,7 @@ test "holds: old code beside new code, also from the records of 0.4.0" {
     provide { std.sys.Host } {
         assert in_order(made("holds-not-held", .En), [
             "DID NOT HOLD", "Must not happen: One order is charged twice.", "Old code", "New code", "BROKEN", "charges=2", "A second click pays the same order", "Shortest order that breaks the new code: dies-charged",
-            "killed a SIGKILL", "Neighbouring orders", "comes-twice", "Not tried", "only at some points", "Taken for granted", "nothing counts the tries", "It does not say that the code is correct.",
+            "killed a SIGKILL", "Other orders", "comes-twice", "Not tried", "only at some points", "Taken for granted", "nothing counts the tries", "It does not say that the code is correct.",
         ])
         assert in_order(made("holds-unknown", .Tr), ["BİLMİYORUM", "Eski kod", "Yeni kod", "Denenmeyen", "--init komutunun yazdığı örnek"])
     }
@@ -55,10 +55,24 @@ test "holds: old code beside new code, also from the records of 0.4.0" {
 
 test "holds: whoever came in between and lost its work, was not looked at, or may lose it" {
     provide { std.sys.Host } {
-        assert in_order(made("holds-lost", .En), ["DID NOT HOLD", "the other one&#39;s work", "kept: the page is translated", "editor lost what it wrote", "theirs lost the page says", "Neighbouring orders", "editor lost what it wrote; the old code: editor lost what it wrote"])
+        assert in_order(made("holds-lost", .En), ["DID NOT HOLD", "the other one&#39;s work", "kept: the page is translated", "editor lost what it wrote", "theirs lost the page says", "Other orders", "editor lost what it wrote; the old code: editor lost what it wrote"])
         assert in_order(made("holds-lost", .Tr), ["TUTMADI", "editor yazdığını kaybetti"])
         assert in_order(made("holds-silent", .En), ["UNKNOWN", "the test does not say whether the work of job, who came in between, was still there at the end", "Taken for granted", "editor may lose what it writes in &quot;editor-may&quot;, because the machine has the last word here"])
         assert made("holds-silent", .Tr).contains("araya giren job işinin sonunda yerinde durup durmadığını test söylemiyor")
+    }
+}
+
+test "holds: the table of who comes right after which write" {
+    provide { std.sys.Host } {
+        let html = made("holds-table", .En)
+        assert in_order(html, [
+            "DID NOT HOLD", "Who comes right after which write", "2 of 3 were tried on the new code.", "<div class=\"wide\"", ">charged</th>", ">delivered</th>", ">editor-save</th><td class=\"bad\">lost its work</td><td class=\"good\">holds</td>",
+            ">cancel</th><td class=\"open\" title=\"does not count, the disturbance did not happen\">not tried</td>", "title=\"the page is closed by then, src/pages.mjs:10\">cannot happen</td>", ">the process dies</th>", "The order that broke it",
+            "nobody has seen what happens when one of these comes right after &quot;charged&quot;: cancel",
+        ])
+        assert made("holds-table", .Tr).contains("3 karşılaşmadan 2 tanesi yeni kodda denendi.")
+        // Older results have no table and are shown as before.
+        assert !made("holds-not-held", .En).contains("Who comes right after")
     }
 }
 
